@@ -1028,7 +1028,17 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
     group_description: str,
     descent: _Descent,
 ) -> list[FlagSpec]:
-    """Return FlagSpecs for a field holding a union of two variants or more, its openers included."""
+    """Return FlagSpecs for a field holding a union of two variants or more, its openers included.
+
+    Beside a struct variant, a cast word one of the variants holds as a member is that member,
+    as :func:`~confarg._parse_cli.detect_force_cast` reads it: it gets the member's flag, not a
+    cast's (BUG-342).
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags
+    """
+    from confarg._parse_cli import _segment_names_real_field  # noqa: PLC0415  # import cycle
+
     openers = _opener_specs(flag, resolved, group, group_description)
     concrete = [v for v in _union_branches(resolved) if _type_kind(v) in _STRUCT_KINDS]
     if concrete:
@@ -1045,7 +1055,10 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
             group_description,
             callable_class=_holds_a_callable(resolved),
         )
-        casts = _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description)
+        cast_types = [
+            t for t in _scalar_cast_types_in_union(resolved) if not _segment_names_real_field(resolved, t.__name__)
+        ]
+        casts = _union_cast_flag_specs(flag, cast_types, group, group_description)
         specs = [whole, tag, *openers, *casts]
         by_name: dict[str, FlagSpec] = {s.name: s for s in specs}
         below = descent.into(flag, [resolved])
