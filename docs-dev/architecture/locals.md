@@ -56,6 +56,11 @@ An index patch addresses the same position, so `--items.0.locals.n c` overrides 
 An item appended on argv or in the environment is new, and a namespace in it declares nothing: `--items+ '{"locals": {…}}'` is the `LocalsError` that `--items '[{"locals": {…}}]'` already was.
 Over a layer that only overrides, the reading leaves each namespace as the layer holds it, the very dict, so the overrides are coerced in place and an op in one is refused, never read as a list.
 
+An index patch meets the item its own layer's op holds as the merge meets it, through `_merge._merge_existing_value` (`_pipeline._LayerReading._lay_index_patches`), so a patch refining a dict of the item keeps the namespace below it (BUG-339).
+Until then the reading laid the patch as `{**item, **patch}`: a file appending an item that declares `sub.locals.n` and refining `sub.w` in the same layer lost the declaration, so `--items.0.sub.locals.n 5` was refused as undeclared, and an item a channel appended escaped the checks the same way.
+The combined value is a copy, though, and over a layer that only overrides a copy breaks the in-place coercion: where the item and the patch both hold a namespace (`--items '[{"sub": {"locals": {"n": 3}}}]' --items.0.sub.locals.n 5`), the coerced `5` would land in the copy and `${.locals.n * 2}` would read the string.
+So the reading puts the patch's very namespace dict back into the combined value, the keys only the item wrote laid into it first: they are checked and coerced with the rest, and the merge, which combines the two, reads the same values from it.
+
 Before, every walker skipped what an op held: the append's fragment kept its `locals` key into construction, which refused it as an unknown field, an override of its local was refused as undeclared, and a namespace in an item appended on argv escaped both checks.
 Index positions in the merge and in `build()` agree because no default laid below a list holds an item that can hold a namespace: only a tuple of leaves is laid ([FEAT-38](../todo/features/FEAT-38-a-factory-default-is-no-base.md) would change that).
 
