@@ -25,10 +25,8 @@ from confarg._import import _import_dotted
 from confarg._merge import MergeDict, _deep_merge
 from confarg._types import (
     _is_struct,
-    _is_union,
     _resolve_type,
     _struct_fields,
-    _union_args_no_none,
     _unwrap_optional,
 )
 from confarg.dictexpr import contains_expression
@@ -180,20 +178,18 @@ def _tags_from_config(
 ) -> dict[str, str]:
     """Return ``{field_path: class_path}`` for the class keys *merged* holds where *target* reads them as one.
 
-    A struct's own class key, the root's included, and a union's, where it selects a variant
-    (:func:`tag_selects_a_class`): a dict variant's entry is data, and a tag no variant is
-    selected by is refused unimported.
+    At each position :func:`config_positions` walks, where the key selects a class, as
+    construction reads it there (:func:`tag_selects_a_class`): a struct's, the root's
+    included, a Callable's or an ``Any``'s spec, a registered leaf's, or a union's holding
+    one. Elsewhere it is a dict's or a sequence's data, or a tag refused unimported.
     """
-    tags: dict[str, str] = {}
-    for path, tp, value in config_positions(merged, target, prefix):
-        if not isinstance(value, dict) or not isinstance(tag := value.get(_defaults.CLASS_KEY), str):
-            continue
-        resolved = _resolve_type(tp)
-        if _is_struct(_unwrap_optional(resolved)) or (
-            _is_union(resolved) and len(_union_args_no_none(resolved)) > 1 and tag_selects_a_class(resolved)
-        ):
-            tags[path] = tag
-    return tags
+    return {
+        path: tag
+        for path, tp, value in config_positions(merged, target, prefix)
+        if isinstance(value, dict)
+        and isinstance(tag := value.get(_defaults.CLASS_KEY), str)
+        and tag_selects_a_class(tp)
+    }
 
 
 def collect_tags(
