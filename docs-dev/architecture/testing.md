@@ -8,6 +8,22 @@ Tests mirror `src/confarg/` — `tests/cli/` for `src/confarg/cli/`, `tests/type
 They sit under `tests/` rather than beside the scripts so that one suite runs everything and the test files inherit the `tests/**` lint profile.
 A script there is imported by path — `docs-dev` is not a legal package name — and has its module level `TODO` root monkeypatched at a `tmp_path` tree, so a test never touches the real boards.
 
+## No test keeps time
+
+A test never fails because the machine was slow: a full run under `--cov`, or beside another session, must pass what passes alone (REF-119).
+Two things used to break that.
+
+Hypothesis's per-example deadline defaults to 200 ms, and a round trip through files past it fails as a `DeadlineExceeded` or a `FlakyFailure`; under load nine `@given` tests did, across `test_merge_roundtrip.py` and `test_hypothesis.py`.
+`tests/conftest.py` loads a profile with `deadline=None`.
+No test states a per-example time budget (none passes `deadline=`), so the deadline was a library default and not a bound this suite wrote; an explicit `deadline=` on a test would still hold.
+Health checks are left on: `too_slow` was not seen to fail under load.
+
+A bomb test, which states that the refusal comes before the walkers expand the bomb, counts the Python functions the call starts (`tests/_work.py`, `sys.monitoring` `PY_START` on `PROFILER_ID`, not the id coverage takes) and bounds the count, where it used to bound seconds.
+Each bound is twice the count measured on CPython 3.12, and says so beside it; 3.13 and 3.14 measured within 2 % of 3.12.
+The count is the same under `--cov`, and it scales with the work: with `MAX_COPIED` four times higher the include and reference bombs run twice their bound, so a raised budget or an expansion before the refusal fails them.
+The alias bomb and the merge chain do no work that grows with the budget (their cost is flat, shape-walked and linear), so their bounds guard against the expansion being reached at all.
+`TestResolutionScalesLinearly` compares counts of two sizes, as it compared times.
+
 ## Contract suite
 
 Parity is enforced by tests, not by review.

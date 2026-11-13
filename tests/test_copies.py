@@ -8,14 +8,15 @@ A copy is a position an alias, a YAML merge key, a location read again, a refere
 part a caller's data shares produces beyond its first occurrence; a written position is never
 counted. Each route is tested at the bound, which loads, and one position past it, which is
 refused, with the bound lowered to 100 so that a test stays fast; and with a bomb a few
-hundred bytes long against the real bound, refused in seconds where it took minutes. The
-front-ends share the count, which ``tests/cli/test_backend_contract.py`` checks.
+hundred bytes long against the real bound, refused with a bounded amount of work where it took minutes. That
+work is counted in Python calls, not timed, so a loaded machine or ``--cov`` does not fail a test (REF-119).
+The front-ends share the count, which ``tests/cli/test_backend_contract.py`` checks.
 """
 
 from __future__ import annotations
 
 import json
-import time
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,7 @@ import pytest
 import confarg
 from confarg import _depth
 from confarg.exceptions import ConfargError, InvalidConfigFileError, UnsafeExpressionError
+from tests._work import count_calls
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -55,12 +57,17 @@ def load_text(tmp_path: Path, text: str, name: str = "c.yaml", **opts: Any) -> C
     return confarg.load(Config, argv=[], env={}, files=[path], **opts)
 
 
-def refused_within(seconds: float, error: type[Exception], match: str, fn: Any) -> None:
-    """Assert that *fn* raises *error* matching *match*, in less than *seconds*."""
-    start = time.perf_counter()
-    with pytest.raises(error, match=match):
-        fn()
-    assert time.perf_counter() - start < seconds
+def refused_within(calls: int, error: type[Exception], match: str, fn: Any) -> None:
+    """Assert that *fn* raises *error* matching *match*, having started fewer than *calls* Python functions.
+
+    Each caller's *calls* is twice what the refusal measured on CPython 3.12, rounded up, so it is a
+    work bound: a raised ``MAX_COPIED``, or a walker that expands the bomb before the budget refuses it, is
+    tens of times over it, and a slower machine is not.
+    """
+    started, raised = count_calls(fn)
+    assert isinstance(raised, error), f"raised {raised!r}, not {error.__name__}"
+    assert re.search(match, str(raised)), f"{raised!s} does not match {match!r}"
+    assert started < calls, f"refused after {started} calls, past {calls}"
 
 
 def test_the_bound_is_100000() -> None:
@@ -100,7 +107,7 @@ class TestYamlAliases:
         lines += [f"  l{i}: &l{i} {items(10, f'*l{i - 1}')}" for i in range(1, 7)]
         text = "\n".join(lines) + "\n"
         refused_within(
-            5,
+            40_000,  # twice the 18 183 measured
             InvalidConfigFileError,
             r"copies more than 100000 positions",
             lambda: load_text(tmp_path, text),
@@ -137,9 +144,11 @@ class TestYamlMergeKeys:
         """Each line merging the one before ten times held 10**(n+1) pairs before PyYAML's dict collapsed them."""
         lines = ["d:", "  l0: &l0 {" + ", ".join(f"k{j}: {j}" for j in range(10)) + "}"]
         lines += [f"  l{i}: &l{i} {{<<: {items(10, f'*l{i - 1}')}}}" for i in range(1, 9)]
-        start = time.perf_counter()
-        loaded = load_text(tmp_path, "\n".join(lines) + "\n").d
-        assert time.perf_counter() - start < 5
+        text = "\n".join(lines) + "\n"
+        started, raised = count_calls(lambda: load_text(tmp_path, text))
+        assert raised is None
+        assert started < 91_000, f"loaded after {started} calls"  # twice the 45 277 measured
+        loaded = load_text(tmp_path, text).d
         assert loaded["l8"] == {f"k{j}": j for j in range(10)}
 
 
@@ -190,7 +199,8 @@ class TestLocationsReadAgain:
         for i in range(1, 6):
             (tmp_path / f"f{i}.json").write_text(json.dumps([{"__include__": f"f{i - 1}.json"}] * 10))
         refusal = r"again: it copies more than 100000 positions"
-        refused_within(5, InvalidConfigFileError, refusal, lambda: load_text(tmp_path, "d: {__include__: f5.json}\n"))
+        text = "d: {__include__: f5.json}\n"
+        refused_within(3_700_000, InvalidConfigFileError, refusal, lambda: load_text(tmp_path, text))  # 1 810 658 x2
 
 
 def references(n: int, body: str = "d.base") -> list[str]:
@@ -248,7 +258,8 @@ class TestReferences:
                 return confarg.load(Config, argv=["--d.json", json.dumps(d)], env={})
             return confarg.load(Config, argv=[], env={"APP_D__JSON": json.dumps(d)}, env_prefix="APP_")
 
-        refused_within(5, UnsafeExpressionError, r"it copies more than 100000 positions", load)
+        refusal = r"it copies more than 100000 positions"
+        refused_within(13_300_000, UnsafeExpressionError, refusal, load)  # twice the 6 599 866 measured
 
 
 class TestCallerData:
