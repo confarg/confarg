@@ -76,6 +76,7 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
     *,
     cli_prefix: str,
     binds_runs: bool,
+    binds_equals_runs: bool = True,
     runs: frozenset[str] | None = None,
     reads: Reads,
 ) -> MergeDict:
@@ -96,6 +97,9 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
         binds_runs: The framework binds every token up to the next flag to a
             multi-token or fixed-arity flag (argparse, cyclopts), so a token after
             the run vanilla consumes is a stray rather than a positional of the host's.
+        binds_equals_runs: The framework binds the tokens after the value half of a
+            ``--key=value`` to the flag too (cyclopts); False where it binds that text
+            alone (argparse), so the token after such a run is a positional of the host's.
         runs: The flags registration registered to bind such a run
             (:func:`~confarg.cli._build.bound_runs`), which the framework bound one to
             whatever vanilla's loop types the flag as; ``None`` when confarg did not
@@ -123,6 +127,7 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
             options.config_flag,
             host_parsed=True,
             host_binds_run=_host_binds_run(runs) if binds_runs else None,
+            host_binds_equals_run=binds_equals_runs,
             below=below,
         )[0]
 

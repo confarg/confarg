@@ -205,6 +205,14 @@ class _Hex:
 
 
 @dataclass
+class _WithPairAndList:
+    """A fixed-arity field and a list field, for the token after an ``=`` value."""
+
+    pair: tuple[int, int] = (0, 0)
+    xs: list[int] = field(default_factory=list)
+
+
+@dataclass
 class _WithHex:
     color: _Hex
 
@@ -581,6 +589,30 @@ class TestFromNamespace:
         result = from_namespace(_WithStructUnion, ns, argv=argv, env={})
         assert isinstance(result.item, _StructVariantA)
         assert result.item.x == 42
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            pytest.param(["--pair=[1,2]", "3"], _WithPairAndList(pair=(1, 2)), id="fixed-arity-whole-value"),
+            pytest.param(["--xs+=[1,2]", "3"], _WithPairAndList(xs=[1, 2]), id="json-array-append"),
+        ],
+    )
+    def test_the_token_after_an_equals_value_is_the_hosts_positional(
+        self,
+        argv: list[str],
+        expected: _WithPairAndList,
+    ) -> None:
+        """The token after an ``=`` value is the host's own positional: argparse binds the ``=`` text alone.
+
+        ``--pair=[1,2] 3`` was refused as a stray although argparse bound the ``3`` to the host's
+        positional (BUG-345); the append, which asks the same question since, must not be.
+        """
+        parser = argparse.ArgumentParser()
+        parser.add_argument("rest", nargs="*")
+        populate_parser(_WithPairAndList, parser, argv=argv)
+        ns = parser.parse_args(argv)
+        assert ns.rest == ["3"]
+        assert from_namespace(_WithPairAndList, ns, argv=argv, env={}) == expected
 
 
 # ---------------------------------------------------------------------------
