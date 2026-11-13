@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 from confarg import _defaults
 from confarg.cli import _clicklike
-from confarg.cli.typer._register import _spec_to_option
+from confarg.cli.typer._register import _option_factory
 
 
 def setup_completion(
@@ -44,6 +44,6 @@ def setup_completion(
     _clicklike.setup_completion(
         command,
         target,
-        _spec_to_option,
+        _option_factory(command),
         config_flag=config_flag,
     )

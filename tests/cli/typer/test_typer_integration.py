@@ -406,6 +406,13 @@ class _Patched:
     items: list[int] = field(default_factory=list)
 
 
+@dataclass
+class _Mapped:
+    """A mapping of lists, whose bracketed key spells a dynamic append flag."""
+
+    extras: dict[str, list[str]] = field(default_factory=dict)
+
+
 class TestSetupCompletion:
     """Tests for typer's setup_completion wrapper."""
 
@@ -426,6 +433,35 @@ class TestSetupCompletion:
         assert "items.0" not in {p.name for p in command.params}
         setup_completion(command, _Patched)
         assert "items.0" in {p.name for p in command.params}
+
+    def test_a_dynamic_flag_carries_the_help_populate_command_gives_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A flag completion adds is registered through the factory ``populate_command`` uses (BUG-336)."""
+        argv = ["--extras.[b]+", "a"]
+
+        def command(**kwargs: Any) -> Any:
+            app = typer.Typer(add_completion=False, rich_markup_mode="rich")
+
+            @app.command()
+            def _cli(ctx: typer.Context) -> None:
+                pass
+
+            cmd = get_command(app)
+            populate_command(_Mapped, cmd, **kwargs)
+            return cmd
+
+        registered = command(argv=argv)
+        completing = command(argv=[])
+        completing.name = "cli"
+        monkeypatch.setenv("_CLI_COMPLETE", "bash_complete")
+        monkeypatch.setenv("COMP_WORDS", " ".join(["cli", *argv, "--"]))
+        monkeypatch.setenv("COMP_CWORD", str(len(argv) + 1))
+        setup_completion(completing, _Mapped)
+        helps = {
+            label: [p.help for p in cmd.params if p.name == "extras.[b]+"]
+            for label, cmd in (("registered", registered), ("completing", completing))
+        }
+        assert helps["registered"]
+        assert helps["completing"] == helps["registered"]
 
     def test_failure_degrades_silently(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """setup_completion swallows any exception: completion must never crash a shell."""
