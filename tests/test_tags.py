@@ -23,6 +23,7 @@ from confarg._tags import (
     _tags_from_argv,
     _tags_from_config,
     collect_tags,
+    config_positions,
     import_tagged_classes,
 )
 from tests.conftest import make_target
@@ -215,6 +216,52 @@ class TestTagsFromConfig:
         tags = _tags_from_config(merged, _DBBase, prefix="db")
         # _DBBase is not a union field itself; struct walk yields nothing here
         assert isinstance(tags, dict)
+
+
+@dataclass
+class _Made:
+    """What a typed call below builds, its own keys a struct's."""
+
+    leaf: _SelfLeaf = field(default_factory=_SelfLeaf)
+
+
+@dataclass
+class _Walked:
+    """A target whose struct fields are entered by their data, or not."""
+
+    node: _SelfNode = field(default_factory=_SelfNode)
+    made: _Made = field(default_factory=_Made)
+    after: int = 0
+
+
+class TestConfigPositions:
+    """The one walk both config-parallel collectors read (REF-58)."""
+
+    def test_pre_order_entering_where_the_data_goes(self) -> None:
+        """Each field is followed by the positions below it, so the collectors keep the flags' order.
+
+        The walk enters a struct field, an optional one included, only where the data holds a
+        dict, and never a typed ``call:``, whose keys are the call's.
+        """
+        data: MergeDict = {
+            "node": {"child": {"leaf": {"a": 1}}},
+            "made": {"call": "builtins.dict", "leaf": {}},
+        }
+        assert [(path, value) for path, _, value in config_positions(data, _Walked)] == [
+            ("", data),
+            ("node", data["node"]),
+            ("node.leaf", None),
+            ("node.child", {"leaf": {"a": 1}}),
+            ("node.child.leaf", {"a": 1}),
+            ("node.child.leaf.a", 1),
+            ("node.child.child", None),
+            ("made", data["made"]),
+            ("after", None),
+        ]
+
+    def test_a_root_that_is_no_struct_holds_no_position(self) -> None:
+        """Nothing is walked in step with a type that has no fields."""
+        assert list(config_positions({"a": 1}, int)) == []
 
 
 # ---------------------------------------------------------------------------

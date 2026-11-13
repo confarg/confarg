@@ -44,7 +44,7 @@ from confarg._merge import (
     _set_nested,
 )
 from confarg._naming import named_variant
-from confarg._tags import _partial_config_from_argv, import_tagged_classes
+from confarg._tags import _partial_config_from_argv, config_positions, import_tagged_classes
 from confarg._types import (
     RootKind,
     _base_declares_path,
@@ -76,7 +76,6 @@ from confarg._types import (
     _root_kind,
     _spell_type,
     _struct_defaults,
-    _struct_fields,
     _struct_subclasses,
     _tuple_types,
     _union_args_no_none,
@@ -772,26 +771,17 @@ def _collect_fn_paths_from_config(
 
     A spec is a value a field reads as one (:func:`_reads_as_spec`), or a ``call:`` filling
     a field of any other type (:func:`~confarg.typedload._construct._is_typed_call`).
-    Returns {field_flag: (target_path, opener)} (:func:`_spec_openings`).
+    Returns {field_flag: (target_path, opener)} (:func:`_spec_openings`), at the positions
+    :func:`~confarg._tags.config_positions` walks.
     """
     result: dict[str, tuple[str, str]] = {}
-    tp = _resolve_type(target)
-    if not _is_struct(tp):
-        return result
-    try:
-        flds = _struct_fields(tp)
-    except (ValueError, TypeError, NameError, AttributeError):
-        return result
-
-    for name, ft in flds.items():
-        flag = f"{prefix}.{name}" if prefix else name
-        sub = config_dict.get(name)
+    positions = config_positions(config_dict, target, prefix)
+    next(positions, None)  # the root, which is no field's
+    for flag, ft, sub in positions:
         if _is_typed_call(sub, ft):
             result.update(_spec_openings(flag, sub, typed=True))
         elif _reads_as_spec(ft, sub):
             result.update(_spec_openings(flag, sub))
-        elif _is_struct(resolved := _unwrap_optional(_resolve_type(ft))) and isinstance(sub, dict):
-            result.update(_collect_fn_paths_from_config(sub, resolved, flag))
     return result
 
 

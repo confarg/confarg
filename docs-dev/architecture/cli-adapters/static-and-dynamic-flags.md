@@ -26,6 +26,9 @@ The walk enters no struct or namedtuple already on its path: such a node keeps i
   They are replayed writes, admitted wherever the walk reaches the tag by its fallback ([a tag is a replayed write](collection-patch-parity.md#a-tag-is-a-replayed-write)).
   `import_tagged_classes` runs at the start of `build_dynamic_flags`, so a tag naming a real subclass is visible to every scan that follows.
 
+What a layer below argv names is read by one walk in step with the target, `_tags.config_positions`: the class keys `import_tagged_classes` imports and the callable specs `_callable_argument_targets` lists are two predicates over the positions it yields, so a node one of them reads the other reads too (REF-58).
+It yields pre-order, each field followed by what lies below it, so the argument flags keep the order `--help` lists them in.
+
 Why dynamic: the framework must accept every token the user types, but registering every possible index, key or bind parameter statically is impossible, and registering rarely used forms (a typed call's opener, `.json`) statically would clutter `--help`.
 Dynamic registration is **best-effort**: any exception returns no extra flags rather than breaking `populate_*`; the worst case is the framework rejecting a flag.
 

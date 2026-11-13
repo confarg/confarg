@@ -17,7 +17,7 @@ import contextlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 from confarg import _defaults
 from confarg._files import Reads, _load_file
@@ -29,9 +29,10 @@ from confarg._types import (
     _resolve_type,
     _struct_fields,
     _union_args_no_none,
+    _unwrap_optional,
 )
 from confarg.dictexpr import contains_expression
-from confarg.typedload._construct import tag_selects_a_class
+from confarg.typedload._construct import _is_typed_call, tag_selects_a_class
 
 
 def class_named(path: Any) -> type | None:
@@ -133,30 +134,43 @@ def _tags_from_argv(argv: Sequence[str]) -> dict[str, str]:
     return tags
 
 
-def _union_field_tags(
-    merged: MergeDict,
-    name: str,
-    flag: str,
-    resolved: Any,
-) -> dict[str, str]:
-    """Return resolved class-tag entries for one union field in the merged config.
+def config_positions(data: MergeDict, target: Any, prefix: str = "") -> Iterator[tuple[str, Any, Any]]:
+    """Yield ``(path, type, value)`` for each position of *data* a walk in step with *target* reaches.
 
-    A tag-spelled key is one only where it selects a variant (:func:`tag_selects_a_class`): a
-    dict variant's entry is data, and a tag no variant is selected by is refused unimported.
+    The root comes first, when *target* is a struct, at *prefix*; then each field of a struct
+    node the walk enters, in declaration order, its value ``None`` where *data* holds no key,
+    each followed by the positions below it (pre-order, so a collector keeps the order the
+    flags it feeds are listed in). The walk enters the root and a field whose type is a struct,
+    or an optional one, and whose value is a dict that is no typed ``call:`` spec
+    (:func:`~confarg.typedload._construct._is_typed_call`), whose keys are the call's, not the
+    struct's. A field is yielded at its declared type, the root at its resolved one.
+
+    The data says where to look: a key it does not hold is entered nowhere, so a type that
+    holds itself is walked as deep as the data goes. A struct whose fields cannot be read
+    (:func:`~confarg._types._struct_fields` raising) holds no positions.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
     """
-    tags: dict[str, str] = {}
-    non_none = _union_args_no_none(resolved)
-    if len(non_none) > 1:
-        sub = merged.get(name)
-        if isinstance(sub, dict) and _defaults.CLASS_KEY in sub and tag_selects_a_class(resolved):
-            val = sub[_defaults.CLASS_KEY]
-            if isinstance(val, str):
-                tags[flag] = val
-    elif len(non_none) == 1:
-        sub = merged.get(name)
-        if isinstance(sub, dict):
-            tags.update(_tags_from_config(sub, _resolve_type(non_none[0]), flag))
-    return tags
+    tp = _resolve_type(target)
+    if _is_struct(tp):
+        yield prefix, tp, data
+        yield from _field_positions(data, tp, prefix)
+
+
+def _field_positions(data: MergeDict, tp: Any, prefix: str) -> Iterator[tuple[str, Any, Any]]:
+    """Yield the positions of the fields of the struct *tp* in *data*, as :func:`config_positions`."""
+    try:
+        flds = _struct_fields(tp)
+    except (ValueError, TypeError, NameError, AttributeError):
+        return
+    for name, ft in flds.items():
+        path = f"{prefix}.{name}" if prefix else name
+        value = data.get(name)
+        yield path, ft, value
+        inner = _unwrap_optional(ft)
+        if isinstance(value, dict) and _is_struct(inner) and not _is_typed_call(value, ft):
+            yield from _field_positions(value, inner, path)
 
 
 def _tags_from_config(
@@ -164,32 +178,21 @@ def _tags_from_config(
     target: Any,
     prefix: str,
 ) -> dict[str, str]:
-    """Walk merged config in parallel with target; return ``{field_path: class_path}``."""
+    """Return ``{field_path: class_path}`` for the class keys *merged* holds where *target* reads them as one.
+
+    A struct's own class key, the root's included, and a union's, where it selects a variant
+    (:func:`tag_selects_a_class`): a dict variant's entry is data, and a tag no variant is
+    selected by is refused unimported.
+    """
     tags: dict[str, str] = {}
-    tp = _resolve_type(target)
-    if not _is_struct(tp):
-        return tags
-
-    if isinstance(merged.get(_defaults.CLASS_KEY), str):
-        tags[prefix] = merged[_defaults.CLASS_KEY]  # a tag on this struct itself, root included
-
-    try:
-        flds = _struct_fields(tp)
-    except (ValueError, TypeError, NameError, AttributeError):
-        return tags
-
-    for name, ft in flds.items():
-        flag = f"{prefix}.{name}" if prefix else name
-        resolved = _resolve_type(ft)
-        if _is_union(resolved):
-            tags.update(_union_field_tags(merged, name, flag, resolved))
-        elif _is_struct(resolved):
-            # The data says where to look: a key it does not hold holds no tag, and
-            # descending into one as {} never ends on a type that holds itself.
-            sub = merged.get(name)
-            if isinstance(sub, dict):
-                tags.update(_tags_from_config(sub, resolved, flag))
-
+    for path, tp, value in config_positions(merged, target, prefix):
+        if not isinstance(value, dict) or not isinstance(tag := value.get(_defaults.CLASS_KEY), str):
+            continue
+        resolved = _resolve_type(tp)
+        if _is_struct(_unwrap_optional(resolved)) or (
+            _is_union(resolved) and len(_union_args_no_none(resolved)) > 1 and tag_selects_a_class(resolved)
+        ):
+            tags[path] = tag
     return tags
 
 
