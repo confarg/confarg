@@ -5254,6 +5254,26 @@ class TestCollectionPatchContract:
         cfg = loader.load(_WithUsers, argv=["--users", "a", "--users-", "--users-", "--users", "b"], env={})
         assert cfg.users == ["b"]
 
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            pytest.param(["--users", "a", "--users-=1"], id="whole-field"),
+            pytest.param(["--users", "a", "b", "--users.0-=1"], id="index"),
+            pytest.param(["--data.k", "1", "--data.k-=1"], id="dict-key"),
+        ],
+    )
+    def test_a_delete_spelled_with_an_equals_value_is_refused(self, loader: ConfargLoader, argv: list[str]) -> None:
+        """A delete takes no value, so the value half of ``--users-=1`` is the stray vanilla refuses (BUG-347).
+
+        cyclopts accepts the ``=`` value on the value-less flag registered for the delete; the
+        token is the flag's by construction, so it is never a positional of the host's.
+        """
+        target = _WithMap if argv[0].startswith("--data") else _WithUsers
+        with pytest.raises((UnknownArgumentError, SystemExit)) as exc_info:
+            loader.merge(target, argv=argv, env={})
+        if exc_info.type is UnknownArgumentError:
+            assert "Unexpected positional argument: '1'" in str(exc_info.value)
+
     def test_dict_key_delete_spelled_twice_is_one_delete(self, loader: ConfargLoader, tmp_yaml) -> None:
         """A repeated dict-key delete is the same delete too (BUG-78)."""
         base = tmp_yaml("data: {a: 1, b: 2}\n")

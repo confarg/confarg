@@ -6,7 +6,8 @@
   The value half comes back wrapped in `_EqValue`, which is what makes `--key=--value` work: position already proved the token is a value, so no later shape test may take it back ([design decisions](../design-decisions/equals-escapes-a-dashed-value.md#the--form-is-the-escape-for-a-dashed-value)).
   The wrapper also makes the normalization idempotent, which the adapters need — `strip_argv_prefix` and the dynamic-flag scans normalize before `_parse_cli` normalizes again.
 - A flag is `--` followed by a letter or `_`, so `-5` and `--3` are values.
-  `_looks_like_flag` is the sole discriminator and the sole reader of `_EqValue`; every value-consumption site rewraps the token (`_StrToken`, `json.loads`, `Path`), so the marker never reaches a merged dict.
+  `_looks_like_flag` is the sole discriminator; the one other reader of `_EqValue` is the adapters' host mode, which never leaves the value half of a confarg flag's `--key=value` to the host as a positional ([argv is the only writer](../cli-adapters/model.md#argv-is-the-only-writer)).
+  Every value-consumption site rewraps the token (`_StrToken`, `json.loads`, `Path`), so the marker never reaches a merged dict.
 - Values run until the next flag: variable-length collections consume greedily and fixed-length ones consume exactly their arity.
   `_value_run` is the one place that says where a run ends, for every scan that reads or skips one, so a run cannot end in one scan where it goes on in another; its index never moves back, so no scan built on it can loop without end.
   A value-taking flag always needs its value, struct flags included: `--db` with nothing after it is `Missing value for '--db'` ([design decisions](../design-decisions/a-whole-value-flag-needs-its-value.md#a-whole-value-flag-needs-its-value)).
