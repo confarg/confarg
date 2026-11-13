@@ -290,6 +290,8 @@ def _resolve_callable_spec(spec: Any, tp: Any, path: FieldPath, construct_fn: An
             return _resolve_call_spec(spec, tp, _SpecContext(path, construct_fn))
         result = _resolve_dict_spec(spec, tp, _SpecContext(path, construct_fn))
     elif callable(spec):
+        if isinstance(spec, type):
+            _refuse_unproducible_class(spec, f"{spec.__module__}.{spec.__qualname__}", where, tp)
         result = spec
     else:
         raise TypeCoercionError.wrong_shape(_src_type(spec), spec, "Callable", "a callable, str or dict", where)
@@ -311,11 +313,27 @@ def _import_target(path_str: str, path: str, callable_tp: Any) -> Any:
     """
     obj = _import_dotted(path_str)
     if isinstance(obj, type):
-        required = _unproducible_return(obj, callable_tp)
-        if required is not None:
-            raise TypeCoercionError.class_as_factory(path_str, path, required)
+        _refuse_unproducible_class(obj, path_str, path, callable_tp)
         return obj
     return _maybe_bind_method(obj, path_str, path)
+
+
+def _refuse_unproducible_class(cls: type, name: str, path: str, callable_tp: Any) -> None:
+    """Refuse the class *cls*, *name* in the message, reaching the Callable *callable_tp* at *path* as its factory.
+
+    The one check a class meets wherever it comes in: named by a dotted path (:func:`_import_target`),
+    handed as an object in data, or returned by a ``call:``, which construction reads as the same Callable.
+
+    Raises:
+        TypeCoercionError: When the Callable declares a return type *cls* cannot produce
+            (:func:`_unproducible_return`).
+
+    Dev Notes:
+        docs-dev/architecture/callables.md#class-as-factory-versus-class-as-instance
+    """
+    required = _unproducible_return(cls, callable_tp)
+    if required is not None:
+        raise TypeCoercionError.class_as_factory(name, path, required)
 
 
 def _resolve_target(target: Any, tp: Any, ctx: _SpecContext, opener: str) -> Any:
