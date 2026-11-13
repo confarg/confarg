@@ -2049,6 +2049,28 @@ class TestSpaceSeparatedConfigRun:
 
 
 # ---------------------------------------------------------------------------
+# The append mount naming no field
+# ---------------------------------------------------------------------------
+
+
+class TestAppendMountNamingNoField:
+    """``--config.+`` names no field to append to and is refused on every front-end, as typed (BUG-328).
+
+    The bare ``--config+`` is the vanilla scan's to refuse: an adapter's framework never registered
+    that flag and rejects it as unknown first (``tests/test_cli.py``).
+    """
+
+    def test_refusal_echoes_the_dot(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """The message names the flag with its dot, as the command line spelled it."""
+        extra = tmp_yaml("host: a\n", filename="extra.yaml")
+        with pytest.raises(confarg.exceptions.ConfargError) as exc_info:
+            loader.load(AppConfig, argv=["--config.+", str(extra)], env={})
+        assert str(exc_info.value) == (
+            "--config.+ requires a field path to append to. Use --config.fieldname+ /path/to/file."
+        )
+
+
+# ---------------------------------------------------------------------------
 # Bool convention
 # ---------------------------------------------------------------------------
 

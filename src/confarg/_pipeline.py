@@ -31,8 +31,6 @@ from confarg._files import Reads, _load_mount, _load_subpath_files
 from confarg._listops import ListOp, MergeDict, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
-    APPEND_SUFFIX,
-    MergeAt,
     _apply_list_ops,
     _deep_merge,
     _DeleteSentinel,
@@ -50,26 +48,6 @@ from confarg.dictexpr import contains_expression
 from confarg.dictexpr._expressions import canonicalize_references
 from confarg.exceptions import ConfargError, ConfargWarning, InvalidConfigFileError, LocalsError, TypeCoercionError
 from confarg.typedload._coerce import _coerce_leaf
-
-
-def _load_cli_config(value: Any, subpath: str, config_flag: str, root: MergeAt, *, reads: Reads) -> MergeDict:
-    """Load one CLI config source (``--config[.subpath][+] VALUE``) into a nested dict.
-
-    *value* is mounted at *subpath* by :func:`~confarg._files._load_mount`, the route every
-    channel's mount takes, the ``+`` form appending. Only a ``+`` naming no field is the
-    flag's own mistake, reported in its own spelling. *root*, where the merge stands at the
-    configuration root, types the node each part merges at.
-
-    Dev Notes:
-        docs-dev/architecture/config-files/mounting.md#mounting
-        docs-dev/architecture/design-decisions/mount-keyword-per-channel.md#the-mount-keyword-is-spelled-per-channel
-    """
-    if subpath.endswith(APPEND_SUFFIX):
-        real_subpath = subpath[: -len(APPEND_SUFFIX)]
-        if not real_subpath or real_subpath.endswith("."):
-            spelled = f"--{config_flag}{'.' + real_subpath if real_subpath else ''}{APPEND_SUFFIX}"
-            raise ConfargError.append_names_no_field(spelled, f"--{config_flag}.fieldname{APPEND_SUFFIX} /path/to/file")
-    return _load_mount(value, subpath, root=root, reads=reads)
 
 
 def _check_locals_are_typed(node: Any, locals_key: str, path: str) -> None:
@@ -545,7 +523,7 @@ def _lower_layers(
     root = merge_root(target)
     config_data = _load_subpath_files(file_entries + env_configs, root, reads=reads)
     for subpath, value in cli_configs:
-        fdata = _load_cli_config(value, subpath, config_flag, root, reads=reads)
+        fdata = _load_mount(value, subpath, root=root, reads=reads)
         config_data = _deep_merge(config_data, fdata, at=root)
 
     env_data: MergeDict = {}

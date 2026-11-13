@@ -22,7 +22,7 @@ Two things do differ, both on purpose:
   A file's mount key is a node the file author wrote, so the file route has nothing to intercept — the same mistake there is data, and `build()` is what reports it.
 
 A trailing `+` on the subpath appends the fragment instead of mounting it, on argv and in the environment alike (`--config.<path>+`, `<PREFIX>CONFIG__<PATH>+`, FEAT-18): `_load_mount` reads the suffix, so the two routes cannot disagree on what appending spreads ([design decisions](../design-decisions/plus-is-a-merge-operator.md#the--suffix-is-a-merge-operator-not-a-list-spelling)).
-A `+` naming no field, `--config+` or `<PREFIX>CONFIG+`, is refused by each channel in its own spelling.
+A `+` naming no field, `--config+` or `<PREFIX>CONFIG+`, is refused by each channel in its own spelling, at the scan, where the flag as typed is known: the mount subpath cannot tell `--config+` from `--config.+`, so the refusal sits in `_consume_config_paths`, as the environment's sits in its config handler.
 
 An appended element has no index until the merge is over, so no prefix from the configuration root anchors the fragment's bare references; they are spelled as the dot runs that climb to its root instead ([reference anchoring](../expressions/reference-anchoring.md#a-document-a-list-op-holds-is-anchored-by-dot-runs)).
 Its mount still holds the field's path and a stand-in index, which types its nodes and is where it is counted from ([a configuration nests at most 64 levels](../design-decisions/a-configuration-nests-at-most-64-levels.md#where-it-is-counted)).

@@ -1490,7 +1490,7 @@ class TestConfigFileAppend:
             with pytest.raises(confarg.exceptions.ConfargError, match="requires a field path") as exc_info:
                 confarg.load(WithNestedList, argv=[flag, str(extra)], env={})
             assert str(exc_info.value) == (
-                "--config+ requires a field path to append to. Use --config.fieldname+ /path/to/file."
+                f"{flag} requires a field path to append to. Use --config.fieldname+ /path/to/file."
             )
 
 
