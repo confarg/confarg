@@ -33,6 +33,9 @@ The adapters add `cli/_prefix.strip_argv_prefix`, two more scans in `cli/_build.
 
 Both `_tags` scans run on **un-normalized** argv, so each re-implements `--flag=value` splitting and flag detection by hand rather than using `_normalize_eq_args` and `_looks_like_flag`, the sole canonical discriminator ([cli-parsing/token-consumption.md#token-consumption](../../architecture/cli-parsing/token-consumption.md#token-consumption)).
 They both want `(flag, value)` pairs and are trivially fusible into one walk over the already-normalized token list.
+The `--config` run in `_partial_config_from_argv` ends at the first token that starts with `--`, so `--config a.json -- b.json` reads `a.json` alone, where `_parse_cli._config_pairs_in` reads three paths.
+The fused walk reads that run with `_parse_cli._value_run`, the one answer to where a run ends.
+The one-token peeks of `cli/_build._collect_fn_paths_from_argv` and `_blob_document_from_argv` use the same `startswith("--")` test and should move to `_looks_like_flag` as well.
 
 **The naming feature (BUG-233, BUG-236) added passes of its own, and left two return values dead.**
 The config level now loads before argv and the environment are typed, so the pairs are found ahead of the loops: `_parse_cli._config_pairs_in` scans argv for `--config` before vanilla's loop, `_parse_cli._argv_named_nodes` scans it again for the nodes it names, and `_parse_env._env_config_pointers` reads the environment for `CONFIG[__subpath]` before `_parse_env`.

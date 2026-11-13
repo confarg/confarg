@@ -8,6 +8,7 @@
 - A flag is `--` followed by a letter or `_`, so `-5` and `--3` are values.
   `_looks_like_flag` is the sole discriminator and the sole reader of `_EqValue`; every value-consumption site rewraps the token (`_StrToken`, `json.loads`, `Path`), so the marker never reaches a merged dict.
 - Values run until the next flag: variable-length collections consume greedily and fixed-length ones consume exactly their arity.
+  `_value_run` is the one place that says where a run ends, for every scan that reads or skips one, so a run cannot end in one scan where it goes on in another; its index never moves back, so no scan built on it can loop without end.
   A value-taking flag always needs its value, struct flags included: `--db` with nothing after it is `Missing value for '--db'` ([design decisions](../design-decisions/a-whole-value-flag-needs-its-value.md#a-whole-value-flag-needs-its-value)).
   `_require_value` is the single guard: argv running out and the next token being another flag are one failure, and the fixed-arity branch asks it once per positional token, so a short token run is a missing value rather than a shorter tuple.
   Its usage line spells every position, so it never tells the user who passed one value to pass one value: `--pair <value> <value>` for a `tuple[X, Y]`, and a namedtuple's field names, `--pt <x> <y>` — the names its `--pt.x` sub-flags spell, as argparse spells a tuple metavar (`--pt X Y`); click and argparse name the count instead (`requires 2 arguments`).

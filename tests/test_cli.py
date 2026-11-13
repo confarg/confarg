@@ -15,9 +15,12 @@ from pathlib import Path
 from typing import Any, NamedTuple, Optional
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 import confarg
 from confarg._merge import ListOp
+from confarg._parse_cli import _EqValue, _looks_like_flag, _value_run
 from confarg.exceptions import ConfargError
 from tests.conftest import (
     AppConfig,
@@ -575,6 +578,44 @@ class TestCliEqualsSign:
         """
         with pytest.raises(confarg.exceptions.ConfargError, match=r"Missing value for '--name'"):
             confarg.load(Flat, argv=["--name", "--dashed"], env={})
+
+
+# ---------------------------------------------------------------------------
+# Where a flag's value run ends
+# ---------------------------------------------------------------------------
+
+# Every kind of token a run meets: values whatever they start with, and the flags that end it.
+_RUN_TOKENS = ["v", "-5", "--3", "--", "-", "[1]", "{}", _EqValue("--x"), "--x", "--_", "--a.b+"]
+
+
+class TestValueRun:
+    """``_value_run``, the one answer to where a flag's value run ends (REF-45)."""
+
+    @pytest.mark.parametrize(
+        ("args", "i", "expected"),
+        [
+            (["--f", "v", "-5", "--3", "--", "-", "[1]", "{}"], 1, (["v", "-5", "--3", "--", "-", "[1]", "{}"], 8)),
+            (["--f", _EqValue("--x"), "w", "--g", "u"], 1, ([_EqValue("--x"), "w"], 3)),
+            (["--f", "v", "--_"], 1, (["v"], 2)),
+            (["--f", "--g"], 1, ([], 1)),
+            (["--f"], 1, ([], 1)),
+            ([], 0, ([], 0)),
+            (["--f"], 3, ([], 3)),
+        ],
+        ids=["dashed-and-json-values", "equals-value", "underscore-flag", "next-flag", "argv-end", "empty", "past-end"],
+    )
+    def test_run_ends_at_the_first_flag(self, args: list[str], i: int, expected: tuple[list[str], int]) -> None:
+        """The run is every token from *i* that is no flag, and the index after it; never an index before *i*."""
+        assert _value_run(args, i) == expected
+
+    @given(args=st.lists(st.sampled_from(_RUN_TOKENS), max_size=8), i=st.integers(min_value=0, max_value=10))
+    def test_run_is_bounded(self, args: list[str], i: int) -> None:
+        """The index never moves back, the run is the slice it skips, and it stops only at a flag or argv's end."""
+        tokens, end = _value_run(args, i)
+        assert end >= i
+        assert tokens == args[i:end]
+        assert not any(_looks_like_flag(t) for t in tokens)
+        assert end >= len(args) or _looks_like_flag(args[end])
 
 
 # ---------------------------------------------------------------------------
