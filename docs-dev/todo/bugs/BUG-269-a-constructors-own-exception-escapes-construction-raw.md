@@ -23,12 +23,15 @@ Precedents to run then: cattrs wraps them in `ClassValidationError`, pydantic on
 Inside a union the escape also ends the walk, and by exception type: `_first_that_builds`, which tries the struct, fixed-sequence and collection variants, catches `ConfargError` and `TypeError`, while the scalar walk catches `ValueError` too.
 So `Checked | int` handed `{b: -1}`, where `Checked.__post_init__` raises `ValueError("b must be >= 0")`, leaves `build()` as that `ValueError`, while a scalar variant's `ValueError` is one variant's refusal, which a union's refusal now names on a line of its own ([a union refusal names each variant's reason](../../architecture/types/construction.md#a-union-refusal-names-each-variants-reason)); the design pass settles both rungs at once.
 
+A registered leaf built from its fields reaches it the same way, its arguments passed as the text the CLI and the environment give, since its constructor carries no annotations to coerce them by: `--u.class uuid.UUID --u.int 5` on `u: int | UUID` leaves every front-end as `TypeError: '<=' not supported between instances of 'int' and 'str'`, raised inside `uuid.UUID.__init__`.
+
 `re.Pattern` and `re.Match` used to reach this too, with `cannot create 're.Pattern' instances`; since BUG-268 they are unsupported leaves, refused before any call.
 
 Origin: latent since the initial version (PR-5), whose `_construct_struct` ended in `tp(**kwargs, **var_kw)` with no handler; BUG-213 and BUG-215 later read the refusal of an empty build only, the one their reproductions reached.
 
 ```python
 import abc
+import uuid
 from dataclasses import dataclass
 
 import confarg
@@ -51,6 +54,7 @@ class Refuses:
 class H:
     b: Base | None = None
     r: Refuses | None = None
+    u: int | uuid.UUID = 0
 
 
 confarg.from_dict(H, {"b": {"n": 2}})
@@ -59,4 +63,7 @@ confarg.from_dict(H, {"b": {"n": 2}})
 confarg.from_dict(H, {"r": {"n": 2}})
 # expected: a TypeCoercionError naming 'r' and Refuses
 # actual:   builtins.TypeError: nope
+confarg.load(H, argv=["--u.class", "uuid.UUID", "--u.int", "5"], env={})
+# expected: a TypeCoercionError naming 'u' and UUID
+# actual:   builtins.TypeError: '<=' not supported between instances of 'int' and 'str'
 ```
