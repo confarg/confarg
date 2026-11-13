@@ -26,13 +26,12 @@ import enum
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from confarg import _defaults
+from confarg._listops import ListOp, _holds_list_ops, _list_index
 from confarg._merge import (
     _SHAPE,
-    ListOp,
     MergeAt,
     _apply_list_ops,
     _DeleteSentinel,
-    _holds_list_ops,
     _is_pin_dict,
     _merge_existing_value,
     _replace_base,
@@ -294,8 +293,6 @@ def _index_keyed(node: MergeDict) -> list[Any] | None:
     Construction reads ``{"0": a, "1": b}`` as ``[a, b]``; one with a gap, a key no index
     spells or a bare delete is construction's to read or refuse.
     """
-    from confarg.dictexpr._expressions import _list_index  # noqa: PLC0415  # the one reading of an index segment
-
     if not node or any(isinstance(v, _DeleteSentinel) for v in node.values()):
         return None
     indices = {_list_index(k) if isinstance(k, str) else None: v for k, v in node.items()}

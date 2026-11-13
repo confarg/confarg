@@ -23,7 +23,7 @@ import confarg.cli.click as confargclick
 import confarg.cli.cyclopts as confargcyclopts
 import confarg.cli.typer as confargtyper
 from confarg import _defaults
-from confarg._merge import ListOp, MergeDict, _deep_merge
+from confarg._merge import DICT_DELETE, ListOp, MergeDict, _deep_merge
 from confarg.exceptions import ConfargError, ConfargWarning
 from tests.conftest import (
     AppConfig,
@@ -979,7 +979,7 @@ class TestAKeyDeleteThatMeetsNothingDeletesNothing:
 
     def test_merge_keeps_it_for_a_layer_below(self) -> None:
         """``merge()`` keeps the delete, so a dumped merge still deletes what a lower file holds (BUG-202)."""
-        assert confarg.merge(_Deleted, argv=["--data.x-"], env={}) == {"data": {"x": confarg._merge.DICT_DELETE}}
+        assert confarg.merge(_Deleted, argv=["--data.x-"], env={}) == {"data": {"x": DICT_DELETE}}
 
     def test_an_expression_reads_the_key_as_absent(self) -> None:
         """``${data.x}`` misses, as with no flag, rather than reading the sentinel."""

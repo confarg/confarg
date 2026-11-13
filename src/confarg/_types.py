@@ -48,8 +48,8 @@ from typing import (
 )
 
 from confarg import _defaults
+from confarg._listops import _list_index
 from confarg._registry import LEAF_COERCIONS
-from confarg.dictexpr._expressions import _list_index
 
 type TagPolicy = Literal["auto", "always"]
 

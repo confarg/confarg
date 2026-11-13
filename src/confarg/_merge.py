@@ -16,74 +16,13 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from confarg import _defaults
+from confarg._listops import MERGE_OP_KEYS, ListOp, MergeDict
+from confarg._types import _is_namedtuple, _position_key, _spell_type, _spelled_position
+from confarg.dictexpr._expressions import is_whole_expression
 from confarg.exceptions import ConfargError, InvalidConfigFileError, TypeCoercionError
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable, Sequence
-
-
-class ListOp(enum.Enum):
-    """A list operation that `merge()` leaves pending in the dict it returns, for `build()` to apply.
-
-    A dict `merge()` returns may hold one of these as a key, beside or instead of the list it
-    patches: an append with no base list below it yet, or an index patch that needs the
-    field's type to apply. No string equals one, so a key a file, a variable or a flag spells
-    the same way is always data. `str()` gives the reserved key a configuration file writes
-    the op with, which is how `dump_file()` writes it and how `merge(files=[...])` reads it back.
-
-    Example::
-
-        raw = confarg.merge(Config, argv=["--tags+", "x"])
-        # {'tags': {ListOp.APPEND: ['x']}}
-        str(confarg.ListOp.APPEND)  # '__append__'
-
-    Dev Notes:
-        docs-dev/architecture/pipeline/deep-merge.md#no-channel-types-an-op
-    """
-
-    #: Append these items to the list. The value is a list or a scalar (single-value append);
-    #: every producer stores one of those two shapes.
-    APPEND = _defaults.APPEND_KEY
-
-    #: Delete these indices from the list. The value is a sorted list of integers (original
-    #: indices before deletion).
-    DELETE = _defaults.DELETE_KEY
-
-    #: Replace the base with this value before applying the other operations. Produced when a
-    #: whole-list value is followed by a patch or append; the value is the replacement list.
-    #: Also produced when a whole-field delete is followed by an op at or below its path; the
-    #: value is then ``DICT_DELETE``: nothing lies below the ops. And when a patch of any kind
-    #: is written over an expression that stands for a whole value: the value is then that
-    #: expression, which ``build()`` resolves before it applies the patch beside it.
-    BASE = _defaults.BASE_KEY
-
-    #: Delete these indices after the appends have been applied. Produced by the CLI parser when
-    #: ``--field.N-`` appears after ``--field+``. The value is a sorted list of post-append indices.
-    DELETE_AFTER = _defaults.DELETE_AFTER_KEY
-
-    def __str__(self) -> str:
-        return self.value
-
-    def __repr__(self) -> str:
-        return f"ListOp.{self.name}"
-
-
-#: A dict the merge produces or reads: data keyed by name, and the list ops pending on it.
-type MergeDict = dict[str | ListOp, Any]
-
-#: Every list op, keyed by the reserved key a file writes it with.
-MERGE_OP_KEYS: dict[str, ListOp] = {op.value: op for op in ListOp}
-
-_LIST_OPS: frozenset[ListOp] = frozenset(ListOp)
-
-
-def _holds_list_ops(node: Any) -> bool:
-    """Return whether *node* is a dict holding a pending list op, which only the list it makes means anything as.
-
-    Answered in constant time whatever else the dict holds, by looking the few ops up in it, so
-    asking it of every node a path crosses costs nothing per sibling (BUG-264).
-    """
-    return isinstance(node, dict) and not node.keys().isdisjoint(_LIST_OPS)
 
 
 # The suffixes a flag or a variable carries on its path to append to the field it names
@@ -338,8 +277,6 @@ def _patch_needs_the_type(base: list[Any], ops: MergeDict, at: MergeAt) -> bool:
     Dev Notes:
         docs-dev/architecture/pipeline/merge-build-contract.md#merge-build-contract
     """
-    from confarg._types import _spelled_position  # noqa: PLC0415  # import cycle: _types reads _list_index
-
     if any(k in ops for k in (ListOp.APPEND, ListOp.DELETE, ListOp.DELETE_AFTER)):
         return False
     n = len(base)
@@ -497,20 +434,9 @@ def _patched(bv: Any, val: MergeDict, key: str, at: MergeAt) -> Any:
     """
     if isinstance(bv, list):
         return _merge_list_base(bv, val, key, at)
-    if _stands_for_a_value(bv):
+    if is_whole_expression(bv):  # only a whole ``${...}`` can resolve to a list, a dict or a struct
         return _over_an_expression(bv, val)
     return val
-
-
-def _stands_for_a_value(value: Any) -> bool:
-    """Whether *value* is an expression that stands for a whole value, which a patch over it refines.
-
-    Only a string that is one ``${...}`` can resolve to a list, a dict or a struct; an
-    interpolation resolves to a string, which a patch replaces as it replaces any scalar.
-    """
-    from confarg.dictexpr._expressions import is_whole_expression  # noqa: PLC0415  # import cycle: dictexpr reads ListOp
-
-    return is_whole_expression(value)
 
 
 def _over_an_expression(expression: str, patch: MergeDict) -> MergeDict:
@@ -571,8 +497,6 @@ def _unset_positions(fixed: Any, items: list[Any], val: MergeDict, at: MergeAt) 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-fixed-length-delete-unsets-a-position.md#a-fixed-length-delete-unsets-a-position
     """
-    from confarg._types import _position_key  # noqa: PLC0415  # import cycle: _types reads _list_index
-
     keyed: MergeDict = {_position_key(fixed, i): v for i, v in enumerate(items)}
     return _deep_merge(keyed, {k: v for k, v in val.items() if k is not ListOp.BASE}, at=at)
 
@@ -583,8 +507,6 @@ def _refuse_a_position_list_delete(val: MergeDict, fixed: Any, key: str) -> None
     Raises:
         TypeCoercionError: If *val* holds ``ListOp.DELETE`` or ``ListOp.DELETE_AFTER``.
     """
-    from confarg._types import _is_namedtuple, _spell_type  # noqa: PLC0415  # import cycle: _types reads _list_index
-
     if op := next((k for k in (ListOp.DELETE, ListOp.DELETE_AFTER) if k in val), None):
         what = f"namedtuple {_spell_type(fixed)}" if _is_namedtuple(fixed) else _spell_type(fixed)
         raise TypeCoercionError.position_list_delete(str(op), _defaults.UNSET_KEY, what, key)
@@ -943,7 +865,7 @@ def _open_for_ops(node: Any) -> MergeDict:
     """
     if isinstance(node, dict):
         return node
-    if isinstance(node, list) or _stands_for_a_value(node):
+    if isinstance(node, list) or is_whole_expression(node):
         return {ListOp.BASE: node}
     if isinstance(node, _DeleteSentinel):
         return {ListOp.BASE: DICT_DELETE}

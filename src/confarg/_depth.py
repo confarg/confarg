@@ -9,8 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from confarg import _defaults, _types  # _types as a module: it imports dictexpr, which imports this one
-from confarg._merge import ListOp
+from confarg import _defaults
+from confarg._listops import ListOp
+from confarg._types import _Pinned
 from confarg.exceptions import ConfargError
 
 if TYPE_CHECKING:
@@ -190,7 +191,7 @@ def _children(node: Any, path: FieldPath) -> Iterator[tuple[FieldPath, Any]] | N
         return ((path if _no_level(k) else (*path, k), v) for k, v in node.items())
     if isinstance(node, list | tuple):
         return (((*path, i), v) for i, v in enumerate(node))
-    if isinstance(node, _types._Pinned):
+    if isinstance(node, _Pinned):
         return iter([(path, node.value)])
     return None
 

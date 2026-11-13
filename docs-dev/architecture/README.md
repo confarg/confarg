@@ -53,7 +53,7 @@ Open the topics that match the code you are touching; the reading guide maps sou
 
 | If you touch… | Read |
 |---|---|
-| `_api.py`, `_pipeline.py`, `_merge.py` | [pipeline](pipeline/README.md) |
+| `_api.py`, `_pipeline.py`, `_merge.py`, `_listops.py` | [pipeline](pipeline/README.md) |
 | `_files.py`, `_sources.py` | [config files](config-files/README.md) |
 | `_parse_env.py` | [environment parsing](environment-parsing.md) |
 | `_parse_cli.py`, `_cast.py` | [CLI parsing](cli-parsing/README.md) |
@@ -80,7 +80,7 @@ Open the topics that match the code you are touching; the reading guide maps sou
 ## Source map
 
 Dependencies flow downwards: the public API uses the pipeline, the pipeline uses the parsers and the merge core, and the two engines at the bottom (`typedload`, `dictexpr`) know nothing about channels.
-`dictexpr` imports only the standard library, `confarg.exceptions`, and the list-op markers and `MergeDict` of `confarg._merge`, a position in the data crossing a pending op; what the merge means stays with callers, handed in as hooks (`read`, `write`, `settle`).
+`dictexpr` imports only the standard library, `confarg.exceptions`, and the list-op markers and `MergeDict` of the leaf `confarg._listops`, a position in the data crossing a pending op; what the merge means stays with callers, handed in as hooks (`read`, `write`, `settle`).
 
 ```text
 confarg/
@@ -98,7 +98,8 @@ confarg/
 │
 │   merge core
 ├── _pipeline.py       _merge_sources: the one merge-order implementation; locals checks
-├── _merge.py          _deep_merge and list/dict patch sentinels
+├── _listops.py        leaf: ListOp, MergeDict, the one reading of an index segment (imports only _defaults)
+├── _merge.py          _deep_merge and the patch sentinels
 │
 │   type machinery
 ├── _types.py          type introspection; _StrToken, _UnionSeqToken, _Pinned

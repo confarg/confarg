@@ -1,0 +1,109 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The list-op markers a merge leaves pending, and the one reading of an index segment.
+
+A leaf: it imports nothing of confarg but ``_defaults``, so the merge, the type machinery and
+the expression engine all read these without importing each other.
+
+Dev Notes:
+    docs-dev/architecture/pipeline/deep-merge.md#no-channel-types-an-op
+"""
+
+from __future__ import annotations
+
+import enum
+from typing import TYPE_CHECKING, Any
+
+from confarg import _defaults
+
+if TYPE_CHECKING:
+    from collections.abc import Hashable
+
+
+class ListOp(enum.Enum):
+    """A list operation that `merge()` leaves pending in the dict it returns, for `build()` to apply.
+
+    A dict `merge()` returns may hold one of these as a key, beside or instead of the list it
+    patches: an append with no base list below it yet, or an index patch that needs the
+    field's type to apply. No string equals one, so a key a file, a variable or a flag spells
+    the same way is always data. `str()` gives the reserved key a configuration file writes
+    the op with, which is how `dump_file()` writes it and how `merge(files=[...])` reads it back.
+
+    Example::
+
+        raw = confarg.merge(Config, argv=["--tags+", "x"])
+        # {'tags': {ListOp.APPEND: ['x']}}
+        str(confarg.ListOp.APPEND)  # '__append__'
+
+    Dev Notes:
+        docs-dev/architecture/pipeline/deep-merge.md#no-channel-types-an-op
+    """
+
+    #: Append these items to the list. The value is a list or a scalar (single-value append);
+    #: every producer stores one of those two shapes.
+    APPEND = _defaults.APPEND_KEY
+
+    #: Delete these indices from the list. The value is a sorted list of integers (original
+    #: indices before deletion).
+    DELETE = _defaults.DELETE_KEY
+
+    #: Replace the base with this value before applying the other operations. Produced when a
+    #: whole-list value is followed by a patch or append; the value is the replacement list.
+    #: Also produced when a whole-field delete is followed by an op at or below its path; the
+    #: value is then ``DICT_DELETE``: nothing lies below the ops. And when a patch of any kind
+    #: is written over an expression that stands for a whole value: the value is then that
+    #: expression, which ``build()`` resolves before it applies the patch beside it.
+    BASE = _defaults.BASE_KEY
+
+    #: Delete these indices after the appends have been applied. Produced by the CLI parser when
+    #: ``--field.N-`` appears after ``--field+``. The value is a sorted list of post-append indices.
+    DELETE_AFTER = _defaults.DELETE_AFTER_KEY
+
+    def __str__(self) -> str:
+        return self.value
+
+    def __repr__(self) -> str:
+        return f"ListOp.{self.name}"
+
+
+#: A dict the merge produces or reads: data keyed by name, and the list ops pending on it.
+type MergeDict = dict[str | ListOp, Any]
+
+#: Every list op, keyed by the reserved key a file writes it with.
+MERGE_OP_KEYS: dict[str, ListOp] = {op.value: op for op in ListOp}
+
+_LIST_OPS: frozenset[ListOp] = frozenset(ListOp)
+
+
+def _holds_list_ops(node: Any) -> bool:
+    """Return whether *node* is a dict holding a pending list op, which only the list it makes means anything as.
+
+    Answered in constant time whatever else the dict holds, by looking the few ops up in it, so
+    asking it of every node a path crosses costs nothing per sibling (BUG-264).
+    """
+    return isinstance(node, dict) and not node.keys().isdisjoint(_LIST_OPS)
+
+
+def _list_index(segment: Hashable) -> int | None:
+    """Return the list index *segment* spells, or ``None`` when it spells none.
+
+    Only the spelling ``str()`` gives an integer is an index — ``0``, ``1``, ``-1`` — so a
+    string subscript ``['1']`` reads what the integer subscript ``[1]`` does, and nothing
+    else :func:`int` happens to parse does: ``+1``, `` 1``, ``1_0``, ``01``, ``-0`` or a
+    non-ASCII digit spell no index. Only text spells one: a pending list op names no element,
+    and a dict key the data holds as no text (``0``, a date) is named as itself. The one answer
+    for the walk (:func:`_step`) and for the spelling of a path (:func:`_segment_link`), which
+    writes an index as the integer.
+
+    Dev Notes:
+        docs-dev/architecture/expressions/values-and-references.md#spelling-a-path
+    """
+    if not isinstance(segment, str):
+        return None
+    try:
+        index = int(segment)
+    except ValueError:
+        return None
+    return index if str(index) == segment else None

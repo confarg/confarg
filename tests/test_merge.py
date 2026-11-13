@@ -1500,3 +1500,13 @@ class TestOneValueHoldsEachKeyOnce:
     def test_two_flags_are_two_writes(self) -> None:
         """A later flag writes over an earlier spelling of its key (BUG-244), so nothing is refused."""
         assert confarg.load(_Keyed, argv=["--d.0", "2", "--d.00", "3"], env={}).d == {0: 3}
+
+
+def test_the_list_op_leaf_is_the_one_home_of_the_markers_and_the_index_reading() -> None:
+    """The markers and the index reading are read from one leaf, whichever module a caller imports them by."""
+    from confarg import _listops, _merge, _types  # noqa: PLC0415  # the point is where each name is read from
+    from confarg.dictexpr import _expressions  # noqa: PLC0415  # as above
+
+    assert confarg.ListOp is _merge.ListOp is _listops.ListOp
+    assert _merge.MergeDict is _listops.MergeDict
+    assert _types._list_index is _expressions._list_index is _listops._list_index
