@@ -25,6 +25,10 @@ The fix is a choice, which is why the effort sizes a design pass:
 - tell the loop that click and typer bound a fixed-arity flag's whole count, so that a token after a shorter run is the stray vanilla refuses (`Unexpected positional argument: '3'`);
 - or have click and typer read the run positionally, since they decline the whole-value token ([whole-value flags](../../architecture/cli-adapters/whole-value-flags.md#whole-value-flags)), which refuses `[1,2]` as no `int` instead.
 
+The `=` spelling drops the token the same way: `--pair=[1,2] 3` merges `{'pair': [1, 2]}` on click and typer (run 2026-11-13, the contract loaders), where vanilla, cyclopts and argparse refuse the `3` (argparse in its own words, or, with a host positional, giving it to that positional, BUG-345).
+The first option has a condition since BUG-345: the loop now asks `host_binds_run` after an append's run too, under its `+` spelling, and `bound_runs` lists every append flag, since its spec is `nargs="*"`.
+click and typer register that spec `multiple=True`, one token per occurrence, so a click/typer answer must say no for a `<flag>+`: otherwise `--xs+ '[1,2]' 3` with a host positional, whose `3` click gives to that positional today, would be refused.
+
 Origin: a regression from PR-274 (REF-72, BUG-87), the origin BUG-332 names too.
 PR-274 made vanilla's loop the writer of the adapters' CLI channel, where before it the click collector read the values off click's parse.
 At PR-274's parent, click answered `Unexpected positional argument: '3'`; at PR-274 it answers `T(pair=(1, 2))`.
