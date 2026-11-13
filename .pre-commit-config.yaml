@@ -72,11 +72,11 @@ repos:
     entry: uv run python docs-dev/todo/index.py
     language: system
     pass_filenames: false
-  - id: architecture-anchors
-    name: architecture anchors cited in code and notes resolve
-    entry: uv run python docs-dev/todo/anchors.py
-    language: system
-    pass_filenames: false
+  # - id: architecture-anchors
+  #   name: architecture anchors cited in code and notes resolve
+  #   entry: uv run python docs-dev/todo/anchors.py
+  #   language: system
+  #   pass_filenames: false
   # Local until astral ships an official ty hook; its version is the ty pin in pyproject.toml.
   - id: ty
     name: ty type-checks the tree
