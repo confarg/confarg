@@ -212,7 +212,7 @@ def _lay_patch_over_positions(tp: Any, data: dict[Any, Any], path: FieldPath) ->
     laid: dict[Any, Any] = dict(zip(field_names, base, strict=False))
     at = _merge_at(tp)
     patch = {k: v for k, v in data.items() if k is not ListOp.BASE}
-    _refuse_a_position_spelled_twice(tp, patch, tp.__name__, path)
+    _refuse_a_position_spelled_twice(patch, tp.__name__, path, lambda k: _fixed_position(tp, k), field_names)
     for spelled, v in patch.items():
         position = _fixed_position(tp, spelled)
         k = spelled if position is None else _position_key(tp, position)
@@ -765,7 +765,13 @@ def _indexed_dict_to_positions(
     Dev Notes:
         docs-dev/architecture/design-decisions/namedtuple-is-a-fixed-length-sequence.md#a-namedtuple-is-a-fixed-length-sequence
     """
-    _refuse_a_position_spelled_twice(tp, data, what, path)
+    _refuse_a_position_spelled_twice(
+        data,
+        what,
+        path,
+        lambda k: _fixed_position(tp, k),
+        list(_namedtuple_fields(tp)) if _is_namedtuple(tp) else None,
+    )
     out, unknown = _read_index_keys(
         data,
         path,
@@ -832,21 +838,27 @@ def _list_index_of(key: Any) -> int | None:
         return None
 
 
-def _refuse_a_position_spelled_twice(tp: Any, data: dict[Any, Any], what: str, path: FieldPath) -> None:
-    """Refuse *data*, the keyed form of the fixed-length *tp*, if two of its keys name one position (BUG-312).
+def _refuse_a_position_spelled_twice(
+    data: dict[Any, Any],
+    what: str,
+    path: FieldPath,
+    position: Callable[[Any], int | None],
+    field_names: Sequence[str] | None = None,
+) -> None:
+    """Refuse *data*, the index-keyed form of the sequence *what*, if two of its keys name one position (BUG-312).
 
-    A position is read by :func:`~confarg._types._fixed_position`, as the merge reads it; a key
-    naming none is left for the caller to refuse.
+    A position is read by *position*, the kind's own rule (:func:`_fixed_position` for a
+    fixed-length sequence, as the merge reads it; :func:`_list_index_of` for a list, ``int()``
+    reading ``"01"`` as ``"1"``); a key it reads as none is left for the caller to refuse. With
+    the *field_names* of a namedtuple, the message names the field a position is.
     """
     spellings: dict[Any, list[Any]] = {}
     for k in data:
-        if (position := _fixed_position(tp, k)) is not None:
-            spellings.setdefault(position, []).append(k)
+        if (read := position(k)) is not None:
+            spellings.setdefault(read, []).append(k)
 
-    def reading(position: int, _: list[Any]) -> str:
-        if _is_namedtuple(tp):
-            return f"name the field {list(_namedtuple_fields(tp))[position]}"
-        return f"name position {position}"
+    def reading(read: int, _: list[Any]) -> str:
+        return f"name the field {field_names[read]}" if field_names is not None else f"name position {read}"
 
     _refuse_keys_read_as_one(lambda: what, spellings, path, reading)
 
@@ -1053,6 +1065,7 @@ def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
         positions, unknown = _read_index_keys(data, path, what, _list_index_of)
         if unknown:
             raise TypeCoercionError.keys_not_indices(what, _spell_field_path(path), data)
+        _refuse_a_position_spelled_twice(data, what, path, _list_index_of)
         _refuse_an_index_delete(positions, path)
         neg = [k for k in positions if k < 0]
         if neg:
