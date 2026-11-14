@@ -7,6 +7,7 @@ effort: S
 risk: low
 impact: behavior  # the help line of --u.int changes from a cast to the dict's entry
 severity: minor  # a wrong help line; every front-end writes the dict entry the flag spells
+exotic: true  # a type or a name chosen to collide: a dict key spelled like a cast word, under a union
 introduced_by: [PR-91, BUG-94]  # PR-91 registered casts on a union with a sequence variant, BUG-94 (PR-367) on one of a lone scalar beside a dict
 ---
 

@@ -8,6 +8,7 @@ needs_design: true
 risk: medium  # adapters only; vanilla has no host and is unaffected
 impact: config  # a command line that sets the confarg field today would stop doing so
 severity: critical  # silent: the host and confarg both take the token, with no error anywhere
+blocked_by: [Q-12]  # which tokens the host bound stops mattering if confarg reads argv first
 introduced_by: [PR-72, REF-72]  # PR-72's patch scan read patch flags off argv; REF-72 (PR-274) made the loop over argv write every flag
 ---
 
@@ -27,6 +28,9 @@ A token that spells a confarg flag ends up taken twice, once by the host and onc
   With `--xs=1 2` on `xs: list[int]`, the host gets `rest=['2']`, and confarg gets `xs=[1, 2]` (second reproduction below).
   This one is no flag read twice but a value: the loop learning what the host bound is the same fix.
   BUG-345 already taught the loop the other half, that the token after such a run is not a stray to refuse there (`binds_equals_runs`).
+- **A positional after a `multiple=True` flag's occurrence** on click and typer, which bind one token per occurrence, so the next token is the host's positional while vanilla's loop keeps reading the run.
+  With `--xs 1 a.txt` on `xs: list[int]`, the host gets `rest=('a.txt',)`, and confarg gets `xs=[1, 'a.txt']` (second reproduction below, last call).
+  Reported while writing [Q-12](../questions/Q-12-how-far-must-an-adapter-match-vanilla.md); run on click, and typer shares the click seam *(inferred)*.
 
 Vanilla is not affected, since it has no host. cyclopts was not checked: a host cannot add a positional to confarg's default command.
 The fix needs the loop to know what the host bound.
@@ -147,6 +151,7 @@ on_argparse(["--xs=1", "2"])
 on_argparse(["--", "--xs-=1"])
 on_click(["--", "--xs-=1"])
 on_click(["--name", "--xs-=1"])
+on_click(["--xs", "1", "a.txt"])
 
 # expected: confarg: {} on every line (the host bound those tokens)
 # actual, before BUG-347:
@@ -154,6 +159,8 @@ on_click(["--name", "--xs-=1"])
 #   argparse ['--', '--xs-=1'] host: {'rest': ['--xs-=1']} confarg: {}
 #   click    ['--', '--xs-=1'] host: {'name': None, 'rest': ('--xs-=1',)} confarg: {}
 #   click    ['--name', '--xs-=1'] host: {'name': '--xs-=1', 'rest': ()} confarg: {}
+#   click    ['--xs', '1', 'a.txt'] host: {'name': None, 'rest': ('a.txt',)} confarg: {'xs': [1, 'a.txt']}
+# (the last line is the same before and after BUG-347; for it the expected confarg is {'xs': [1]})
 # actual, since BUG-347 (the first line unchanged):
 #   argparse ['--', '--xs-=1'] host: {'rest': ['--xs-=1']} confarg: Unexpected positional argument: '1'. All arguments must be named flags (e.g. --fieldname value).
 #   click    ['--', '--xs-=1'] host: {'name': None, 'rest': ('--xs-=1',)} confarg: Unexpected positional argument: '1'. All arguments must be named flags (e.g. --fieldname value).

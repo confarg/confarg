@@ -6,6 +6,7 @@ effort: M
 risk: medium
 impact: behavior
 severity: minor
+exotic: true  # a type or a name chosen to collide: two subclasses typing one field differently, and a path below it
 introduced_by: [PR-38]  # fix: Fix inheritance-based dispatch in CLI integrations
 blocked_by: [Q-10]  # what `--help` and completion list for a tag-named class, and BUG-114's regression test
 ---

@@ -5,7 +5,8 @@ where:
 effort: M
 risk: medium
 impact: behavior  # a bound refuses an index that builds today
-severity: critical  # a configuration can exhaust the host: 20 bytes name 10^6 elements, on argv, in the environment and in a file
+severity: minor  # capped by reach; the symptom alone is critical: a configuration can exhaust the host: 20 bytes name 10^6 elements, on argv, in the environment and in a file
+exotic: true  # input only an adversary or an accident writes: an index key in the hundreds of thousands
 needs_design: true  # the bound, and whether the copy budget's 100 000 is it
 introduced_by: [PR-5]  # latent: the index-keyed form, with its range(max_idx + 1) fill, is in the oldest revision probed
 ---

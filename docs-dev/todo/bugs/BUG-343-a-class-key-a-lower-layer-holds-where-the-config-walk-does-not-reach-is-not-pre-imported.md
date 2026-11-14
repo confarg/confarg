@@ -8,6 +8,7 @@ effort: M
 risk: medium
 impact: behavior  # --help lists flags it did not: a subclass's, and the arguments of a spec named at a new position
 severity: minor  # a missing help line and registration; every front-end still parses and builds the configuration
+exotic: true  # three or more advanced features meeting: a class key in a lower layer, at a position the config walk does not reach, read at registration
 introduced_by: [BUG-6]  # PR-150: the file scan walked struct and union fields only
 ---
 

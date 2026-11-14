@@ -8,6 +8,7 @@ effort: M  # the routing is one predicate, but the CLI walk, registration and th
 risk: medium  # _takes_typed_call decides how argv, registration and the merge read call and args
 impact: behavior  # a call returning None builds None, where it was refused
 severity: minor  # a loud refusal; a function returning a no-op callable works around it
+exotic: true  # three or more advanced features meeting: a call: spec under an Optional[Callable] whose function returns None
 introduced_by: [FEAT-61]  # read a Callable's call value as configuration, at the variant rather than the field
 ---
 

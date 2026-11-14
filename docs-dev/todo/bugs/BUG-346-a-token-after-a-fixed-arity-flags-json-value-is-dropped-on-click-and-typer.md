@@ -8,7 +8,9 @@ effort: M  # the design pass: which of two errors click and typer raise
 needs_design: true
 risk: medium  # click and typer only
 impact: config  # `--pair [1,2] 3` loads today on click and typer, and would be refused
-severity: critical  # silent: the `3` is dropped with no error
+severity: minor  # capped by reach; the symptom alone is critical: silent: the `3` is dropped with no error
+exotic: true  # input only an adversary or an accident writes: a stray token after a JSON-spelled fixed-arity value, where the defect is a missing refusal
+blocked_by: [Q-12]  # which tokens the host bound stops mattering if confarg reads argv first
 introduced_by: [BUG-87, REF-72]  # PR-274, the loop over argv writes the adapters' CLI channel
 ---
 

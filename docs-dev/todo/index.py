@@ -35,6 +35,11 @@ across every board::
 
     uv run python docs-dev/todo/index.py --next
 
+A ticket only an exotic configuration reaches carries ``exotic: true`` and is ``minor`` at most;
+``--exotic`` lists them, for the review that refuses, documents or keeps each. ``--release``
+lists what still stands between the boards and a first release, and exits non-zero while
+anything does.
+
 The order is computed, never stored: a ticket carries its own ``severity``, and inherits the
 highest severity of every ticket it transitively blocks, so a refactor blocking a critical bug
 sorts as critical. A stored priority would go stale the moment *another* ticket gained a
@@ -76,7 +81,9 @@ IMPACTS = ("none", "behavior", "api", "config")
 SEVERITIES = ("critical", "major", "minor", "trivial")
 
 #: The front matter keys only a sized board may carry.
-SIZING = ("effort", "risk", "impact", "severity", "needs_design")
+SIZING = ("effort", "risk", "impact", "severity", "needs_design", "exotic")
+#: The rungs a ticket only an exotic configuration reaches may not carry.
+ABOVE_MINOR = ("critical", "major")
 KEYS = ("filed", "where", *SIZING, "inferred", "blocked_by", "introduced_by")
 
 #: The day bug tickets started naming their origin. One filed since must carry ``introduced_by``;
@@ -110,6 +117,7 @@ class Ticket:
     risk: str
     impact: str
     severity: str
+    exotic: bool
     filename: str
     board: str
     where: tuple[str, ...]
@@ -169,7 +177,7 @@ def _check_fields(where: str, board: str, meta: dict[str, object], errors: list[
     filed = meta.get("filed")
     if not isinstance(filed, datetime.date) or isinstance(filed, datetime.datetime):
         errors.append(f"{where}: filed must be a date, YYYY-MM-DD")
-    flags = ("needs_design", "inferred")
+    flags = ("needs_design", "inferred", "exotic")
     errors.extend(f"{where}: {key} must be true or false" for key in flags if not isinstance(meta.get(key, True), bool))
     _check_origin(where, board, filed, meta.get("introduced_by"), errors)
 
@@ -183,6 +191,8 @@ def _check_fields(where: str, board: str, meta: dict[str, object], errors: list[
             errors.append(f"{where}: missing {key}")
         elif meta[key] not in allowed:
             errors.append(f"{where}: {key} is {meta[key]!r}, expected one of {', '.join(allowed)}")
+    if meta.get("exotic") is True and meta.get("severity") in ABOVE_MINOR:
+        errors.append(f"{where}: an exotic ticket is minor at most, and this one is {meta['severity']}")
 
 
 def _check_origin(where: str, board: str, filed: object, origin: object, errors: list[str]) -> None:
@@ -243,6 +253,7 @@ def _parse(path: Path, board: str, errors: list[str]) -> Ticket | None:
         risk=str(meta.get("risk", "")),
         impact=str(meta.get("impact", "")),
         severity=str(meta.get("severity", "")),
+        exotic=meta.get("exotic") is True,
         filename=path.name,
         board=board,
         where=entries,
@@ -334,6 +345,12 @@ def _effective(tickets: list[Ticket], errors: list[str]) -> dict[str, _Severity]
     return effective
 
 
+def _severity_cell(ticket: Ticket, effective: dict[str, _Severity]) -> str:
+    """Spell a ticket's effective severity, marked when only an exotic configuration reaches it."""
+    label = effective[ticket.tid].label(ticket.tid)
+    return f"{label}, exotic" if ticket.exotic else label
+
+
 def _work_order(ticket: Ticket, effective: dict[str, _Severity]) -> tuple[int, bool, int, int, int]:
     """Sort key: most severe first, unblocked before blocked, cheapest first, then filing order."""
     effort = EFFORTS.index(ticket.effort) if ticket.effort in EFFORTS else len(EFFORTS)
@@ -346,7 +363,7 @@ def _table(board: str, tickets: list[Ticket], effective: dict[str, _Severity]) -
         return "*No open tickets.*"
     ordered = sorted(tickets, key=lambda t: _work_order(t, effective))
     leads = [
-        f"| [{t.tid} — {t.headline}]({t.filename}) | {effective[t.tid].label(t.tid)} | {', '.join(t.blocked_by)} |"
+        f"| [{t.tid} — {t.headline}]({t.filename}) | {_severity_cell(t, effective)} | {', '.join(t.blocked_by)} |"
         for t in ordered
     ]
     if board not in SIZED:
@@ -416,17 +433,51 @@ def _query(tickets: list[Ticket], queries: list[str], errors: list[str]) -> int:
     return 0
 
 
-def _next(tickets: list[Ticket], effective: dict[str, _Severity], count: int, errors: list[str]) -> int:
-    """Print the first ``count`` unblocked tickets across every board, in work order."""
+def _listing(tickets: list[Ticket], effective: dict[str, _Severity]) -> None:
+    """Print ``tickets`` in work order, numbered, each with its severity, effort and file."""
     _utf8_stdout()
-    ready = sorted((t for t in tickets if not t.blocked_by), key=lambda t: _work_order(t, effective))
-    for position, ticket in enumerate(ready[:count], start=1):
-        severity = effective[ticket.tid].label(ticket.tid) or "no severity"
+    for position, ticket in enumerate(sorted(tickets, key=lambda t: _work_order(t, effective)), start=1):
+        severity = _severity_cell(ticket, effective) or "no severity"
         facts = [severity, ticket.effort, f"{ticket.board}/{ticket.filename}"]
         print(f"{position:>2}. {ticket.tid} — {ticket.headline}")
         print(f"    {' · '.join(fact for fact in facts if fact)}")
+
+
+def _next(tickets: list[Ticket], effective: dict[str, _Severity], count: int, errors: list[str]) -> int:
+    """Print the first ``count`` unblocked tickets across every board, in work order."""
+    ready = sorted((t for t in tickets if not t.blocked_by), key=lambda t: _work_order(t, effective))
+    _listing(ready[:count], effective)
     _warn(errors)
     return 0
+
+
+def _exotic(tickets: list[Ticket], effective: dict[str, _Severity], errors: list[str]) -> int:
+    """Print the tickets only an exotic configuration reaches: what a reach review goes through."""
+    _listing([t for t in tickets if t.exotic], effective)
+    _warn(errors)
+    return 0
+
+
+def _release(tickets: list[Ticket], effective: dict[str, _Severity], errors: list[str]) -> int:
+    """Print what stands before a first release, and return 1 while anything does.
+
+    That is every open bug above ``minor``, and every ticket on any board such a bug waits
+    for, following ``blocked_by`` transitively.
+    """
+    by_id = {t.tid: t for t in tickets}
+    pending = [t.tid for t in tickets if t.board == "bugs" and t.severity in ABOVE_MINOR]
+    held: set[str] = set()
+    while pending:
+        tid = pending.pop()
+        if tid not in held and tid in by_id:
+            held.add(tid)
+            pending.extend(by_id[tid].blocked_by)
+    standing = [t for t in tickets if t.tid in held]
+    _listing(standing, effective)
+    if not standing:
+        print("No open bug above minor: the boards hold nothing before a release.")
+    _warn(errors)
+    return 1 if standing else 0
 
 
 def _utf8_stdout() -> None:
@@ -441,8 +492,26 @@ def _warn(errors: list[str]) -> None:
         print(f"warning: {error}", file=sys.stderr)
 
 
+def _answer(
+    args: argparse.Namespace,
+    tickets: list[Ticket],
+    effective: dict[str, _Severity],
+    errors: list[str],
+) -> int | None:
+    """Run the query ``args`` asks for and return its exit code, or None when it asks for none."""
+    if args.where:
+        return _query(tickets, args.where, errors)
+    if args.next is not None:
+        return _next(tickets, effective, args.next, errors)
+    if args.exotic:
+        return _exotic(tickets, effective, errors)
+    if args.release:
+        return _release(tickets, effective, errors)
+    return None
+
+
 def main(argv: list[str]) -> int:
-    """Regenerate every board table, check them with ``--check``, or query them with ``--where`` or ``--next``."""
+    """Regenerate every board table, check them with ``--check``, or query them with one of the listing flags."""
     parser = argparse.ArgumentParser(prog="index.py", description="Regenerate, check or query the ticket boards.")
     parser.add_argument("--check", action="store_true", help="write nothing; exit non-zero on a stale table")
     parser.add_argument("--where", nargs="+", metavar="PATH", help="list the open tickets touching PATH")
@@ -454,6 +523,8 @@ def main(argv: list[str]) -> int:
         metavar="N",
         help="list the first N (10) unblocked tickets in work order",
     )
+    parser.add_argument("--exotic", action="store_true", help="list the tickets only an exotic configuration reaches")
+    parser.add_argument("--release", action="store_true", help="list what stands before a release; non-zero if any")
     args = parser.parse_args(argv)
 
     # Every board is read and validated before anything is written.  A ticket `_parse` rejects is
@@ -465,10 +536,9 @@ def main(argv: list[str]) -> int:
     tickets = [ticket for board in BOARDS for ticket in boards[board]]
     _check_blockers(tickets, errors)
     effective = _effective(tickets, errors)
-    if args.where:
-        return _query(tickets, args.where, errors)
-    if args.next is not None:
-        return _next(tickets, effective, args.next, errors)
+    listed = _answer(args, tickets, effective, errors)
+    if listed is not None:
+        return listed
 
     plans = [plan for board in BOARDS for plan in (_plan(board, boards[board], effective, errors),) if plan is not None]
     if errors:

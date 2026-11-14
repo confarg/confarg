@@ -6,6 +6,10 @@ Anything accepted or rejected here leaves a decision in [../../architecture/desi
 
 An entry carrying `needs_design: true` is an unvetted idea: it has no design yet, so deciding whether to do it at all is the next actionable step, and its effort sizes that decision.
 
+**The surface is frozen until the [release gate](../README.md#release-gate) is met.**
+A feature that adds a type kind, a channel, a front-end, a file format or an in-band spelling to what confarg reads is neither designed nor built before then, whatever its severity: each one multiplies the cells every other feature must be decided for ([why](../../architecture/design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity)).
+Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, FEAT-53, FEAT-54, FEAT-57, FEAT-58, FEAT-59, FEAT-62 and FEAT-63; the rule decides, not this list.
+
 <!-- tickets:start -->
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact |
@@ -30,6 +34,7 @@ An entry carrying `needs_design: true` is an unvetted idea: it has no design yet
 | [FEAT-54 — A TOML file spells a `None`](FEAT-54-a-toml-file-spells-a-none.md) | minor |  | M | medium | behavior |
 | [FEAT-55 — Dumping a configuration whose root is no struct](FEAT-55-dumping-a-configuration-whose-root-is-no-struct.md) | minor |  | M | low | behavior |
 | [FEAT-68 — A tag's refusal names each binding's reason](FEAT-68-a-tags-refusal-names-each-bindings-reason.md) | minor |  | M | medium | behavior |
+| [FEAT-69 — Users have no page saying what confarg does not support](FEAT-69-users-have-no-page-saying-what-confarg-does-not-support.md) | minor |  | M | low | none |
 | [FEAT-1 — Uneven shell-completion coverage](FEAT-1-uneven-shell-completion-coverage.md) | minor |  | L | low | behavior |
 | [FEAT-6 — `Annotated` field metadata read by all three channels](FEAT-6-annotated-field-metadata.md) | minor |  | L | medium | behavior |
 | [FEAT-9 — A `confarg check` command to validate a configuration against a target](FEAT-9-confarg-check-command.md) | minor |  | L | low | behavior |
