@@ -4,6 +4,7 @@ where:
   - src/confarg/cli/_build.py::_leaf_spec  # the choices of a Literal or an Enum, drawn from the type with its None stripped
   - src/confarg/cli/_build.py::_literal_cli_choices
   - src/confarg/cli/_build.py::_enum_choices
+  - tests/test_differential.py  # the KNOWN row that excludes the cell
 effort: S  # the none words join the choices where the field counts None; the three choice gates read that one list
 risk: medium  # adapters only, and the differential suite covers the cell once its KNOWN row is deleted
 impact: behavior
