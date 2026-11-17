@@ -16,15 +16,15 @@ introduced_by: [PR-5, PR-13, PR-26]  # the adapters' choice registration, as BUG
 
 `--color none` sets a `Color | None` field to `None` on vanilla, and `APP_COLOR=none` does in the environment ([a lone none word](../../architecture/design-decisions/a-lone-none-word-nulls-an-optional-sequence.md) is the spelling construction's own error recommends: `To set this field to None, pass 'none' or 'null'`).
 The four adapters register the flag with the members as the framework's choices, and the none words are not among them, so argparse, click, typer and cyclopts refuse the value with their own choice error before confarg reads it.
-The value is inside the field's domain, which sets this apart from [BUG-181](BUG-181-an-out-of-domain-literal-or-enum-flag-exits-with-the-frameworks-choice-error.md), about a value outside it; the gates are the same.
+The value is inside the field's domain, which sets this apart from a value outside it, whose refusal by the host is accepted ([limitations](../../architecture/limitations.md#cli-front-ends), closed BUG-181); the gates are the same.
 Fix direction: where the field counts `None`, the choices `_leaf_spec` registers include the none words, so every gate admits them and `--help` lists them.
-[Q-12](../questions/Q-12-how-far-must-an-adapter-match-vanilla.md) would remove the gates altogether under its option B2; this fix does not wait for it.
+The gates stay: setting an optional field to `None` is a capability every front-end owes, and widening a gate is the second rung of the ladder ([front-ends converge in three layers](../../architecture/design-decisions/front-ends-converge-in-three-layers.md#capability)).
 
 Reach: ordinary.
 An optional `Literal` or `Enum` field is what an application writes, and the none word is the documented way to null it from the command line.
 
 Origin: latent since the adapters first registered an Enum's or a Literal's members as the framework's choices (PR-5 for argparse, PR-13 for click, PR-26 for cyclopts, typer on click's seam), which read the members off the type with its `None` stripped and never added the words that spell it.
-The origin is BUG-181's, read off that ticket and `git blame` of the gates, whose lines PR-99 last rewrote; it was not bisected.
+The origin is the one closed BUG-181 named, read off that ticket and `git blame` of the gates, whose lines PR-99 last rewrote; it was not bisected.
 Found by the generated differential suite (`tests/test_differential.py`), which excludes the cell by a `KNOWN` row naming this ticket.
 
 ```python

@@ -7,8 +7,9 @@ Anything accepted or rejected here leaves a decision in [../../architecture/desi
 An entry carrying `needs_design: true` is an unvetted idea: it has no design yet, so deciding whether to do it at all is the next actionable step, and its effort sizes that decision.
 
 **The surface is frozen until the [release gate](../README.md#release-gate) is met.**
-A feature that adds a type kind, a channel, a front-end, a file format or an in-band spelling to what confarg reads is neither designed nor built before then, whatever its severity: each one multiplies the cells every other feature must be decided for ([why](../../architecture/design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity)).
-Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, FEAT-53, FEAT-54, FEAT-57, FEAT-58, FEAT-59, FEAT-62 and FEAT-63; the rule decides, not this list.
+A feature that adds a type kind, a channel, a front-end, a file format or an in-band spelling to what confarg reads is not proposed, picked or scheduled by an agent before then, whatever its severity: each one multiplies the cells every other feature must be decided for ([why](../../architecture/design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity)).
+The maintainer may ask for any of them at any time; a ticket asked for is worked on like any other.
+Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, FEAT-53, FEAT-54, FEAT-57, FEAT-58, FEAT-59, FEAT-62, FEAT-63 and FEAT-70; the rule decides, not this list.
 
 <!-- tickets:start -->
 
@@ -18,6 +19,7 @@ Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, F
 | [FEAT-57 — Protocol-typed fields](FEAT-57-protocol-typed-fields.md) | major |  | L | high | config |
 | [FEAT-5 — Optional structural validation right after `merge()`](FEAT-5-structural-validation-after-merge.md) | minor |  | S | low | behavior |
 | [FEAT-26 — The expression whitelist is not documented for users](FEAT-26-the-expression-whitelist-is-not-documented-for-users.md) | minor |  | S | low | none |
+| [FEAT-70 — An application cannot have confarg read its flags and hand back the rest](FEAT-70-an-application-cannot-have-confarg-read-its-flags-and-hand-back-the-rest.md) | minor |  | S | low | none |
 | [FEAT-7 — Lazy resolution between `merge` and `build`](FEAT-7-lazy-resolution-merge-to-build.md) | minor |  | M | high | behavior |
 | [FEAT-8 — Value provenance](FEAT-8-value-provenance.md) | minor |  | M | high | behavior |
 | [FEAT-15 — No way to inspect the flags of a class the tag has not named yet](FEAT-15-inspect-flags-of-unnamed-class.md) | minor |  | M | low | behavior |

@@ -2,7 +2,8 @@
 
 Parity is the rule ([invariants](../invariants.md#cross-channel-parity)): a feature is spelled the same way in all five front-ends and all three channels.
 Some spellings cannot reach every front-end, because a host framework fixes at registration what confarg decides from argv.
-This decision says which way to lean when that happens; it does not lower the bar for *whether* it happens, which still needs a concrete reason and the maintainer's explicit approval, obtained before the divergence is implemented.
+This decision says which way to lean when that happens.
+Which of them need the maintainer's approval first is settled in [front-ends converge in three layers](front-ends-converge-in-three-layers.md#front-ends-converge-in-three-layers): a capability a front-end would lack does, with a concrete reason, before it is implemented; a spelling it declines while the capability stays reachable there does not.
 
 When parity cannot be reached, the front-end that has to give something up keeps **its own way of working**, so the result stays native to the people who chose that framework.
 A confarg spelling is not worth making a click user type something click would never ask them to type.

@@ -63,6 +63,7 @@ The gate names a finite set instead: the bugs above `minor`, a generated differe
 **Why the surface freezes until the gate is met.**
 A new type kind, channel, front-end, file format or in-band spelling adds a row or a column to that product, and every existing rule must then be decided for it: the bug counts by feature rose after each such addition (generics, plain classes read by their constructor, `call:` in every typed field) while the areas where one rule was unified and nothing was added dried up.
 Adding cells while the existing ones are still being found keeps the gate out of reach, so features that add one wait for it ([features/](../../todo/features/README.md)).
+The freeze binds the work an agent proposes or picks, which is where the unasked additions came from; the maintainer may ask for any feature at any time.
 
 Rejected: *lowering `critical` to mean "silent on a plausible path" with no flag*, because the exotic tickets would then be indistinguishable from ordinary minor ones and no review could find them.
 Rejected: *not filing exotic findings*, because the same cell is then rediscovered by the next agent and the evidence for refusing it is lost.
