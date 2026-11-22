@@ -217,12 +217,15 @@ def _apply_list_ops(
     2. Appends (ListOp.APPEND): extend *working*.
     3. Post-append deletions (ListOp.DELETE_AFTER): remove indices
        from the post-append *working* (used when a CLI delete follows an append).
-    4. Index patches (integer string keys, including negative): replace elements.
+    4. Index patches (keys spelling an index as ``str()`` writes one, a negative one too, or
+       an integer, which a caller's data or a tagged YAML key holds:
+       :func:`~confarg._types._spelled_position`, the reader every sequence shares, Q-11):
+       replace elements.
 
     ListOp.BASE is ignored here; the caller already used it to set *working*.
 
     Raises:
-        ConfargError: If an index is out of range, or a patch key is no integer.
+        ConfargError: If an index is out of range, or a patch key spells no index.
         TypeCoercionError: If an index patch is a bare node delete, which a list spells as a
             ``ListOp.DELETE`` instead.
     """
@@ -245,14 +248,13 @@ def _apply_list_ops(
     for ik, iv in ops.items():
         if isinstance(ik, ListOp):
             continue
-        try:
-            orig_idx = int(ik)
-        except ValueError:
+        orig_idx = _spelled_position(ik)
+        if orig_idx is None:
             msg = (
-                f"Cannot patch list '{key}' with non-integer key {ik!r}."
-                " List patches must use integer string keys (e.g. {'0': ..., '1': ...})."
+                f"Cannot patch list '{key}' with key {ik!r}, which spells no index."
+                " A list patch keys an index as str() writes it (e.g. {'0': ..., '-1': ...})."
             )
-            raise ConfargError(msg) from None
+            raise ConfargError(msg)
         if isinstance(iv, _DeleteSentinel):
             raise TypeCoercionError.index_unset(_defaults.UNSET_KEY, str(ListOp.DELETE), ik, key)
         idx = _resolve_index(orig_idx, len(working), key, "patch")
@@ -264,15 +266,15 @@ def _apply_list_ops(
     return working
 
 
-def _patch_needs_the_type(base: list[Any], ops: MergeDict, at: MergeAt) -> bool:
-    """Whether *ops* is a pure patch whose meaning over *base* depends on the target type, *at* where it stands.
+def _patch_needs_the_type(base: list[Any], ops: MergeDict) -> bool:
+    """Whether *ops* is a pure patch whose meaning over *base* depends on the target type.
 
-    A key that is no integer names a namedtuple field or nothing, and an index outside
-    *base* fills a fixed tuple's slot or overruns a list. At a fixed-length node, a key is
-    an index only as construction reads one (:func:`~confarg._types._spelled_position`,
-    BUG-142), so ``01`` is left to construction to refuse. Such a patch is deferred to
-    ``build()`` with the base carried along. Patches with append/delete keys return
-    False so ``_apply_list_ops`` handles them (and raises its specific errors).
+    A key spelling no index names a namedtuple field or nothing, and an index outside
+    *base* fills a fixed tuple's slot or overruns a list. A key is an index only as
+    construction reads one (:func:`~confarg._types._spelled_position`, BUG-142, Q-11), so
+    ``01`` is left to construction to refuse. Such a patch is deferred to ``build()`` with
+    the base carried along. Patches with append/delete keys return False so
+    ``_apply_list_ops`` handles them (and raises its specific errors).
 
     Dev Notes:
         docs-dev/architecture/pipeline/merge-build-contract.md#merge-build-contract
@@ -280,14 +282,10 @@ def _patch_needs_the_type(base: list[Any], ops: MergeDict, at: MergeAt) -> bool:
     if any(k in ops for k in (ListOp.APPEND, ListOp.DELETE, ListOp.DELETE_AFTER)):
         return False
     n = len(base)
-    fixed = at.fixed_length() is not None
     for k in ops:
         if isinstance(k, ListOp):  # the base, as every other op returned above
             continue
-        try:
-            i = _spelled_position(k) if fixed else int(k)
-        except (TypeError, ValueError):
-            return True
+        i = _spelled_position(k)
         if i is None or not -n <= i < n:
             return True
     return False
@@ -466,11 +464,11 @@ def _merge_list_base(bv: list[Any], val: MergeDict, key: str, at: MergeAt) -> An
             return _unset_positions(fixed, items, val, at)
     if ListOp.BASE in val:
         base = _replace_base(val, key)
-        if _patch_needs_the_type(base, val, at):
+        if _patch_needs_the_type(base, val):
             # The override's own base replaces *bv*; what its patch means is still the type's.
             return val
         return _apply_list_ops(base, val, key, at)
-    if _patch_needs_the_type(bv, val, at):
+    if _patch_needs_the_type(bv, val):
         # Defer to build(): an out-of-range index is an error for a list, a slot for a tuple;
         # a name key is an error for a list, a field for a namedtuple.
         return {ListOp.BASE: list(bv), **val}
@@ -565,10 +563,10 @@ def _deep_merge(
 
     - ``DICT_DELETE`` as a value → removes that key from the result.
     - ``{ListOp.BASE: list}`` as a value for a list base → replaces the base
-      list, then applies any additional append, delete or integer-key operations.
+      list, then applies any additional append, delete or index-patch operations.
     - ``{ListOp.APPEND: items}`` as a value for a list base → appends items.
     - ``{ListOp.DELETE: [i, j]}`` as a value for a list base → deletes original indices i, j.
-    - ``{"N": v}`` (integer string keys) as a value for a list base → patches by index.
+    - ``{"N": v}`` (an index as ``str()`` writes it) as a value for a list base → patches by index.
 
     An override that *at* reads as a value of its own (:meth:`MergeAt.replaces`: a union
     tag, an opener) discards the base entirely, at every depth. Otherwise *at* is asked what
@@ -586,7 +584,7 @@ def _deep_merge(
 
     Raises:
         ConfargError: If a delete index is out of range, or if a list patch beside an
-            append or a delete uses an out-of-range index or a non-integer key.
+            append or a delete uses an out-of-range index or a key spelling no index.
     """
     if at.replaces(override):
         return dict(override)
@@ -747,11 +745,8 @@ def _navigate_append_spec(d: MergeDict, part: str) -> MergeDict | None:
     """
     if ListOp.APPEND not in d:
         return None
-    try:
-        idx = int(part)
-    except ValueError:
-        return None
-    if idx >= 0:
+    idx = _spelled_position(part)
+    if idx is None or idx >= 0:
         return None
     items = d[ListOp.APPEND]
     if not isinstance(items, list):

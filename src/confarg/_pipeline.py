@@ -43,7 +43,7 @@ from confarg._naming import names_something
 from confarg._parse_cli import _locals_keys, _locals_keys_reached, _step_states, _walk_start, _WalkState
 from confarg._parse_env import _env_config_pointers, _parse_env
 from confarg._typed_merge import merge_root
-from confarg._types import _StrToken
+from confarg._types import _spelled_position, _StrToken
 from confarg.dictexpr import contains_expression
 from confarg.dictexpr._expressions import canonicalize_references
 from confarg.exceptions import ConfargError, ConfargWarning, InvalidConfigFileError, LocalsError, TypeCoercionError
@@ -147,10 +147,10 @@ def _lookup_path(data: Any, path: list[str], missing: Any = None) -> Any:
                 return missing
             data = data[part]
         elif isinstance(data, list | tuple):
-            try:
-                data = data[int(part)]
-            except (ValueError, IndexError):
+            index = _spelled_position(part)
+            if index is None or not -len(data) <= index < len(data):
                 return missing
+            data = data[index]
         else:
             return missing
     return data
@@ -273,10 +273,10 @@ class _LayerReading:
         spelled = ".".join(path)
         try:
             working = _apply_list_ops(working, ops, spelled, _SHAPE)
-            self._lay_index_patches(working, node, path, states)
-        except (ConfargError, ValueError):
+            laid = self._lay_index_patches(working, node, path, states)
+        except ConfargError:
             return None
-        return working
+        return working if laid else None
 
     def _lay_index_patches(
         self,
@@ -284,7 +284,7 @@ class _LayerReading:
         node: MergeDict,
         path: list[str],
         states: list[_WalkState],
-    ) -> None:
+    ) -> bool:
         """Lay each index patch *node* holds over the item of *working* it reaches, in place.
 
         The patch refines the item as the merge refines it, through
@@ -293,9 +293,11 @@ class _LayerReading:
         holds is then put back as its very dict (:meth:`_keep_namespaces`), since the combined
         value is a copy the checks would coerce in vain.
 
+        Returns:
+            False as soon as a key spells no index, *working* then left part laid; True otherwise.
+
         Raises:
             ConfargError: If an index reaches no item.
-            ValueError: If a key spells no index.
 
         Dev Notes:
             docs-dev/architecture/locals.md#a-namespace-in-an-item-a-list-op-holds
@@ -304,7 +306,10 @@ class _LayerReading:
         for k, v in node.items():
             if isinstance(k, ListOp):
                 continue
-            index = _resolve_index(int(k), len(working), spelled, "patch")
+            spelled_index = _spelled_position(k)
+            if spelled_index is None:
+                return False
+            index = _resolve_index(spelled_index, len(working), spelled, "patch")
             at = [*path, str(index)]
             reached = self._step(states, path, str(index))
             patch = self.read(v, None, at, reached)
@@ -314,6 +319,7 @@ class _LayerReading:
                 continue
             combined = _merge_existing_value(item, patch, spelled, _SHAPE)
             working[index] = combined if self.declaring else self._keep_namespaces(combined, patch, at, reached)
+        return True
 
     def _keep_namespaces(self, combined: Any, patch: Any, path: list[str], states: list[_WalkState]) -> Any:
         """Return *combined*, at *path*, holding each namespace *patch* holds as *patch*'s very dict.
@@ -353,11 +359,8 @@ def _below_at(below: Any, key: Any) -> Any:
     """Return what *below* holds at *key*, a list by the index *key* spells, None where it holds nothing."""
     if isinstance(below, dict):
         return below.get(key)
-    if isinstance(below, list):
-        try:
-            return below[int(key)]
-        except (ValueError, IndexError):
-            return None
+    if isinstance(below, list) and (index := _spelled_position(key)) is not None and -len(below) <= index < len(below):
+        return below[index]
     return None
 
 

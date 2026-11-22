@@ -106,6 +106,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [An explicit tag opts a leaf back in](an-explicit-tag-opts-a-leaf-back-in.md) | …and the tag is the one thing that may take that promise back |
 | [A named tag is imported before registration](a-named-tag-is-imported-before-registration.md) | five readers of `__subclasses__()` agree because the import happens first |
 | [A namedtuple is a fixed-length sequence](namedtuple-is-a-fixed-length-sequence.md) | one classification, not three special cases |
+| [An index is spelled as `str()` writes it](an-index-is-spelled-as-str-writes-it.md) | every sequence and every channel read an index key by one rule, a file's `01` and a `True` key included |
 
 ## Dumping
 

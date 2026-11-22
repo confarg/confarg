@@ -37,6 +37,7 @@ Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, F
 | [FEAT-55 — Dumping a configuration whose root is no struct](FEAT-55-dumping-a-configuration-whose-root-is-no-struct.md) | minor |  | M | low | behavior |
 | [FEAT-68 — A tag's refusal names each binding's reason](FEAT-68-a-tags-refusal-names-each-bindings-reason.md) | minor |  | M | medium | behavior |
 | [FEAT-69 — Users have no page saying what confarg does not support](FEAT-69-users-have-no-page-saying-what-confarg-does-not-support.md) | minor |  | M | low | none |
+| [FEAT-71 — The differential suite draws no index patch in a layer above](FEAT-71-the-differential-suite-draws-no-index-patch-in-a-layer-above.md) | minor |  | M | low | none |
 | [FEAT-1 — Uneven shell-completion coverage](FEAT-1-uneven-shell-completion-coverage.md) | minor |  | L | low | behavior |
 | [FEAT-6 — `Annotated` field metadata read by all three channels](FEAT-6-annotated-field-metadata.md) | minor |  | L | medium | behavior |
 | [FEAT-9 — A `confarg check` command to validate a configuration against a target](FEAT-9-confarg-check-command.md) | minor |  | L | low | behavior |
