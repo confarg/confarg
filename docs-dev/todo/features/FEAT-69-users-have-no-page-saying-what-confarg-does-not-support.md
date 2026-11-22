@@ -21,4 +21,5 @@ Select rather than copy: a bullet of the internal list that describes a refusal 
 Comparable libraries keep such a page in their user documentation: Hydra's "Structured Configs Limitations", tyro's "What's not supported", and the limits jsonargparse states beside each feature (unvalidated Callable argument types, which dumped values round-trip).
 
 [Front-ends converge in three layers](../../architecture/design-decisions/front-ends-converge-in-three-layers.md#spelling-and-refusal) gives the page its section on what a host framework refuses in its own words.
+Some limits were accepted with their user-documentation sentence left to this page, and the page must carry them: a union's tie-break following the order of an earlier equal spelling typing cached (BUG-355, [types](../../architecture/types/introspection.md#a-unions-order-is-the-one-typing-hands-back)).
 The answers to [Q-13](../questions/Q-13-where-should-a-union-stop-picking-a-variant-and-refuse.md) and [Q-14](../questions/Q-14-what-does-dump-promise-and-for-which-values.md) each add or remove a section, so the page is cheaper to write once they are settled; it does not wait for them.
