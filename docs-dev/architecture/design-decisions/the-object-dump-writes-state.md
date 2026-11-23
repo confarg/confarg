@@ -40,9 +40,13 @@ A dataclass is written as `dataclasses.fields()`, its declared state (`_types._s
 So an `init=False` field is written, though no channel sets it, and an `InitVar` never is, though every channel does: `Derived(n=2)` dumps as `{n: 2, derived: 20}`, which reloads as `Unknown field(s) ['derived']`, and `Seeded(seed=5)` as `{n: 6}`.
 Writing `seed` would be wrong as well as impossible: the object stores no `seed`, and its effect is already in `n`, so `Seeded(n=6, seed=5)` would build `n=11`.
 A `HandInit(7)` dumps its fields, `{a: 5, b: 2}`, which no channel sets either.
+A field is read as the dataclass reads it: `last: float = field(init=False, default=0.0)`, which the generated `__init__` never assigns, keeps its default on the class only, yet `gate.last`, `asdict()`, `repr()` and `==` all see `0.0`, so `Gate()` dumps `{period: 1.0, last: 0.0}` (BUG-354).
+The plain-class rule below, that a class attribute is the class's value, does not reach a declared field, which reads a class attribute as the instance's value, its default or a subclass's override (`_serialize._reads_as_field`); a descriptor with a `__set__` is what the field is set through, not a value, and stays refused.
+Only a field the instance really does not hold, an `init=False` one with no default never assigned, is refused as not set.
 
 Rejected: writing the members instead, `{n: 2}` for `Derived`, which reloads, but records a computed value only by recomputing it, and cannot write `HandInit`'s `total` or `Seeded`'s `seed` at all.
 Also rejected: writing `fields()` and having every loader check an `init=False` key against the value construction computes, which keeps such a dump loadable but makes `--derived.derived` a flag that only checks.
+Also rejected: refusing a field read from a class attribute and asking for a `default_factory` or a `__post_init__` assignment instead, which refuses an object `asdict()` writes and blames a field the instance reads; and counting only the declared default object, which refuses a subclass overriding it though the field reads the override.
 
 ### A plain class dumps the parameters it holds
 
