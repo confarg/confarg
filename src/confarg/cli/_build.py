@@ -77,7 +77,6 @@ from confarg._types import (
     _spell_type,
     _struct_defaults,
     _struct_subclasses,
-    _tuple_types,
     _union_args_no_none,
     _union_branches,
     _union_has_seq_variant,
@@ -827,32 +826,6 @@ def _callable_argument_targets(
 def _index_spelled(flag: str) -> bool:
     """Return whether the flag's own segment is an index spelling (``pt.0``, ``pt.-1``)."""
     return _INDEX_SEGMENT.fullmatch(flag.rsplit(".", 1)[-1]) is not None
-
-
-def _addresses_fixed_seq_element(target: Any, path: list[str]) -> bool:
-    """Return whether *path*'s own segment indexes a fixed-length sequence element.
-
-    The patch-scan twin of the namedtuple walk's hiding: an element flag whose
-    parent node is a fixed-length sequence — a ``tuple[X, Y]`` or a namedtuple —
-    is an index spelling, hidden from ``--help`` while still accepted, exactly as
-    a namedtuple's own per-index flags are (BUG-80).  A varlen collection's
-    element flag and a dict key spelled as digits keep their place in help.
-
-    Dev Notes:
-        docs-dev/architecture/design-decisions/index-spellings-are-hidden-from-help.md#index-spellings-are-hidden-from-help
-    """
-    if len(path) <= 1 or _INDEX_SEGMENT.fullmatch(path[-1]) is None:
-        return False
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import _resolve_field_type  # noqa: PLC0415
-
-    parent = _resolve_field_type(target, path[:-1])
-    if parent is None:
-        return False
-    core = _unwrap_optional(_resolve_type(parent))
-    if core is None:
-        return False
-    return _is_namedtuple(core) or (_is_tuple(core) and _tuple_types(core) is not None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1643,7 +1616,7 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
     config_flag: str,
     existing_names: set[str],
 ) -> list[FlagSpec]:
-    """Build FlagSpecs for collection-patch flags found in argv.
+    """Build FlagSpecs, hidden from ``--help``, for collection-patch flags found in argv.
 
     Scans for list index/append/delete and dict-subkey flags
     (``--field.N``, ``--field+``, ``--field.N-``, ``--field.key``) whose dotted
@@ -1657,6 +1630,7 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/collection-patch-parity.md#collection-patch-parity
+        docs-dev/architecture/design-decisions/index-spellings-are-hidden-from-help.md#a-flag-argv-registers-is-hidden-from-help
     """
     # Imported here: a module-level import would create an import cycle with _parse_cli.
     from confarg._parse_cli import (  # noqa: PLC0415
@@ -1725,7 +1699,6 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
                     name=key,
                     nargs=0,
                     note=f"Delete the element or key at '{target_path}'.",
-                    hidden=_addresses_fixed_seq_element(target, path),
                 ),
             )
         elif append_mode:
@@ -1761,9 +1734,12 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
                 name=key,
                 metavar="VALUE",
                 note=f"Set the collection element at '{target_path}'.",
-                hidden=_addresses_fixed_seq_element(target, path),
             )
             specs.append(_shaped(element, at))
+    # Registered only because argv spells it: help would merely echo the argv back, so it
+    # lists none of them, whatever the kind or the node they patch (Q-2).
+    for spec in specs:
+        spec.hidden = True
     return specs
 
 

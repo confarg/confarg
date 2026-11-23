@@ -314,8 +314,16 @@ class _WithHelpPoint:
 
 
 @dataclass
-class _WithHelpPair:
+class _WithHelpPatches:
     pair: tuple[str, str] = ("left", "right")
+    items: list[int] = field(default_factory=lambda: [1, 2, 3])
+    tags: dict[str, int] = field(default_factory=dict)
+
+
+# Every kind of collection-patch flag argv registers: a fixed tuple's and a list's element,
+# a delete, an append, a dict key and a cast (Q-2).
+_PATCH_ARGV = ["--pair.0", "a", "--items.0", "5", "--items.1-", "--items+", "4", "--tags.k", "3", "--items.json", "[1]"]
+_PATCH_FLAGS = ["--pair.0", "--items.0", "--items.1-", "--items+", "--tags.k", "--items.json"]
 
 
 class TestHelpHidesIndexSpellings:
@@ -333,13 +341,13 @@ class TestHelpHidesIndexSpellings:
         assert "--pt.0" not in out
         assert "--pt.-1" not in out
 
-    def test_tuple_element_flag_hidden_when_typed(self) -> None:
-        """A fixed tuple's element flag, registered from argv, is kept out of --help."""
-        command = _make_command(_WithHelpPair, argv=["--pair.0", "a"], config_flag="")
+    def test_patch_flags_hidden_when_typed(self) -> None:
+        """Every collection-patch flag argv registers is accepted but kept out of --help (Q-2)."""
+        command = _make_command(_WithHelpPatches, argv=_PATCH_ARGV, config_flag="")
         names = {opt for p in command.params for opt in p.opts}
-        assert "--pair.0" in names
         out = _invoke(command, ["--help"])
-        assert "--pair.0" not in out
+        assert "--items" in out
+        assert [f for f in _PATCH_FLAGS if f not in names or f in out] == []
 
 
 @dataclass
