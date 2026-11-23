@@ -384,6 +384,36 @@ def text(value: Any) -> str:
     return str(value)
 
 
+# The cast word a leaf kind's value is spelled through, by the value's own type: a union's variant the value
+# is, a single type's own word. A kind no cast word names (an enum, a literal) has no row.
+_CAST_WORDS: dict[str, Callable[[Any], str]] = {
+    "int": lambda _: "int",
+    "float": lambda _: "float",
+    "bool": lambda _: "bool",
+    "str": lambda _: "str",
+    "int_or_str": lambda v: "str" if isinstance(v, str) else "int",
+    "int_or_float": lambda v: "float" if isinstance(v, float) else "int",
+}
+
+
+def cast_word(node: Node, value: Any) -> str | None:
+    """The cast word *value* at the leaf *node* is spelled through, or None where no cast word names its kind."""
+    word = _CAST_WORDS.get(node.kind)
+    return None if word is None or value is None else word(value)
+
+
+def cast_text(value: Any) -> str:
+    """A cast's value spelling *value*: its token, the first character interpolated as a string literal.
+
+    The cast parses the text the expression computes, so ``-17`` spelled ``${'-'}17`` builds ``-17``
+    (docs-dev/architecture/design-decisions/a-cast-resolves-its-value-before-it-applies.md). The first
+    character, so no token is dash-led: a front-end reads a dash-led token that is no number as an option.
+    A one-character token is left whole: a whole expression is a value, not text.
+    """
+    token = text(value)
+    return token if len(token) < 2 else f"${{'{token[0]}'}}{token[1:]}"  # an expression spelled
+
+
 def native(value: Any) -> Any:
     """A value as a file or a JSON document holds it: an enum by its value, a sequence as a list."""
     if isinstance(value, enum.Enum):
@@ -459,41 +489,45 @@ SPACE_ARGPARSE = ArgvStyle(repeated=False, dash_escape=True)
 REPEATED = ArgvStyle(repeated=True, dash_escape=False)
 
 
-def spell_argv(node: Node, value: Any, style: ArgvStyle) -> list[str]:
+def spell_argv(node: Node, value: Any, style: ArgvStyle, *, casts: bool = False) -> list[str]:
     """The argv that spells *value* at the root struct *node*, a flag per leaf.
 
-    A struct's absent field is spelled by no flag, so a partial dict spells part of a configuration.
+    A struct's absent field is spelled by no flag, so a partial dict spells part of a configuration. With
+    *casts*, a leaf with a flag of its own and a :func:`cast_word` is spelled through its cast flag,
+    ``--f.int ${'-'}17``.
     """
     out: list[str] = []
-    _argv(node, value, "", style, out)
+
+    def spell(node: Node, value: Any, path: str) -> None:
+        """Append to *out* the flags spelling *value* at *path*."""
+        flag = f"--{path}"
+        shape = node.shape
+        if value is None:
+            out.extend(style.single(flag, "none"))  # docs-dev/architecture/types/construction.md: 'none' or 'null'
+        elif shape is Shape.LEAF and casts and (word := cast_word(node, value)) is not None:
+            out.extend(style.single(f"{flag}.{word}", cast_text(value)))
+        elif shape is Shape.LEAF:
+            out.extend(style.single(flag, text(value)))
+        elif shape is Shape.OPTIONAL and node.children[0].shape is Shape.FIXED:
+            # Under Optional a fixed-arity flag joins the multi-token family and accumulates, its arity left to
+            # build(), so click and typer spell it by repetition (BUG-79,
+            # docs-dev/architecture/cli-adapters/list-syntax-divergence.md#list-syntax-divergence).
+            style.run(flag, [text(v) for v in value], out)
+        elif shape is Shape.SEQ and node.children[0].shape is Shape.LEAF:
+            style.run(flag, [text(v) for v in native_order(value)], out)
+        elif shape is Shape.FIXED:
+            out.extend(style.fixed(flag, [text(v) for v in value], value))
+        elif not value and shape in (Shape.SEQ, Shape.MAP):
+            # A bare collection flag clears it; a dict takes a whole JSON value
+            # (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
+            out.extend([flag, "{}"] if shape is Shape.MAP else [flag])
+        else:
+            # A struct's fields, a dict's keys and a list of structs by index, as examples/13_collection_items shows.
+            for child, item, segment in parts(node, value):
+                spell(child, item, ".".join(s for s in (path, segment) if s))
+
+    spell(node, value, "")
     return out
-
-
-def _argv(node: Node, value: Any, path: str, style: ArgvStyle, out: list[str]) -> None:
-    """Append to *out* the flags spelling *value* at *path*."""
-    flag = f"--{path}"
-    shape = node.shape
-    if value is None:
-        out.extend(style.single(flag, "none"))  # docs-dev/architecture/types/construction.md: 'none' or 'null'
-    elif shape is Shape.LEAF:
-        out.extend(style.single(flag, text(value)))
-    elif shape is Shape.OPTIONAL and node.children[0].shape is Shape.FIXED:
-        # Under Optional a fixed-arity flag joins the multi-token family and accumulates, its arity left to
-        # build(), so click and typer spell it by repetition (BUG-79,
-        # docs-dev/architecture/cli-adapters/list-syntax-divergence.md#list-syntax-divergence).
-        style.run(flag, [text(v) for v in value], out)
-    elif shape is Shape.SEQ and node.children[0].shape is Shape.LEAF:
-        style.run(flag, [text(v) for v in native_order(value)], out)
-    elif shape is Shape.FIXED:
-        out.extend(style.fixed(flag, [text(v) for v in value], value))
-    elif not value and shape in (Shape.SEQ, Shape.MAP):
-        # A bare collection flag clears it; a dict takes a whole JSON value
-        # (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
-        out.extend([flag, "{}"] if shape is Shape.MAP else [flag])
-    else:
-        # A struct's fields, a dict's keys and a list of structs by index, as examples/13_collection_items shows.
-        for child, item, segment in parts(node, value):
-            _argv(child, item, ".".join(s for s in (path, segment) if s), style, out)
 
 
 def native_order(value: Any) -> list[Any]:
@@ -501,23 +535,26 @@ def native_order(value: Any) -> list[Any]:
     return sorted(value, key=repr) if isinstance(value, (set, frozenset)) else list(value)
 
 
-def spell_env(node: Node, value: Any) -> dict[str, str]:
+def spell_env(node: Node, value: Any, *, casts: bool = False) -> dict[str, str]:
     """The variables that spell *value* at the root struct *node* under :data:`ENV_PREFIX`.
 
     A collection is one JSON variable, as examples/12_collections defers to examples/15_json_inputs; a dict and
-    a struct are a variable per key (docs-dev/architecture/environment-parsing.md).
+    a struct are a variable per key (docs-dev/architecture/environment-parsing.md). With *casts*, a leaf with a
+    variable of its own and a :func:`cast_word` is spelled through its cast variable, ``APP_F__INT=${'-'}17``.
     """
     out: dict[str, str] = {}
-    _env(node, value, (), out)
+    _env(node, value, (), out, casts=casts)
     return out
 
 
-def _env(node: Node, value: Any, path: tuple[str, ...], out: dict[str, str]) -> None:
+def _env(node: Node, value: Any, path: tuple[str, ...], out: dict[str, str], *, casts: bool) -> None:
     """Add to *out* the variables spelling *value* at *path*."""
     name = ENV_PREFIX + "__".join(s.upper() for s in path)
     shape = node.shape
     if value is None:
         out[name] = "none"
+    elif shape is Shape.LEAF and casts and (word := cast_word(node, value)) is not None:
+        out[f"{name}__{word.upper()}"] = cast_text(value)
     elif shape is Shape.LEAF:
         out[name] = text(value)
     elif shape in (Shape.SEQ, Shape.FIXED):
@@ -526,7 +563,7 @@ def _env(node: Node, value: Any, path: tuple[str, ...], out: dict[str, str]) -> 
         out[name] = "{}"
     else:
         for child, item, segment in parts(node, value):
-            _env(child, item, (*path, segment) if segment else path, out)
+            _env(child, item, (*path, segment) if segment else path, out, casts=casts)
 
 
 FILE_FORMATS = ("yaml", "json", "toml")
@@ -543,9 +580,29 @@ def holds_none(value: Any) -> bool:
     return False
 
 
-def spell_file(value: Any, fmt: str) -> str:
-    """The text of a *fmt* configuration file holding *value*, written by the format's own library."""
-    data = native(value)
+def cast_native(node: Node, value: Any) -> Any:
+    """*value* as a file holds it, each leaf a flag would spell through its cast written as the file's cast.
+
+    The leaves cast are those :func:`spell_argv` casts, reached through structs, dicts and optionals: a leaf
+    a sequence holds is an item of a run on argv, so a file spells it plainly too.
+    """
+    shape = node.shape
+    if value is None or shape in (Shape.SEQ, Shape.FIXED):
+        return native(value)
+    if shape is Shape.LEAF:
+        word = cast_word(node, value)
+        return native(value) if word is None else {"__cast__": word, "__value__": cast_text(value)}
+    if shape is Shape.OPTIONAL:
+        return cast_native(node.children[0], value)
+    return {segment: cast_native(child, item) for child, item, segment in parts(node, value)}
+
+
+def spell_file(value: Any, fmt: str, *, node: Node | None = None) -> str:
+    """The text of a *fmt* configuration file holding *value*, written by the format's own library.
+
+    Given the root *node*, each leaf a cast word names is written as the file's cast (:func:`cast_native`).
+    """
+    data = native(value) if node is None else cast_native(node, value)
     if fmt == "yaml":
         return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
     if fmt == "json":

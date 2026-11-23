@@ -847,18 +847,19 @@ def _written_over(existing: Any, value: Any) -> Any:
 def _open_for_ops(node: Any) -> MergeDict:
     """Return the dict an op recorded at or below a node writes into, given what *node* holds.
 
-    A dict is written into as it is.  A plain list becomes the ``ListOp.BASE`` base the
+    A dict is written into as it is, unless it is a cast (:func:`_is_pin_dict`), which is a
+    value as a scalar is.  A plain list becomes the ``ListOp.BASE`` base the
     op is recorded beside, and so does an expression standing for a whole value, which
     ``build()`` resolves before it applies the op.  A whole-field delete becomes a base of
     ``DICT_DELETE``: the op still applies to nothing below, the lower layers included.
-    Anything else -- a missing node, a scalar an earlier whole value left -- gives a fresh
-    dict, the later writer winning.
+    Anything else -- a missing node, a scalar or a cast an earlier whole value left -- gives
+    a fresh dict, the later writer winning, as the merge lets a dict replace a cast below it.
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#an-op-after-a-whole-field-delete-has-nothing-below-it
         docs-dev/architecture/pipeline/deep-merge.md#a-patch-over-an-expression-patches-its-value
     """
-    if isinstance(node, dict):
+    if isinstance(node, dict) and not _is_pin_dict(node):
         return node
     if isinstance(node, list) or is_whole_expression(node):
         return {ListOp.BASE: node}

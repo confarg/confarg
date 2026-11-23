@@ -186,6 +186,7 @@ A path can reach a key whose parent already holds a scalar — `--d oops --d.c x
 There is nothing to descend into, so `_set_nested` replaces the scalar with a fresh dict and the deeper key wins.
 That is not a new rule: `_deep_merge` already lets a dict from a higher-precedence source replace a scalar from a lower one, the adapters' flat collector already nests the subkey over the whole value, and the reverse order already lets the whole value replace the subkeys.
 The crashing case was the only one that resolved to a Python `TypeError` escaping the merge core instead of to last-write-wins.
+A cast, `{__cast__, __value__}`, is such a value too, though it is a dict: `--a.str x --a.k 1` replaces it by `{k: '1'}`, as the merge lets a dict replace a cast from a lower source (BUG-239), rather than writing the deeper key beside the cast's two keys (`_open_for_ops` asks `_is_pin_dict`).
 
 The rule lives in one descent, `_descend_creating`, which every writer into a parse result goes through — `_set_nested` and the list-index delete alike — and which opens each node with `_open_for_ops`.
 The delete once carried a walk of its own that missed both the non-dict replacement and the append-spec navigation, so it crashed on the sentinel a whole-field delete leaves and recorded `--items+ … --items.-1.tags.0-` under a stray `'-1'` key (BUG-77).

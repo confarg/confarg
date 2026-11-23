@@ -51,6 +51,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [A field default is the base layer](a-field-default-is-the-base-layer.md) | `build()`, `resolve()` and `from_dict()` lay the declared defaults under the data, so a patch applies over a default and an expression reads one; `merge()` is untouched |
 | [A configuration dict is spelled for resolution](a-configuration-dict-is-spelled-for-resolution.md) | `merge()`, `resolve()` and `dump()` return text as resolution reads it, `$${x}` for `${x}`; `from_dict()` reads an escape as its text and refuses a `${...}` it would not resolve |
 | [A cast names a type the field holds](a-cast-names-a-type-the-field-holds.md) | no channel's cast places a value the field's annotation does not accept, so an unheld cast is refused everywhere alike |
+| [A cast resolves its value before it applies](a-cast-resolves-its-value-before-it-applies.md) | every channel stores a cast as the file's `{__cast__, __value__}`; its expression resolves first, and the cast parses the text it computes as written text |
 | [Strict CLI, lenient environment](strict-cli-lenient-environment.md) | an unknown flag is an error, an unknown variable a warning |
 | [The broader environment variable applies first](the-broader-environment-variable-applies-first.md) | nested variables merge as their flags typed broader first, whatever the mapping's order |
 

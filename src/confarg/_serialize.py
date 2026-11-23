@@ -48,7 +48,6 @@ from confarg._types import (
     _literal_members,
     _literal_values,
     _namedtuple_fields,
-    _Pinned,
     _registration_key,
     _resolve_type,
     _spell_type,
@@ -1213,19 +1212,18 @@ def _serialize_untyped(value: Any, native_types: tuple[type, ...] = ()) -> Any:
     ``Enum`` becomes its value, ``Path`` a string, ``_StrToken`` a plain ``str``.
     An ``int`` is never widened to ``float`` — nothing here says it should be one.
 
-    A force-cast is written back as the ``{__cast__, __value__}`` dict a file spells it
-    with, rather than as the value it pins: nothing here knows the declared type, and a
-    bare scalar is re-read by declaration order. A list op the merge still holds is written
-    as the plain reserved key a file writes it with (``__append__``, ``__base__``, ...), and a
-    delete as the file's node delete: a key delete as ``{__unset__: true}``, a deleted base
-    (``{ListOp.BASE: DICT_DELETE}``) as ``__unset__: true`` beside the node's other keys.
+    A force-cast is kept as the ``{__cast__, __value__}`` dict every channel stores it as,
+    its value walked like any other, rather than written as the value it pins: nothing here
+    knows the declared type, and a bare scalar is re-read by declaration order. A list op
+    the merge still holds is written as the plain reserved key a file writes it with
+    (``__append__``, ``__base__``, ...), and a delete as the file's node delete: a key
+    delete as ``{__unset__: true}``, a deleted base (``{ListOp.BASE: DICT_DELETE}``) as
+    ``__unset__: true`` beside the node's other keys.
     A registered leaf whose type *native_types* names is kept as the object it is.
 
     Dev Notes:
         docs-dev/architecture/types/serialization.md#serialization
     """
-    if isinstance(value, _Pinned):
-        return _serialize_pinned(value, native_types)
     if isinstance(value, _DeleteSentinel):
         return {_defaults.UNSET_KEY: True}
     if isinstance(value, dict) and isinstance(value.get(ListOp.BASE), _DeleteSentinel):
@@ -1236,18 +1234,6 @@ def _serialize_untyped(value: Any, native_types: tuple[type, ...] = ()) -> Any:
     if isinstance(value, list):
         return [_serialize_untyped(v, native_types) for v in value]
     return _serialize_leaf(None, value, native_types)
-
-
-def _serialize_pinned(pin: _Pinned, native_types: tuple[type, ...] = ()) -> dict[str, Any]:
-    """Write a force-cast as the ``{__cast__, __value__}`` dict ``_try_pinned_dict`` reads back.
-
-    The pinned value goes back through :func:`_serialize_untyped`, which unwraps the
-    ``_StrToken`` a CLI cast pins and walks a container a file cast may hold.
-
-    Dev Notes:
-        docs-dev/architecture/types/stealing-rule.md#cast-pinning-in-files
-    """
-    return _cast_dict(pin.tp, _serialize_untyped(pin.value, native_types))
 
 
 def _cast_dict(tp: Any, value: Any) -> dict[str, Any]:

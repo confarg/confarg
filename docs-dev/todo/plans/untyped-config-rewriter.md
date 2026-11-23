@@ -97,7 +97,7 @@ Wraps the composed dict and answers what the target used to answer:
 
 `infer(token, existing, path)`:
 
-1. an explicit cast (`.str/.int/.float/.bool/.json`, via `_cast.FORCE_CAST_NAMES`) wins, and — unlike the typed path — resolves **eagerly** rather than storing `_Pinned`, because `_serialize_pinned` (`_serialize.py:327`) would otherwise write `{__cast__, __value__}` into the output file;
+1. an explicit cast (`.str/.int/.float/.bool/.json`, via `_cast.FORCE_CAST_NAMES`) wins, and — unlike the typed path — resolves **eagerly** rather than storing the `{__cast__, __value__}` dict argv stores, because `_serialize_untyped` would otherwise write it into the output file;
 2. key exists in the Document → `typedload._coerce._coerce_leaf(type(existing), token, path)`, the same call `_pipeline._coerce_override:144` already makes for locals.
    Container-for-scalar swaps raise, as they do there;
 3. key absent (only reachable under `--allow-new`) → YAML-1.1-style scalar resolution: `null/~/none` → `None`, `true/false/yes/no/on/off` → bool, int, float, else `str`;

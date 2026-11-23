@@ -31,7 +31,7 @@ import pytest
 
 import confarg
 from confarg._serialize import _serialize_leaf, _serialize_untyped
-from confarg._types import TagPolicy, _Pinned, _StrToken, _UnionSeqToken
+from confarg._types import TagPolicy, _StrToken, _UnionSeqToken
 from confarg.exceptions import ConfargError, ConfargWarning
 from confarg.typedload._construct import construct
 from tests._generics import Box
@@ -1405,10 +1405,9 @@ class _CastOuter:
 class TestDumpRawDictForceCasts:
     """dump_file(raw_dict) writes a force-cast back in its file spelling.
 
-    A ``.int``/``.str``/... suffix on the CLI stores a pin in the merged dict, and no
-    writer accepts one. The pin is emitted as the ``{__cast__, __value__}`` dict a
-    config file uses for the same purpose, so the cast survives the round trip instead
-    of being flattened to a bare scalar an earlier union variant could steal back.
+    A ``.int``/``.str``/... suffix on the CLI stores the ``{__cast__, __value__}`` dict a
+    config file uses for the same purpose (BUG-327), so the cast survives the round trip
+    instead of being flattened to a bare scalar an earlier union variant could steal back.
     """
 
     @pytest.mark.parametrize("suffix", [".toml", ".yaml", ".json"])
@@ -1416,7 +1415,7 @@ class TestDumpRawDictForceCasts:
         """``--count.int 5`` is written as ``{__cast__: int, __value__: "5"}``, in every format."""
         WithUnion = make_target("count", Union[int, str], default=0)
         raw = confarg.merge(WithUnion, argv=["--count.int", "5"], env={})
-        assert raw["count"] == _Pinned(int, _StrToken("5"))
+        assert raw["count"] == {"__cast__": "int", "__value__": "5"}
 
         path = tmp_path / f"out{suffix}"
         confarg.dump_file(raw, path)
@@ -1432,13 +1431,13 @@ class TestDumpRawDictForceCasts:
         subclass without complaint, so only the serializer can see the leak.
         See docs-dev/architecture/invariants.md#tokens-mean-untyped-text.
         """
-        out = _serialize_untyped({"count": _Pinned(int, _StrToken("5"))})
+        out = _serialize_untyped({"count": {"__cast__": "int", "__value__": _StrToken("5")}})
         assert type(out["count"]["__value__"]) is str
 
     def test_cast_inside_a_nested_struct(self, tmp_path: Path) -> None:
         """A pin is emitted wherever it sits, not only at the top level."""
         raw = confarg.merge(_CastOuter, argv=["--inner.count.int", "5"], env={})
-        assert raw == {"inner": {"count": _Pinned(int, _StrToken("5"))}}
+        assert raw == {"inner": {"count": {"__cast__": "int", "__value__": "5"}}}
 
         path = tmp_path / "out.yaml"
         confarg.dump_file(raw, path)

@@ -104,14 +104,6 @@ class _IllFormedJson(_StrToken):
         raise AssertionError(msg)
 
 
-@dataclasses.dataclass(frozen=True)
-class _Pinned:
-    """Carries an explicitly-typed value through the merge dict, bypassing union stealing."""
-
-    tp: type
-    value: Any
-
-
 def _src_type(value: Any) -> str:
     """Return the user-visible type name of a value, collapsing _StrToken to 'str'.
 

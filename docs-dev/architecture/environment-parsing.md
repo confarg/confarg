@@ -93,7 +93,7 @@ So a variable and a flag of one path admit and pin the same casts (BUG-324), and
   Until BUG-324 the `json` cast was asked without them, and construction refused such a variable later with another message.
 
 A nested cast is written as the flag's is: a callable shorthand above it is opened into the spec it refines (`APP_F=mod.greet` beside `APP_F__ARGS__X__STR=5`), and a node it restates is emptied, where until BUG-324 the shorthand stayed a string the cast could not be written into.
-A scalar cast's value is a `_Pinned`, which resolution does not enter: `APP_F__STR='at ${x}'` builds the text `at ${x}`, as `--f.str 'at ${x}'` does ([BUG-327](../todo/bugs/BUG-327-an-argv-scalar-cast-leaves-its-expression-unresolved.md)).
+A scalar cast is stored as the flag's is, in the file's `{__cast__, __value__}` form, so its value resolves before the cast applies: `APP_F__STR='at ${x}'` builds `at 7`, as `--f.str 'at ${x}'` and the file's cast do, where until BUG-327 both built the text `at ${x}` ([design decisions](design-decisions/a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)).
 
 ## The broader variable applies first
 
