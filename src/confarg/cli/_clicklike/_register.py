@@ -22,9 +22,16 @@ if TYPE_CHECKING:
 
     from confarg.cli._spec import FlagSpec
 
-from confarg.cli._build import bound_runs, registered_flags
+from confarg.cli._build import bound_counts, registered_flags
+from confarg.cli._clicklike._options import bound_count
 from confarg.cli._prefix import PREFIX_ATTR
-from confarg.cli._sources import REGISTRATION_ATTR, Registration, refuse_a_second_target, registration_inputs
+from confarg.cli._sources import (
+    REGISTRATION_ATTR,
+    Registration,
+    host_binds,
+    refuse_a_second_target,
+    registration_inputs,
+)
 
 
 def load_flags_into_command(
@@ -68,12 +75,12 @@ def populate_command(  # noqa: PLR0913  # mirrors the public populate_* signatur
     """
     before_names = {p.name for p in command.params}
     refuse_a_second_target(getattr(command, REGISTRATION_ATTR, None), target, "command")
-    options, below, sources = registration_inputs(target, caller, opts)
+    options, below, sources = registration_inputs(target, caller, opts, binds=host_binds({}, bound_count))
     cli_prefix = options.cli_prefix or ""
 
     flags = registered_flags(target, options, below, config_subkeys=config_subkeys)
     load_flags_into_command(flags, command, option_factory)
-    registration = Registration(sources, bound_runs(flags, cli_prefix), target)
+    registration = Registration(sources, bound_counts(flags, cli_prefix, bound_count), target)
     # Recorded on the options, not on the command: both frameworks routinely copy
     # ``params`` onto another command (groups, decorators), and what registration read
     # must survive that so the merge step still finds it.

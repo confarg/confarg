@@ -20,7 +20,9 @@ This ticket is the appointment to check that, and to settle the point for good.
 
 - The bugs filed since 2026-11-17 in which a token is read twice, dropped, or read by one grammar where the host bound it by another.
   `jj log` over `docs-dev/todo/bugs/` since that date lists them, closed ones included.
-- Whether [BUG-332](../bugs/BUG-332-a-token-the-host-bound-as-a-value-is-read-again-as-a-confarg-flag.md) and [BUG-346](../bugs/BUG-346-a-token-after-a-fixed-arity-flags-json-value-is-dropped-on-click-and-typer.md) closed by the rule the decision states, a count the loop is given before it reads, or needed a question about the host's own parameters after all.
+- Whether BUG-332 and BUG-346 closed by the rule the decision states, a count the loop is given before it reads, or needed a question about the host's own parameters after all.
+  They closed together on 2026-11-24 by the count, each adapter reading it off the `nargs` it registers ([a flag is read by what the host bound to it](../../architecture/cli-adapters/model.md#a-flag-is-read-by-what-the-host-bound-to-it)), with one question to a host: where argparse ends a run, which its parser's `_parse_optional` answers, a tokenizer rule that depends on the Python version and on the option strings the host registered, not on any parameter's arity.
+  They needed two more rules: every reader of argv stops at the first bare `--`, and a `--` click binds as an option's value is refused rather than followed.
 - What the generated differential suite found on the adapters in the meantime.
 
 ## The options
@@ -69,4 +71,4 @@ Its costs, as run:
 Not tested: cyclopts' completion; the flags registered from a scan of argv (only the static ones were registered); a class a `--config` file names changing how a flag below it is split; Python 3.13 to 3.15.
 The argparse hook, an instance attribute shadowing `parse_known_args`, is no documented extension point.
 
-Under one reader, `binds_runs`, `binds_equals_runs`, `_host_binds_run`, `bound_runs`, `_RefusingBareAction`, `cli/_argv.py`, the choice gates and `_require_argv_spells` have no caller left *(inferred from what the prototype did not need)*.
+Under one reader, the adapters' `bound_count`, `Registration.counts` and `ends_run`, `_sources.host_binds`, `_parse_cli`'s `host_binds` fence, `_RefusingBareAction`, `cli/_argv.py`, the choice gates and `_require_argv_spells` have no caller left *(inferred from what the prototype did not need)*.

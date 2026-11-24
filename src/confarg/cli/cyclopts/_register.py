@@ -23,10 +23,16 @@ if TYPE_CHECKING:
     from confarg._defaults import MergeOptions
     from confarg.cli._spec import FlagSpec
 
-from confarg.cli._build import bound_runs, registered_flags
+from confarg.cli._build import bound_counts, registered_flags
 from confarg.cli._markup import help_escape
 from confarg.cli._prefix import PREFIX_ATTR
-from confarg.cli._sources import REGISTRATION_ATTR, Registration, refuse_a_second_target, registration_inputs
+from confarg.cli._sources import (
+    REGISTRATION_ATTR,
+    Registration,
+    host_binds,
+    refuse_a_second_target,
+    registration_inputs,
+)
 from confarg.dictexpr import contains_expression
 
 # Maps id(app) to confarg metadata {command, name_map, stands_bare}.
@@ -114,6 +120,22 @@ def _option_name(name: str) -> str:
         docs-dev/architecture/cli-adapters/framework-specifics.md#cyclopts-parameter-names
     """
     return f"--{name}*" if name.endswith("*") else f"--{name}"
+
+
+def bound_count(spec: FlagSpec) -> int | None:
+    """Return how many tokens cyclopts binds to one occurrence of *spec*'s flag; ``None`` for a run.
+
+    Read off the parameter :func:`_spec_to_inspect_param` registers: a ``consume_multiple`` run
+    takes every token up to the next flag, after an ``=`` value as after a space.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
+    """
+    if spec.value_less:
+        return 0
+    if spec.takes_a_run or spec.whole_value:
+        return None
+    return spec.nargs if isinstance(spec.nargs, int) else 1
 
 
 def _spec_to_inspect_param(  # noqa: C901, PLR0912  # one branch per nargs shape (flag / choices / multi / one token), plus the hidden flag
@@ -318,11 +340,11 @@ def populate_app(
             ``config_flag`` names the config-file option (``""`` registers none).
     """
     refuse_a_second_target(_app_meta.get(id(app), {}).get(REGISTRATION_ATTR), target, "app")
-    options, below, sources = registration_inputs(target, "populate_app", opts)
+    options, below, sources = registration_inputs(target, "populate_app", opts, binds=host_binds({}, bound_count))
     cli_prefix = options.cli_prefix or ""
     flags = registered_flags(target, options, below, config_subkeys=config_subkeys)
     load_flags_into_app(flags, app)
     # load_flags_into_app has just (re)created this entry; merge_app reads the prefix and
     # what registration read back from it, since cyclopts hands the very same App to the merge step.
     _app_meta[id(app)][PREFIX_ATTR] = cli_prefix
-    _app_meta[id(app)][REGISTRATION_ATTR] = Registration(sources, bound_runs(flags, cli_prefix), target)
+    _app_meta[id(app)][REGISTRATION_ATTR] = Registration(sources, bound_counts(flags, cli_prefix, bound_count), target)

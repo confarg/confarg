@@ -54,13 +54,19 @@ That is a count the loop is given before it reads, not a question it asks the ho
 
 - on click and typer a multi-token flag is registered one token per occurrence, so `--xs 1 a.txt` sets `xs` to `[1]` and leaves `a.txt` to the host, and `--xs 1 --xs 2` is the list;
 - on click and typer a fixed-arity flag is registered with its exact count and no whole-value form, so `--pair [1,2] 3` is two items, the first of which is no `int`;
-- on argparse the value half of `--xs=1` is all the flag binds, so the tokens after it are the host's.
+- on argparse the value half of `--xs=1` is all the flag binds, so the tokens after it are the host's;
+- on argparse a run ends where the parser itself ends it, at a `-v` it reads as an option, so `--tags a -v b` gives `-v` and `b` to the host.
 
-The loop does not read every flag that way yet; the gaps are on the [bugs board](../../todo/bugs/README.md).
+Each adapter reads the count off the `nargs` it gave its framework, and the loop reads every confarg flag that way (BUG-332, BUG-346, [the adapter model](../cli-adapters/model.md#a-flag-is-read-by-what-the-host-bound-to-it)).
+Asking the argparse parser which token it reads as an option is no question about the host's parameters: it is argparse's tokenizer, which changed its reading of a negative number in Python 3.14, so only the parser can answer it for the Python it runs on.
 
-On an adapter, confarg stops reading at a bare `--`.
-All four hosts give what follows it to the application's positionals, so nothing after it is a confarg flag.
+Where click binds an exact count of several tokens to a fixed-arity flag, they are its positions.
+Rejected: *positions wherever a host bound several tokens*, on argparse and cyclopts too; their greedy run already agrees with vanilla's reading, the whole value then the stray it refuses, and the rule would make argparse accept `--spair '["a","b"]' c` that vanilla refuses.
+
+On an adapter, confarg stops reading at the first bare `--`.
+All four hosts give what follows it to the application's positionals, so nothing after it is a confarg flag, and every reader of argv stops there, registration's scans included.
 Vanilla has no host and keeps refusing the token.
+A `--` click took as an option's value is not followed: confarg refuses that command line, and `--host=--` spells the value ([the adapter model](../cli-adapters/model.md#the-hosts---)).
 
 One double reading is accepted: a host option that misses its value, on click and typer.
 In `--name --host y` click binds `--host` to `--name` and confarg reads `--host y` as its own flag.

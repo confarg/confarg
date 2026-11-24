@@ -19,9 +19,10 @@ if TYPE_CHECKING:
     from confarg._merge import MergeDict
 
 from confarg._files import Reads
+from confarg.cli._clicklike._options import bound_count
 from confarg.cli._merge_tail import _construct_from_merged, _merge_from_argv
 from confarg.cli._prefix import PREFIX_ATTR, resolve_prefix
-from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for, runs_of
+from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for
 
 #: Name of the ``ParameterSource`` member meaning "the user typed it on argv".
 #: Compared by name rather than by identity because typer ships its own copy of the
@@ -95,8 +96,8 @@ def merge_from_ctx(target: object, ctx: Any, options: _Options, reads: Reads) ->
         target,
         options,
         cli_prefix=ctx_prefix(ctx, options),
-        binds_runs=False,
-        runs=runs_of(registration(ctx)),
+        registration=registration(ctx),
+        count=bound_count,
         reads=reads,
     )
 

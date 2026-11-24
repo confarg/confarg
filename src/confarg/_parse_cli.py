@@ -1000,6 +1000,26 @@ class _EqValue(str):
     __slots__ = ()
 
 
+@dataclass(frozen=True)
+class HostBound:
+    """What a host framework bound to one occurrence of a confarg flag, on an adapter.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
+    """
+
+    #: The index after the last token the host bound to the occurrence.
+    end: int
+    #: The host bound an exact count of several tokens: a fixed-arity flag's positions, read one
+    #: by one, never as a whole value (BUG-346).
+    positions: bool = False
+
+
+#: Asked of the argv, the index of the first token after a confarg flag, the flag's name as
+#: registration names it, and the type vanilla's loop consumes for: what the host bound to it.
+type HostBinds = Callable[[Sequence[str], int, str, Any], HostBound]
+
+
 def _looks_like_flag(token: str) -> bool:
     """Check whether a token looks like a CLI flag (--word).
 
@@ -1346,7 +1366,7 @@ def _missing_config_path_msg(config_flag: str) -> str:
     return f"Missing file path after --{config_flag}. Usage: --{config_flag} /path/to/config.yaml"
 
 
-def _consume_config_paths(args: list[str], i: int, key: str, config_flag: str) -> tuple[int, list[tuple[str, str]]]:
+def _consume_config_paths(args: Sequence[str], i: int, key: str, config_flag: str) -> tuple[int, list[tuple[str, str]]]:
     """Consume config-location tokens for a --config[.subpath] flag.
 
     Returns (new_i, [(subpath, mount value)]); the value is the raw token -- a local path, a
@@ -1424,6 +1444,9 @@ class _ParseCtx:
     argv_named: frozenset[tuple[str, ...]] = frozenset()
     #: The objects of a root ``--json``, which lie below the flags.
     root_json: list[MergeDict] = field(default_factory=list)
+    #: The tokens the flag being read takes are its positions, never a whole value: the host
+    #: bound it an exact count of several (:attr:`HostBound.positions`).
+    positions: bool = False
 
     def write(self, path: list[str], value: Any) -> None:
         """Write *value* at *path*; the empty path is a root set whole, whose value ``__root__`` holds.
@@ -1723,7 +1746,7 @@ def _handle_root_cast(ctx: _ParseCtx, i: int, token: str, *, kind: RootKind, cas
 
 
 def _handle_force_cast(  # noqa: PLR0913, PLR0917  # cast_name is a necessary discriminator, not incidental
-    args: list[str],
+    args: Sequence[str],
     i: int,
     token: str,
     ctx: _ParseCtx,
@@ -1850,7 +1873,7 @@ def _consume_collection_or_scalar(
     # a `[`-led token that is no JSON being one only where it stands alone before the next
     # flag. The multi-token families below decide the same thing on their accumulated tokens.
     tt = _fixed_seq_types(ft)
-    run = _value_run(args, i)[0] if tt is not None else []
+    run = _value_run(args, i)[0] if tt is not None and not ctx.positions else []
     if run:
         parsed = None
         if len(run) == 1:
@@ -2113,8 +2136,9 @@ def _consume_typed_arg(
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
     args = ctx.argv
-    # JSON object → dataclass / dict / callable / union-with-dc
-    if i < len(args) and _takes_whole_value(ft, args[i]):
+    # JSON object → dataclass / dict / callable / union-with-dc; a namedtuple's not where the
+    # host bound its positions.
+    if i < len(args) and not ctx.positions and _takes_whole_value(ft, args[i]):
         _forget_tokens_below(ctx, path)
         ctx.write(path, _read_json(args[i], ft, token, path))
         return i + 1
@@ -2127,6 +2151,8 @@ def _config_pairs_in(
     target: Any,
     cli_prefix: str,
     config_flag: str,
+    *,
+    host_binds: HostBinds | None = None,
 ) -> list[tuple[str, str]]:
     """Return the (subpath, mount value) pairs argv's ``--config`` flags name, in argv order, before any value is typed.
 
@@ -2137,7 +2163,8 @@ def _config_pairs_in(
     names, so the pipeline loads them before vanilla's loop runs; the loop reads the same
     pairs as it meets them. A flag outside *cli_prefix* is no confarg flag, and a token that
     is no flag is a value or the host's: neither mounts anything. Each subpath is checked
-    against *target*, raising what the loop raises.
+    against *target*, raising what the loop raises. On an adapter, *host_binds* says which
+    of the tokens after the flag the host bound to it, as it says to the loop (:func:`_parse_cli`).
 
     Raises:
         ConfargError: A ``--config[.subpath]`` with no path after it, or a subpath that
@@ -2156,7 +2183,8 @@ def _config_pairs_in(
             i += 1
             continue
         _check_mount_subpath(target, _config_subpath(key, config_flag), token)
-        i, found = _consume_config_paths(args, i, key, config_flag)
+        end = host_binds(args, i + 1, key, list[str]).end if host_binds is not None else len(args)
+        i, found = _consume_config_paths(args[:end], i, key, config_flag)
         pairs.extend(found)
     return pairs
 
@@ -2173,8 +2201,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     config_flag: str,
     *,
     host_parsed: bool = False,
-    host_binds_run: Callable[[list[str], Any], bool] | None = None,
-    host_binds_equals_run: bool = True,
+    host_binds: HostBinds | None = None,
     below: MergeDict | None = None,
     observe: Callable[[list[str], Any], None] | None = None,
 ) -> tuple[MergeDict, list[tuple[str, str]]]:
@@ -2194,15 +2221,14 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             does not take is refused as in vanilla.  Everything in confarg's
             namespace is parsed exactly as vanilla parses it, so the adapters' CLI
             channel is this loop's own output.
-        host_binds_run: Asked of a flag's path and the type it consumed for when the
-            token after its run is a value: True when the host bound that token to the
-            flag (a framework registering the flag greedily), so it is the stray vanilla
-            refuses rather than a positional of the host's.  An append is asked with its
-            ``+`` spelling, the flag registration records.  ``None`` for vanilla, whose
-            own loop refuses every stray at the top.
-        host_binds_equals_run: Whether the host binds the tokens after the value half
-            of a ``--key=value`` to the flag too.  False for a host that binds that text
-            alone (argparse), where the token after such a run is the host's.
+        host_binds: Asked, for each confarg flag, what the host bound to it: the flag's
+            name as typed, its ``+``, ``-`` or cast suffix and no *cli_prefix* (the name
+            registration records), and the type the loop consumes for.  The flag is read
+            from those tokens alone, so one the host gave to its own parameter is never
+            read as the flag's value (BUG-332), one the host bound to the flag and the
+            loop leaves is the stray vanilla refuses, and an exact count of several tokens
+            is a fixed-arity flag's positions (BUG-346).  ``None`` for vanilla, whose own
+            loop refuses every stray at the top.
         below: What the layers below argv hold, merged: a node argv names nowhere is
             typed by the class they name there (:meth:`_ParseCtx.naming`).
         observe: Told the path and the type of every value flag as the loop types it,
@@ -2240,6 +2266,21 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     kind = _root_kind(target_r)
     i = 0
 
+    def fence(start: int, name: str, tp: Any) -> HostBound | None:
+        """Show the handlers only the tokens from *start* the host bound to the flag *name* (BUG-332)."""
+        if host_binds is None:
+            return None
+        bound = host_binds(argv, start, name, tp)
+        ctx.argv, ctx.positions = argv[: bound.end], bound.positions
+        return bound
+
+    def unfence(at: int, bound: HostBound | None) -> None:
+        """Show the handlers all of argv again, refusing a value the host bound to the flag and the flag left."""
+        ctx.argv, ctx.positions = argv, False
+        if bound is not None and at < bound.end and not _looks_like_flag(argv[at]):
+            # No positional of the host's: the stray vanilla refuses (BUG-179, BUG-345).
+            raise UnknownArgumentError.unexpected_positional(argv[at])
+
     while i < len(argv):
         token = argv[i]
         if not _looks_like_flag(token):
@@ -2266,7 +2307,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
 
         if _addresses_key(key, config_flag):
             _check_mount_subpath(target, _config_subpath(key, config_flag), token)
-            i, new_cfgs = _consume_config_paths(argv, i, key, config_flag)
+            bound = fence(i + 1, key, list[str])
+            i, new_cfgs = _consume_config_paths(ctx.argv, i, key, config_flag)
+            unfence(i, bound)
             config_files.extend(new_cfgs)
             continue
 
@@ -2301,7 +2344,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             _forget_tokens_below(ctx, path[:-1])
 
         if force_cast is not None and not path:  # root-level `--json`: inject the whole config
+            bound = fence(i + 1, key, str)
             i = _handle_root_cast(ctx, i, token, kind=kind, cast_name=force_cast)
+            unfence(i, bound)
             continue
 
         if not kind.sets_whole and not path:
@@ -2311,7 +2356,10 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         if path:
             ft = _resolve_field_type(walk_target, path, named=ctx.naming)
             if ft is None:
+                # A dict's key, whose append takes a run and whose value one token.
+                bound = fence(i + 1, key, list[str] if append_mode else str)
                 i = _handle_unknown_field(ctx, i, token, path, append_mode=append_mode)
+                unfence(i, bound)
                 continue
             ft = _resolve_type(ft)
         else:
@@ -2319,31 +2367,18 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             ft = target_r
         i += 1
 
+        bound = fence(i, key, str if force_cast else ft)  # a cast takes one token
         if force_cast:
-            i = _handle_force_cast(argv, i, token, ctx, path, force_cast)
-            continue
-
-        equals_spelled = i < len(argv) and isinstance(argv[i], _EqValue)
-        if append_mode:
+            i = _handle_force_cast(ctx.argv, i, token, ctx, path, force_cast)
+        elif append_mode:
             i = _handle_append_token(ctx, i, token, ft, path)
-            spelled = [*path[:-1], f"{path[-1]}{APPEND_SUFFIX}"]  # the flag registration recorded
         else:
             # A value flag only: a delete, an append and a cast are registered by the argv scans,
             # whose shape no naming changes; a family a naming does change is observed here too.
             if observe is not None and path:
                 observe(path, ft)
             i = _consume_typed_arg(ctx, i, token, ft, path)
-            spelled = path
-        if (
-            host_binds_run is not None
-            and (host_binds_equals_run or not equals_spelled)
-            and i < len(argv)
-            and not _looks_like_flag(argv[i])
-            and host_binds_run(spelled, ft)
-        ):
-            # The host bound the token after the run to this flag, so it is no positional of
-            # the host's: it is the stray vanilla refuses (BUG-179, BUG-345).
-            raise UnknownArgumentError.unexpected_positional(argv[i])
+        unfence(i, bound)
 
     if ctx.refused_runs:  # a lone token no later occurrence made an item
         raise next(iter(ctx.refused_runs.values()))

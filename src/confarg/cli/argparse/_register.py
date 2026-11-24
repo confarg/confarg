@@ -10,15 +10,21 @@ import argparse
 from typing import TYPE_CHECKING, Any, Unpack
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from confarg.cli._spec import FlagSpec
 
 from confarg._defaults import MergeOptions, _is_merge_option
-from confarg.cli._build import bound_runs, registered_flags
+from confarg.cli._build import bound_counts, registered_flags
 from confarg.cli._markup import escape_percent
 from confarg.cli._prefix import PREFIX_ATTR
-from confarg.cli._sources import REGISTRATION_ATTR, Registration, refuse_a_second_target, registration_inputs
+from confarg.cli._sources import (
+    REGISTRATION_ATTR,
+    Registration,
+    host_binds,
+    refuse_a_second_target,
+    registration_inputs,
+)
 from confarg.dictexpr import contains_expression
 from confarg.exceptions import ConfargError
 
@@ -69,6 +75,51 @@ class _RefusingBareAction(argparse._StoreAction):
         super().__call__(parser, namespace, values, option_string)
 
 
+def _nargs(spec: FlagSpec) -> int | str | None:
+    """Return the ``nargs`` a value-taking *spec* is registered with.
+
+    A fixed-arity flag that also takes one whole-value token registers greedily: argparse
+    fixes its token count at registration, so ``"*"`` is the only spelling that accepts both
+    ``--pair 13 42`` and ``--pair '[13, 42]'``.  The arity is then confarg's to enforce, in
+    build() (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
+    """
+    return "*" if spec.whole_value else spec.nargs
+
+
+def bound_count(spec: FlagSpec) -> int | None:
+    """Return how many tokens argparse binds to one occurrence of *spec*'s flag; ``None`` for a run.
+
+    Read off the registration :func:`_register_spec` makes. A run ends at the first token the
+    parser reads as an option (:func:`parse_optional`), and after an ``=`` value at that value.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
+    """
+    if spec.value_less:
+        return 0
+    nargs = _nargs(spec)
+    if nargs == "*":
+        return None
+    return 1 if nargs is None else int(nargs)
+
+
+def parse_optional(parser: argparse.ArgumentParser) -> Callable[[str], bool] | None:
+    """Return *parser*'s own test of a token it reads as an option, which ends a run it binds.
+
+    argparse ends a ``nargs="*"`` run at any token its ``_parse_optional`` classifies as an
+    option: a ``-v`` included, a negative number not (by a rule that changed in 3.14), an option
+    string the host registered always. Asking the parser itself is the one way to agree with it
+    on every Python and every ``prefix_chars``; ``None`` if a future argparse renames it.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
+    """
+    classify = getattr(parser, "_parse_optional", None)
+    if classify is None:
+        return None
+    return lambda token: classify(token) is not None
+
+
 def _register_spec(
     spec: FlagSpec,
     target: argparse.ArgumentParser | argparse._ArgumentGroup,
@@ -99,12 +150,7 @@ def _register_spec(
         common["action"] = _RefusingBareAction
         common["bare_error"] = bare_refusal
 
-    # A fixed-arity flag that also takes one whole-value token registers greedily:
-    # argparse fixes its token count at registration, so "*" is the only spelling that
-    # accepts both `--pair 13 42` and `--pair '[13, 42]'`.  The arity is then confarg's
-    # to enforce, in build() (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
-    nargs = "*" if spec.whole_value else spec.nargs
-    action = target.add_argument(f"--{spec.name}", type=str, nargs=nargs, **common)
+    action = target.add_argument(f"--{spec.name}", type=str, nargs=_nargs(spec), **common)
 
     if spec.completer is not None:
         _fn = spec.completer
@@ -198,12 +244,15 @@ def populate_parser(
         silently breaking abbreviated flag invocations.
     """
     refuse_a_second_target(parser.get_default(REGISTRATION_ATTR), target, "parser")
-    options, below, sources = registration_inputs(target, "populate_parser", opts)
+    ends_run = parse_optional(parser)
+    binds = host_binds({}, bound_count, ends_run=ends_run, equals_ends_a_run=True)
+    options, below, sources = registration_inputs(target, "populate_parser", opts, binds=binds)
     cli_prefix = options.cli_prefix or ""
     flags = registered_flags(target, options, below, config_subkeys=config_subkeys)
     load_flags_into_parser(flags, parser)
     # argparse hands the merge only a Namespace, so what registration read rides on it.
-    parser.set_defaults(**{REGISTRATION_ATTR: Registration(sources, bound_runs(flags, cli_prefix), target)})
+    registration = Registration(sources, bound_counts(flags, cli_prefix, bound_count), target, ends_run)
+    parser.set_defaults(**{REGISTRATION_ATTR: registration})
     if cli_prefix:
         # argparse hands from_namespace only a Namespace, with no way back to this
         # parser, so the prefix rides along on every Namespace the parser produces.

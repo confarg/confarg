@@ -32,13 +32,6 @@ The loop runs in `host_parsed` mode, which differs from vanilla in one respect o
 That is a positional or subcommand token no flag consumed, a flag outside `cli_prefix`, or, with no prefix, a flag whose first segment names no member of the target.
 The value half of a confarg flag's `--key=value` is never one of them: it is that flag's by construction, so one the flag does not take, as after a value-less delete (`--xs-=1`, which cyclopts accepts), is the stray vanilla refuses (BUG-347).
 Anything inside confarg's namespace is parsed exactly as vanilla parses it, so a flag the registration accepted and vanilla refuses (BUG-113) raises vanilla's error at merge rather than being dropped.
-One stray needs the host's answer: argparse and cyclopts register a multi-token or fixed-arity flag greedily, so the token after the run vanilla consumes was bound to the flag and is the stray vanilla refuses, while click and typer bind the exact count, so the same token is a positional of the host's, except after a fixed-arity flag's `[`-led whole value, where the run vanilla consumes is shorter than the count the host bound ([BUG-346](../../todo/bugs/BUG-346-a-token-after-a-fixed-arity-flags-json-value-is-dropped-on-click-and-typer.md)).
-The adapter says which (`binds_runs`), and the loop asks `_merge_tail._host_binds_run`: whether registration registered the flag to bind a run (`_build.bound_runs`, recorded on what `populate_*` filled), or the type it consumed for binds one.
-Registration's answer comes first, since a flag below a node naming a class can be registered wider than one occurrence of it is typed ([design decisions](../design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters)).
-An append asks the same question under its `+` spelling, which registration records as a run on every greedy framework: in `--xs+ '[1,2]' 3` the array is the append's one token, and the `3` argparse and cyclopts bound to `--xs+` is the stray vanilla refuses (BUG-345).
-The spelling matters on argparse only: its `=` binds the text after it and nothing more, so after `--pair='[1,2]'` or `--xs+='[1,2]'` the next token is a positional of the host's, or the unrecognized argument argparse refuses itself; cyclopts binds the tokens after an `=` value as after a space.
-The adapter says that too (`binds_equals_runs`), and the loop asks the host nothing after an `=`-spelled run there.
-
 The parse result is only *checked*: a confarg flag it holds that argv does not spell means the two are not one command line — typically `parse_args(custom)` merged with `argv` left to default to `sys.argv[1:]` — and is refused (`_require_argv_spells`) rather than lost without a word.
 A key the target does not resolve is the host's own parameter and is left alone.
 Precedent: the `cli_prefix` mismatch, which `resolve_prefix` refuses rather than matching no flag.
@@ -51,6 +44,35 @@ Each reader modeled less than the loop, and the gaps were bugs: interleaved bare
 
 The price is that `argv` must be the list the framework parsed.
 It always had to be for patches and `--config` order; it now has to be for every value, and the check above makes a mismatch loud ([limitations](../limitations.md#cli-front-ends)).
+
+### A flag is read by what the host bound to it
+
+The host parsed argv first, and gave every token to someone: to one of its own parameters, or to a confarg flag.
+The loop reads each confarg flag from the tokens the host bound to that occurrence and no others, so a token the host gave to its own positional or option is never read again as the flag's value, and none the host gave to the flag is dropped (BUG-332, [three layers](../design-decisions/front-ends-converge-in-three-layers.md#meaning)).
+What the host bound is a count the loop is given before it reads, read off confarg's own registration, never a question about the host application's parameters:
+
+- each adapter has a `bound_count(spec)` written beside the translation that gives its framework the spec's `nargs`, so the two cannot disagree: click and typer bind an exact count (one per occurrence of a run flag, which they register `multiple=True`, and the arity of a fixed-arity one), argparse and cyclopts a run for a `nargs="*"` flag and one token otherwise, and every host none for a value-less switch;
+- `populate_*` records the counts by flag name on its `Registration` (`_build.bound_counts`), and the merge asks `_build.host_count`, which reads the recorded count first, since a flag below a node naming a class can be registered wider than one occurrence of it is typed ([design decisions](../design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters)), and counts a flag registration never saw by the shape `_shaped` would have given it;
+- a run ends at the next confarg flag, and on argparse at any token the parser itself reads as an option (`Registration.ends_run`, the parser's own `_parse_optional`), so the host's `-v` after `--tags a` is the host's: argparse's rule for a negative number changed in 3.14 and depends on the options the host registered, which only the parser knows;
+- argparse's `=` binds the text after it and nothing more, so after `--pair='[1,2]'` or `--xs+='[1,2]'` the next token is a positional of the host's, or the unrecognized argument argparse refuses itself (BUG-345); cyclopts binds the tokens after an `=` value as after a space.
+
+`_sources.host_binds` turns that into what the loop asks (`_parse_cli`'s `host_binds`), and the loop hands the token handlers only the tokens up to the end the host bound.
+A token the host bound to the flag and the handler left is the stray vanilla refuses: in `--xs+ '[1,2]' 3` the array is the append's one token, and the `3` argparse and cyclopts bound to `--xs+` is refused (BUG-179, BUG-345).
+A token after that end is the host's, and the loop skips it.
+An exact count of several tokens is a fixed-arity flag's positions, never a whole value: click bound both tokens of `--pair '[1,2]' 3` to `--pair`, so `[1,2]` is a position, and no `int` (BUG-346); argparse and cyclopts, which bound the same two greedily, keep vanilla's reading, the whole value and then the stray.
+The `--config` scan that runs ahead of the loop reads its paths by the same count, at the merge and at registration alike: registration asks `host_binds` with no count recorded yet, which counts `--config` by its shape, the count it is about to register, so on click and typer `--config a.yaml b.yaml` opens only `a.yaml` for typing the flags, the file the merge mounts, and never imports a class the host's `b.yaml` names.
+
+### The host's `--`
+
+argparse, click, typer and cyclopts give what follows a bare `--` to the application's positionals, so every reader of argv on an adapter stops at the first one (`cli._argv.before_separator`): registration and its scans, which therefore import, open and register nothing a token after it names, the `--config` scan, the loop, and the check of the parse result.
+The bare-occurrence filters that rewrite the argv a framework parses stop there too, and read a run flag followed by `--` as bare, so click gives the `--` to its separator, not to the flag.
+A `--` that is the value half of `--key=--` is one token, never the separator.
+Vanilla has no host, and keeps refusing the token ([limitations](../limitations.md#cli-front-ends)).
+
+click binds the next token to an option whatever it is, so `--host --` binds `--` to `--host`, and the options after it are parsed as options.
+confarg does not follow: its reading stops at the `--`, and refuses what click read differently, `Missing value for '--host'` when nothing follows, and, when click read a confarg flag after the `--`, an error naming it (`_require_argv_spells`), whether the option that took the `--` was confarg's or the host's (`--name -- --host y`).
+`--host=--` is the spelling that says the value is `--`.
+Rejected: *following the count through the `--`*, which agrees with click on that input but makes every scan of argv replay the counts to find where confarg's argv ends.
 
 ## Only user-typed values
 

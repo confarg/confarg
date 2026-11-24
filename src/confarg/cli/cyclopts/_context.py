@@ -19,11 +19,11 @@ if TYPE_CHECKING:
 
 from confarg._files import Reads
 from confarg._parse_cli import _config_pairs_in
-from confarg.cli._argv import drop_bare_occurrences, refuse_bare_occurrences
+from confarg.cli._argv import before_separator, drop_bare_occurrences, refuse_bare_occurrences
 from confarg.cli._merge_tail import _construct_from_merged, _merge_from_argv
 from confarg.cli._prefix import PREFIX_ATTR, resolve_prefix
-from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for, runs_of
-from confarg.cli.cyclopts._register import _app_meta
+from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for
+from confarg.cli.cyclopts._register import _app_meta, bound_count
 
 
 def _before_eager_flag(tokens: Sequence[str], app: cyclopts.App) -> list[str]:
@@ -103,10 +103,11 @@ def _merge_app(target: object, app: cyclopts.App, options: _Options, reads: Read
     # occurrence is a missing value, not a no-op -- so it is refused instead, before
     # cyclopts parses, with confarg's own error.  Both scans read the argv the user
     # typed (docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare),
-    # up to a help or version flag, so an earlier --help still shows help.
+    # up to a help or version flag, so an earlier --help still shows help, and up to a bare
+    # `--`, after which no token is confarg's.
     prefix = _app_prefix(app, options)
     tokens = options.argv
-    scanned = _before_eager_flag(tokens, app)
+    scanned = _before_eager_flag(before_separator(tokens), app)
     if options.config_flag:
         # A bare --config[.subpath] must be refused before cyclopts parses it, with
         # confarg's own error rather than the framework's implicit-token assertion.
@@ -133,8 +134,8 @@ def _merge_app(target: object, app: cyclopts.App, options: _Options, reads: Read
         target,
         options,
         cli_prefix=prefix,
-        binds_runs=True,
-        runs=runs_of(_app_registration(app)),
+        registration=_app_registration(app),
+        count=bound_count,
         reads=reads,
     )
 
