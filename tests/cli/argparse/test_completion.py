@@ -674,12 +674,12 @@ class TestLiteralEnumCompletion:
         assert set(action.choices) == {"DEBUG", "INFO", "WARNING", "ERROR"}
 
     def test_optional_literal_field_choices(self) -> None:
-        """Optional[Literal[...]] field also registers choices= correctly."""
+        """Optional[Literal[...]] field registers its members and the none words that null it (BUG-352)."""
         parser = argparse.ArgumentParser()
         populate_parser(_WithOptionalLiteral, parser)
         action = self._action_for(parser, "log_level")
         assert action.choices is not None
-        assert set(action.choices) == {"DEBUG", "INFO", "WARNING"}
+        assert set(action.choices) == {"DEBUG", "INFO", "WARNING", "none", "null"}
 
     def test_enum_field_choices(self) -> None:
         """Enum field registers choices= using member names and values."""

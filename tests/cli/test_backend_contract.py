@@ -32,7 +32,7 @@ from dataclasses import InitVar, dataclass
 from dataclasses import field as dataclasses_field
 from datetime import date, datetime
 from decimal import Decimal
-from enum import Enum, IntEnum, StrEnum
+from enum import Enum, Flag, IntEnum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, NewType, Protocol, runtime_checkable
 from uuid import UUID
@@ -43,6 +43,7 @@ import confarg
 import confarg.cli._build as build_mod
 from confarg import _depth
 from confarg._files import INCLUDE_KEY
+from confarg._import import dotted_name
 from confarg._merge import (
     DICT_DELETE,
     ListOp,
@@ -13472,3 +13473,145 @@ class TestWhatTheHostBinds:
         argparse_exits = isinstance(loader, ArgparseLoader) and argv[0].startswith("--pair=")
         with pytest.raises(SystemExit if argparse_exits else ConfargError):
             loader.load(_PairBesideHost, argv=argv, env={})
+
+
+# ---------------------------------------------------------------------------
+# An Enum's every spelling passes every front-end (BUG-319, BUG-352)
+# ---------------------------------------------------------------------------
+
+
+class _Perm(Flag):
+    """A Flag whose combinations are values no member is."""
+
+    R = 1
+    W = 2
+    X = 4
+    RW = 3  # an alias of R|W
+
+
+class _AliasedLevel(Enum):
+    """An Enum with an alias."""
+
+    WARNING = "warning"
+    WARN = "warning"  # noqa: PIE796  # the alias under test
+
+
+@dataclass
+class _WithFlagAndAlias:
+    """A Flag field, an aliased Enum field, Literals over each, and an optional Enum."""
+
+    perm: _Perm = _Perm.R
+    level: _AliasedLevel = _AliasedLevel.WARNING
+    lit: Literal[Color.RED, Color.BLUE] = Color.RED
+    flit: Literal[_Perm.R, _Perm.RW] = _Perm.R
+    color: Color | None = Color.RED
+    mode: Literal["fast", "slow"] | None = "fast"
+
+
+class TestEveryEnumSpellingPassesTheFrontEnd:
+    """An Enum, Flag or Literal value vanilla reads passes every adapter's parse, and reads the same.
+
+    A Flag combination has open-ended spellings, so a Flag registers no choices; an alias, a
+    Literal's Enum member by name or value, and an optional field's none word are among the
+    choices of the others (BUG-319, BUG-352).
+    """
+
+    @pytest.mark.parametrize(
+        ("argv", "field", "expected"),
+        [
+            pytest.param(["--perm", "R|W"], "perm", _Perm.R | _Perm.W, id="flag-names"),
+            pytest.param(["--perm", "3"], "perm", _Perm.R | _Perm.W, id="flag-int"),
+            pytest.param(["--perm", "0b111"], "perm", _Perm.R | _Perm.W | _Perm.X, id="flag-binary"),
+            pytest.param(["--perm", "RW|X"], "perm", _Perm.R | _Perm.W | _Perm.X, id="flag-alias-part"),
+            pytest.param(["--perm", "RW"], "perm", _Perm.RW, id="flag-alias"),
+            pytest.param(["--perm", "0"], "perm", _Perm(0), id="flag-empty"),
+            pytest.param(["--level", "WARN"], "level", _AliasedLevel.WARNING, id="enum-alias"),
+            pytest.param(["--lit", "BLUE"], "lit", Color.BLUE, id="literal-enum-name"),
+            pytest.param(["--lit", "blue"], "lit", Color.BLUE, id="literal-enum-value"),
+            pytest.param(["--flit", "R|W"], "flit", _Perm.RW, id="literal-flag-names"),
+            pytest.param(["--color", "none"], "color", None, id="optional-enum-none"),
+            pytest.param(["--mode", "null"], "mode", None, id="optional-literal-none"),
+        ],
+    )
+    def test_a_spelling_vanilla_reads_reads_everywhere(
+        self,
+        loader: ConfargLoader,
+        argv: list[str],
+        field: str,
+        expected: Any,
+    ) -> None:
+        """Every front-end builds what vanilla builds from the spelling."""
+        cfg = loader.load(_WithFlagAndAlias, argv=argv, env={})
+        assert getattr(cfg, field) == expected
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            pytest.param(["--perm", "R|Q"], id="flag-unknown-part"),
+            pytest.param(["--perm", "8"], id="flag-out-of-bounds"),
+            pytest.param(["--flit", "W"], id="literal-flag-non-member"),
+        ],
+    )
+    def test_a_refused_flag_spelling_is_confargs_refusal(self, loader: ConfargLoader, argv: list[str]) -> None:
+        """A Flag spelling outside the domain is refused by confarg on every front-end, not by a host's gate."""
+        with pytest.raises(TypeCoercionError):
+            loader.load(_WithFlagAndAlias, argv=argv, env={})
+
+    def test_a_flag_registers_no_choices_and_completes_its_names(self) -> None:
+        """A Flag flag takes no choices, and completes a member name after the last ``|``."""
+        spec = next(s for s in build_static_flags(_WithFlagAndAlias) if s.name == "perm")
+        assert spec.choices is None
+        assert spec.completer is not None
+        assert spec.completer("") == ["R", "W", "X", "RW"]
+        assert spec.completer("R|") == ["R|W", "R|X", "R|RW"]
+        assert spec.completer("R|W|R") == ["R|W|RW"]
+
+
+@dataclass
+class _ColorKind:
+    """A variant whose ``kind`` is an Enum."""
+
+    kind: Color = Color.RED
+
+
+@dataclass
+class _TextKind:
+    """A variant whose ``kind`` takes any text."""
+
+    kind: str = "x"
+
+
+@dataclass
+class _PermKind:
+    """A variant whose ``kind`` is a Flag."""
+
+    kind: _Perm = _Perm.R
+
+
+@dataclass
+class _KindVariants:
+    """A field whose variants type one member three ways."""
+
+    v: _ColorKind | _TextKind | _PermKind = dataclasses.field(default_factory=_ColorKind)
+
+
+class TestAVariantsChoicesGateNoOtherVariant:
+    """A member one variant gates by choices takes another variant's open value on every front-end."""
+
+    @pytest.mark.parametrize(
+        ("cls", "token", "expected"),
+        [
+            pytest.param(_TextKind, "hello", "hello", id="str"),
+            pytest.param(_PermKind, "R|W", _Perm.R | _Perm.W, id="flag"),
+        ],
+    )
+    def test_the_named_variant_reads_its_value(
+        self,
+        loader: ConfargLoader,
+        cls: type,
+        token: str,
+        expected: Any,
+    ) -> None:
+        """``--v.kind`` is no Enum gate once another variant reads it as text or a Flag."""
+        argv = ["--v.class", dotted_name(cls), "--v.kind", token]
+        assert loader.load(_KindVariants, argv=argv, env={}).v == cls(kind=expected)

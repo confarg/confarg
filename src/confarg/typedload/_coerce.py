@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import enum
+import functools
 import math
+import operator
 import re
 import types
 import warnings
@@ -33,6 +35,7 @@ from confarg._types import (
     _is_callable,
     _is_dict,
     _is_enum,
+    _is_flag,
     _is_frozenset,
     _is_list,
     _is_literal,
@@ -384,15 +387,23 @@ def _coerce_bool_value(value: Any, path: str) -> bool:
     raise TypeCoercionError.cannot_coerce(_src_type(value), value, "bool", path)
 
 
+def _int_from_text(text: str) -> int | None:
+    """Return the int *text* spells, as Python source spells one (``42``, ``0x2a``, ``1_000``); None if none.
+
+    The one reading of an int's text: an ``int`` token's, and a ``Flag``'s value written as text.
+    """
+    try:
+        return int(text, 0)
+    except ValueError:
+        return None
+
+
 def _coerce_int_value(value: Any, path: str) -> int:
     """Coerce a raw value to int."""
     if isinstance(value, int) and not isinstance(value, bool):
         return value
-    if isinstance(value, _StrToken):
-        try:
-            return int(str(value), 0)
-        except (ValueError, TypeError):
-            raise TypeCoercionError.cannot_coerce(_src_type(value), value, "int", path) from None
+    if isinstance(value, _StrToken) and (number := _int_from_text(str(value))) is not None:
+        return number
     raise TypeCoercionError.cannot_coerce(_src_type(value), value, "int", path)
 
 
@@ -570,26 +581,76 @@ def _coerce_literal_value(tp: Any, value: Any, path: str) -> Any:
 
 
 def _coerce_enum_value(tp: Any, value: Any, path: str) -> Any:
-    """Coerce a raw value to an Enum member."""
+    """Coerce a raw value to an Enum member: the member, its name or an alias, or its value or the value's text.
+
+    A ``Flag`` reads a combination of its members too (:func:`_read_flag`).
+
+    Dev Notes:
+        docs-dev/architecture/types/leaf-coercion.md#a-flag-reads-a-combination-of-its-members
+    """
     if isinstance(value, tp):
         return value
-    s = str(value)
+    combined = None
+    if _is_flag(tp):
+        if (member := _read_flag(tp, value)) is not None:
+            return member
+        canonical = list(tp)
+        if len(canonical) > 1:
+            combined = f"{canonical[0].name}|{canonical[1].name}"
+    else:
+        s = str(value)
+        member = tp.__members__[s] if s in tp.__members__ else next((m for m in tp if str(m.value) == s), None)
+        if member is not None:
+            return member
+    members = []
+    for name, m in tp.__members__.items():
+        sv = str(m.value)
+        members.append(f"'{name}' ('{sv}')" if sv != name else f"'{name}'")
+    raise TypeCoercionError.not_a_member(_src_type(value), value, tp.__name__, path, members, combined=combined)
+
+
+def _read_flag(tp: type[enum.Flag], value: Any) -> enum.Flag | None:
+    """Return the value of the ``Flag`` *tp* that *value* spells; None if it spells none.
+
+    An int is read by the class, so its boundary decides which bits it takes, and a negative
+    int is its complement (``-1`` every member); text is a member's name, member names joined
+    by ``|`` (``R|W``, as the class names the combination), or an int's text as an ``int``
+    token reads it. A bool is no int here.
+
+    Dev Notes:
+        docs-dev/architecture/types/leaf-coercion.md#a-flag-reads-a-combination-of-its-members
+    """
+    if isinstance(value, str):
+        names = value.split("|")
+        if all(name in tp.__members__ for name in names):
+            return functools.reduce(operator.or_, (tp.__members__[name] for name in names), tp(0))
+        value = _int_from_text(value)
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
     try:
-        return tp[s]
-    except KeyError:
-        for member in tp:
-            if str(member.value) == s:
-                return member
-        members = []
-        for m in tp:
-            sv = str(m.value)
-            members.append(f"'{m.name}' ('{sv}')" if sv != m.name else f"'{m.name}'")
-        raise TypeCoercionError.not_a_member(_src_type(value), value, tp.__name__, path, members) from None
+        return tp(value)
+    except ValueError:
+        return None
 
 
-def _enum_choices(tp: Any) -> list[str]:
-    """Return accepted string representations for an enum type: names first, then distinct values."""
-    return list(dict.fromkeys([e.name for e in tp] + [str(e.value) for e in tp]))
+def _enum_choices(tp: Any) -> list[str] | None:
+    """Return every spelling of an Enum's members, names (aliases included) first, then distinct values.
+
+    None for a ``Flag``: its combinations are spelled in more ways than a list holds, so a front-end
+    gating on the list would refuse a value construction reads.
+
+    Dev Notes:
+        docs-dev/architecture/types/leaf-coercion.md#a-flag-reads-a-combination-of-its-members
+    """
+    if _is_flag(tp):
+        return None
+    return list(dict.fromkeys([*tp.__members__, *(str(m.value) for m in tp)]))
+
+
+def _enum_member_spellings(member: enum.Enum) -> list[str]:
+    """Return the text an ``Enum`` member is read from: its names (aliases included), then its value's text."""
+    names = [name for name, m in type(member).__members__.items() if m is member]
+    return list(dict.fromkeys([*names, str(member.value)]))
 
 
 def _is_registered_leaf(tp: Any) -> bool:

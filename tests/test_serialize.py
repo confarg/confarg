@@ -2532,11 +2532,6 @@ class _RegisteredText(str):
     __slots__ = ()
 
 
-class _Perm(enum.Flag):
-    R = 1
-    W = 2
-
-
 class _Boom:
     """A registered leaf whose reader raises what no reader is expected to, and no tag spells."""
 
@@ -2715,7 +2710,6 @@ class TestALeafThatDoesNotReadBackWarns:
                 "as _RegisteredText: str reads it as 'r:a'.",
                 id="registered-str",
             ),
-            pytest.param(_Perm, _Perm.R | _Perm.W, 3, "as _Perm: _Perm refuses it.", id="flag-combination"),
             pytest.param(
                 float,
                 2**53 + 1,

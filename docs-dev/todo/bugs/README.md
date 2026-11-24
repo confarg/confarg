@@ -9,11 +9,9 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact | Introduced by |
 |---|---|---|---|---|---|---|
-| [BUG-319 — Construction refuses a combination of `enum.Flag` members](BUG-319-construction-refuses-a-combination-of-enum-flag-members.md) | major |  | M | low | behavior | PR-46 |
 | [BUG-176 — A bare optional fixed-arity flag gets a one-value usage line](BUG-176-a-bare-optional-fixed-arity-flag-gets-a-one-value-usage.md) | minor |  | S | low | behavior | PR-77 |
 | [BUG-287 — An append at the top of a root file for a list-or-struct union crashes](BUG-287-an-append-at-the-top-of-a-root-file-for-a-list-or-struct-union-crashes.md) | minor, exotic |  | S | medium | behavior | PR-458 |
 | [BUG-344 — A cast word a dict variant holds as a key is described as a cast](BUG-344-a-cast-word-a-dict-variant-holds-as-a-key-is-described-as-a-cast.md) | minor, exotic |  | S | low | behavior | PR-91, BUG-94 |
-| [BUG-352 — An optional Enum or Literal flag's none word is refused by the adapters](BUG-352-an-optional-enum-or-literal-flags-none-word-is-refused-by-the-adapters.md) | minor |  | S | medium | behavior | PR-5, PR-13, PR-26 |
 | [BUG-240 — A `*args` parameter cannot be set under the `args` of `bind:` or `call:`](BUG-240-a-var-positional-parameter-cannot-be-set-under-args.md) | minor |  | M | medium | behavior | PR-5 |
 | [BUG-257 — A lone expression token on a list flag is one item, where the environment reads it as the whole list](BUG-257-a-lone-expression-token-on-a-list-flag-is-one-item.md) | minor |  | M | medium | behavior | PR-5 |
 | [BUG-315 — A node anchor below a key no path spells reports a false cycle](BUG-315-a-node-anchor-below-a-key-no-path-spells-reports-a-false-cycle.md) | minor, exotic |  | M | high | behavior | BUG-127 |

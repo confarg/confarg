@@ -1522,6 +1522,12 @@ def _is_enum(tp: Any) -> bool:
     return isinstance(tp, type) and issubclass(tp, enum.Enum)
 
 
+def _is_flag(tp: Any) -> bool:
+    """True if *tp* is an ``enum.Flag`` subclass (``IntFlag`` included), whose values combine members."""
+    tp = _resolve_type(tp)
+    return isinstance(tp, type) and issubclass(tp, enum.Flag)
+
+
 _PLAIN_CLASS_BUILTINS = frozenset(
     {str, int, float, bool, bytes, bytearray, types.NoneType, list, dict, set, frozenset, tuple, Callable},
 )

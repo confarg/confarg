@@ -47,6 +47,7 @@ from confarg._naming import named_variant
 from confarg._tags import _partial_config_from_argv, config_positions, import_tagged_classes
 from confarg._types import (
     RootKind,
+    _allows_none,
     _base_declares_path,
     _class_of,
     _demands_tag,
@@ -59,6 +60,7 @@ from confarg._types import (
     _is_callable,
     _is_dict,
     _is_enum,
+    _is_flag,
     _is_literal,
     _is_namedtuple,
     _is_struct,
@@ -89,6 +91,7 @@ from confarg.exceptions import ConfargError, ConfargWarning, SymbolImportError
 from confarg.typedload._coerce import (
     _NONE_TOKENS,
     _enum_choices,
+    _enum_member_spellings,
     _is_coercible_leaf,
     _is_registered_leaf,
     _type_kind,
@@ -113,15 +116,47 @@ def _scalar_cast_types_in_union(resolved: Any) -> list[type]:
     return [t for t in SCALAR_CAST_TYPES.values() if holds_the_cast(resolved, t)]
 
 
-def _literal_cli_choices(vals: tuple[Any, ...]) -> list[str]:
-    """Map Literal members to their accepted CLI strings."""
+def _literal_cli_choices(vals: tuple[Any, ...]) -> list[str] | None:
+    """Return every token a Literal's members are read from; None if a member's tokens are open-ended.
+
+    An ``Enum`` member is read from its repr, its names and its value, as
+    :func:`~confarg.typedload._coerce._match_literal_member` reads it; a ``Flag`` member from
+    any spelling of its value (``R|W``, ``0x3``), which no list holds.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/parity.md#a-choice-gate-admits-every-member-construction-reads
+    """
     choices: list[str] = []
     for v in vals:
         if v is None:
             choices.extend(sorted(_NONE_TOKENS))
+        elif isinstance(v, enum.Flag):
+            return None
+        elif isinstance(v, enum.Enum):
+            choices.extend([str(v), *_enum_member_spellings(v)])
         else:
             choices.append(str(v))
-    return choices
+    return list(dict.fromkeys(choices))
+
+
+def _with_none_words(choices: list[str] | None, none_words: list[str]) -> list[str] | None:
+    """Return *choices* followed by the *none_words* it does not hold yet; None, no gate, stays None."""
+    return None if choices is None else list(dict.fromkeys([*choices, *none_words]))
+
+
+def _flag_completer(tp: type[enum.Flag], none_words: list[str]) -> Callable[[str], list[str]]:
+    """Return the completer of a ``Flag`` flag: a member name for the part after the last ``|``.
+
+    A name the value already holds is not offered again; a none word completes a value alone.
+    """
+
+    def complete(prefix: str) -> list[str]:
+        head, sep, part = prefix.rpartition("|")
+        taken = set(head.split("|")) if sep else set()
+        words = [*tp.__members__, *([] if sep else none_words)]
+        return [f"{head}{sep}{w}" for w in words if w.startswith(part) and w not in taken]
+
+    return complete
 
 
 def _merge_or_append_spec(result: list[FlagSpec], by_name: dict[str, FlagSpec], spec: FlagSpec) -> None:
@@ -129,8 +164,11 @@ def _merge_or_append_spec(result: list[FlagSpec], by_name: dict[str, FlagSpec], 
 
     Union variants can each contribute a ``FlagSpec`` for the same field (e.g.
     ``type: Literal["mariadb"]`` vs ``Literal["postgres"]``). When both the existing and
-    new spec carry ``choices``, union them (order-preserving); otherwise keep the first
-    spec unchanged.
+    new spec carry ``choices``, union them (order-preserving); when either takes any value, so
+    does the merged spec, or a host would refuse what the other variant reads.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/parity.md#a-choice-gate-admits-every-member-construction-reads
     """
     existing = by_name.get(spec.name)
     if existing is None:
@@ -139,6 +177,8 @@ def _merge_or_append_spec(result: list[FlagSpec], by_name: dict[str, FlagSpec], 
         return
     if existing.choices is not None and spec.choices is not None:
         existing.choices.extend(c for c in spec.choices if c not in existing.choices)
+    else:
+        existing.choices = None
 
 
 def _takes_multi_tokens(tp: Any) -> bool:
@@ -301,15 +341,20 @@ def _leaf_spec(  # noqa: PLR0911 PLR0913 PLR0917
         # _is_varlen_collection above absorbed tuple[X, ...], so a tuple here is fixed-length.
         return dataclasses.replace(base, metavar=metavar or "VALUE")
 
+    # An optional field's none words are among its choices, or the host refuses the value that nulls it (BUG-352).
+    none_words = sorted(_NONE_TOKENS) if _allows_none(raw_type) else []
+
     if _is_literal(core) and _is_coercible_leaf(core):
         # A Literal construction refuses offers no choice: confarg refuses its value itself, as
         # vanilla does, rather than the framework naming members no value reads as.
-        return dataclasses.replace(base, choices=_literal_cli_choices(_literal_values(core)))
+        choices = _with_none_words(_literal_cli_choices(_literal_values(core)), none_words)
+        return dataclasses.replace(base, choices=choices)
 
     if _is_enum(core):
         return dataclasses.replace(
             base,
-            choices=_enum_choices(core),
+            choices=_with_none_words(_enum_choices(core), none_words),
+            completer=_flag_completer(core, none_words) if _is_flag(core) else None,
             metavar=metavar or flag.rsplit(".", 1)[-1].upper(),
         )
 

@@ -4,10 +4,10 @@
 Policies:
 
 - bool words: true/1/yes/on, false/0/no/off (case-insensitive); None words: none/null, and the empty string for a `None` target;
-- `int(text, 0)`: `0x10`, `0o7`, `0b1`, `1_000` accepted (so `08` is rejected);
+- `int(text, 0)`: `0x10`, `0o7`, `0b1`, `1_000` accepted (so `08` is rejected); `_int_from_text` is that one reading, an `int` token's and a `Flag`'s text alike;
 - a real `bool` is never accepted as an int or float;
 - a `float` reads a native `int` as its digits read, and a finite number too large for a float as the infinity of its sign, with a `FloatOverflowWarning`; an `int` never reads a native `float` ([design decisions](../design-decisions/a-float-reads-an-int-as-its-digits.md#a-float-reads-an-int-as-its-digits));
-- Enum: member name first, then `str(value)`;
+- Enum: member name first, an alias's included, then `str(value)`; a `Flag` reads a combination of its members ([below](#a-flag-reads-a-combination-of-its-members));
 - a subclass of `str`, `int` or `float`: coerced as that builtin, then given to the class, which may refuse it; it ranks as the builtin, and a token is coerced eagerly to the plain builtin, which the merged dict holds as a file would ([design decisions](../design-decisions/a-builtins-subclass-is-that-builtin.md#a-subclass-is-built-by-its-constructor));
 - Literal: the members a value spells, an int, str, bool, `Enum` member or `None` (`_types._literal_values`); a `bytes` member reads as nothing, and any other member PEP 586 forbids makes the annotation invalid, refused wherever a value reaches it ([design decisions](../design-decisions/a-literal-member-is-what-pep-586-allows.md#a-literal-member-is-what-pep-586-allows));
 - tokens only: any other native value from a file must already have the right type.
@@ -38,6 +38,33 @@ The two share one predicate for "is this leaf type coerced eagerly?" — `_is_ea
 
 `read_as_object` is the third reader: what an expression reads of a leaf, the value construction builds where one `_reads_as_object` or `_is_eagerly_coercible` type is certain — the object, or a file's `1` as the `1.0` a `float` holds — the value as written anywhere else and wherever the type refuses it.
 It never raises either, and never warns ([design decisions](../design-decisions/an-expression-reads-a-typed-leaf-as-its-object.md#an-expression-reads-a-typed-leaf-as-its-object)).
+
+## A Flag reads a combination of its members
+
+An `enum.Flag` (`IntFlag` included) holds every combination of its members, `Perm.R | Perm.W` as much as `Perm.R`, and `_coerce._read_flag` reads one from any channel, a file's string, a token and a variable alike:
+
+- an int, by the class itself (`Perm(3)`), so the class's boundary decides which bits it takes: a `Flag` (STRICT) refuses a bit no member has, an `IntFlag` (KEEP) keeps it; `0` is the empty combination; a negative int is its complement, as the class reads it, so `-1` is every member (pydantic reads it the same way); a `bool` and a `float` are no int here, as for an `int` field;
+- a member's name, an alias's included, as for any `Enum`;
+- member names joined by `|` with nothing around them (`R|W`, `RW|X` with an alias `RW`), the name the class itself gives a combination since 3.11;
+- an int's text, read by `_int_from_text` as an `int` token is (`3`, `0b11`, `0o7`, `0x3`), so the int `dump()` writes reads back from a variable too.
+
+A refusal lists the members, aliases included, and says how a combination is spelled: `Valid members: 'R' ('1'), 'W' ('2'), 'X' ('4'), combined as 'R|W' or by their sum`.
+`dump()` writes the value, an int, as for every `Enum`, and it now reads back, so it warns of nothing ([serialization](serialization.md#a-leaf-is-asked-whether-it-reads-back)).
+A `Literal` over `Flag` members needs nothing of its own: `_match_literal_member` reads the text through the class and compares, so `Literal[Perm.RW]` reads `R|W` and `3`, and `Literal[Perm.R, Perm.W]` refuses both.
+The stealing rule ranks a `Flag` as an `Enum`, before `int` ([stealing rule](stealing-rule.md#stealing-rule)): in `Perm | int` the token `3` is a `Perm`, and in `IntFlag | int` an `IntFlag` whose boundary keeps every bit takes every int.
+
+The front-ends gate no `Flag` value, since no list holds its spellings ([choice gates](../cli-adapters/parity.md#a-choice-gate-admits-every-member-construction-reads)).
+
+Before (BUG-319), `_coerce_enum_value` looked up a name, then walked `for member in tp`, which yields single-bit members only: `3`, `R|W` and `Perm(0)` were refused on every channel, and `dump()` warned that what it wrote would not read back.
+
+Rejected, by the maintainer:
+
+- **the int alone**, as pydantic reads it: a command line or a variable would spell `R|W` as `3`, which the help cannot list;
+- **names alone**: the int `dump()` writes would read back from a file's int but not from a variable's text;
+- **spaces around `|`, and int parts among the names** (`R | 4`), as Rust's `bitflags` text format takes them: no other confarg name is read with spaces around it, and the mixed spelling is one no Python library reads;
+- **decimal text only**, as an `IntEnum`'s value is matched: a bit mask is often written in hex, octal or binary, and an `int` token reads them.
+
+Precedents, run: pydantic reads the int `3` and `0`, and refuses `'3'`, `'R|W'` and even `'R'`; cyclopts reads one name per flag and combines members through a boolean flag per member (`--perm.r --perm.w`), which the surface freeze leaves out; jsonargparse reads one name only; msgspec and cattrs dump `3` and read it back, as the ticket recorded.
 
 ## A type reference takes a subclass of its bound
 

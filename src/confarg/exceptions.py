@@ -1040,9 +1040,23 @@ class TypeCoercionError(ConfargError):
         return cls._refusal(f"Callable dict at {_spelled_where(path)} {rule}", reason=(path, f"a callable dict {rule}"))
 
     @classmethod
-    def not_a_member(cls, src: str, value: Any, enum: str, path: str, members: Sequence[str]) -> TypeCoercionError:
-        """Return the error for a value that names no member of the Enum *enum*, its *members* as spelled."""
+    def not_a_member(  # noqa: PLR0913  # the value refused, where, and what the Enum takes
+        cls,
+        src: str,
+        value: Any,
+        enum: str,
+        path: str,
+        members: Sequence[str],
+        *,
+        combined: str | None = None,
+    ) -> TypeCoercionError:
+        """Return the error for a value that names no member of the Enum *enum*, its *members* as spelled.
+
+        *combined* is how a ``Flag`` spells a combination of two members (``R|W``), None for an ``Enum``.
+        """
         listed = ", ".join(members)
+        if combined is not None:
+            listed += f", combined as {combined!r} or by their sum"
         message = f"Cannot coerce {src} {value!r} to {enum} at {_spelled_where(path)}. Valid members: {listed}"
         return cls._refusal(message, reason=(path, f"valid members {listed}"))
 
