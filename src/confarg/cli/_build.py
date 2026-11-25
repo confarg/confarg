@@ -30,10 +30,11 @@ if TYPE_CHECKING:
 from confarg import _defaults
 from confarg._callable import (
     OPENERS,
-    _fillable_params,
+    _argument_members,
     _instance_method_owner,
     _target_signature,
     spec_opener,
+    target_parameter_types,
     yielded_callable_path,
 )
 from confarg._cast import SCALAR_CAST_TYPES, decode_json, holds_the_cast
@@ -83,7 +84,6 @@ from confarg._types import (
     _union_branches,
     _union_has_seq_variant,
     _unwrap_optional,
-    _var_params,
 )
 from confarg.cli._prefix import apply_prefix, in_prefix, strip_argv_prefix
 from confarg.cli._spec import FlagSpec, HelpParts, _build_help, _get_field_docstrings, _get_field_meta, _struct_doc
@@ -505,6 +505,7 @@ def _build_class_key_spec(  # noqa: PLR0913  # the union, its class key, and whe
 def _argument_specs_from_signature(
     field_flag: str,
     sig: inspect.Signature,
+    members: Mapping[str, Any],
     existing_names: set[str],
     *,
     grouped: bool = True,
@@ -512,24 +513,26 @@ def _argument_specs_from_signature(
     """Build ``--<field_flag>.args.<param>`` FlagSpecs from the signature of the callable a spec's target yields.
 
     A ``bind`` or ``call`` spec holds its target's arguments under ``args``, so the flags sit
-    below it. One flag per parameter a caller fills
-    (:func:`~confarg._callable._fillable_params`), the parameters construction counts.
-    *grouped* puts them in a group named after the field, which only a Callable field leaves
-    free: a struct field's own flags already hold that name with another description, and
-    cyclopts refuses two such groups.
+    below it. One flag per member construction fills, a ``*args`` and a ``**kwargs`` included,
+    each described by the type construction reads it as, *members*
+    (:func:`~confarg._callable.target_parameter_types`, else the variadics alone
+    :func:`~confarg._callable._argument_members` types when the annotations do not resolve): a
+    variadic its member type, as a struct's are. *grouped* puts them in a group named after the
+    field, which only a Callable field leaves free: a struct field's own flags already hold that name with another
+    description, and cyclopts refuses two such groups.
 
     Dev Notes:
-        docs-dev/architecture/callables.md#one-coercion-route
+        docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
     """
     group_desc = f"Arguments for callable '{field_flag}'"
     result: list[FlagSpec] = []
-    for param in _fillable_params(sig.parameters):
+    for param in sig.parameters.values():
         param_name = param.name
         dest = f"{field_flag}.{_defaults.ARGS_KEY}.{param_name}"
         if dest in existing_names:
             continue
         help_parts = []
-        ann = param.annotation
+        ann = members.get(param_name, param.annotation)
         if ann is not inspect.Parameter.empty:
             help_parts.append(_spell_type(ann))
         if param.default is not inspect.Parameter.empty:
@@ -565,7 +568,11 @@ def _collect_callable_argument_specs(
         sig = _target_signature(target_path)
     except (SymbolImportError, ValueError, TypeError):
         return []
-    return _argument_specs_from_signature(field_flag, sig, existing_names, grouped=grouped)
+    try:
+        members = target_parameter_types(target_path)
+    except (SymbolImportError, ValueError, TypeError, NameError, AttributeError):
+        members = _argument_members(sig.parameters, {})
+    return _argument_specs_from_signature(field_flag, sig, members, existing_names, grouped=grouped)
 
 
 def _collect_callable_factory_specs(
@@ -1213,14 +1220,11 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
                 return _collect_union_root_specs(tp, concrete, prefix, descent)
         return []
     tp, flds, hints = setup
-    var_params = _var_params(tp).names
     docstrings = _get_field_docstrings(tp)
     defaults = _struct_defaults(tp)
 
     result: list[FlagSpec] = []
     for name in flds:
-        if name in var_params:
-            continue
         raw_type = hints.get(name, Any)
         resolved = _resolve_type(raw_type)
         flag = f"{prefix}.{name}" if prefix else name

@@ -22,4 +22,4 @@ A Protocol with another member beside `__call__` stays struct-like.
 Precedent: jsonargparse takes a function for a Protocol only when `__call__` is its single member.
 See [callables](../../architecture/callables.md).
 
-The `**kwargs` half of what this ticket used to hold is [FEAT-58](FEAT-58-a-kwargs-parameter-takes-extra-keys-typed-by-its-annotation.md).
+The `**kwargs` half of what this ticket used to hold landed as FEAT-58 ([a variadic parameter is a member named by it](../../architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it)).

@@ -1610,15 +1610,15 @@ class _VarParams:
 
 
 class _PositionalGapError(TypeError):
-    """A positional-only parameter is unset, with no default, before one a call sets.
+    """A positional parameter is unset, with no default, before a set one or a ``*args`` no keyword reaches.
 
     Attributes:
         unset: The parameter no value reaches.
-        later: The set parameter past it.
+        later: The set parameter, or the ``*args`` one, past it.
     """
 
     def __init__(self, unset: str, later: str) -> None:
-        super().__init__(f"positional-only parameter {unset!r} is unset before {later!r}")
+        super().__init__(f"positional parameter {unset!r} is unset before {later!r}")
         self.unset = unset
         self.later = later
 
@@ -1681,6 +1681,104 @@ class _PositionalParams:
         return [by_keyword.pop(name) for name in filled], by_keyword
 
 
+class _KeywordOfAParameterError(TypeError):
+    """A key under ``**kwargs`` names a parameter a keyword fills, which Python binds there instead.
+
+    Attributes:
+        name: The key.
+        var: The ``**kwargs`` parameter holding it.
+    """
+
+    def __init__(self, name: str, var: str) -> None:
+        super().__init__(f"{name!r} under {var!r} names a parameter of its own")
+        self.name = name
+        self.var = var
+
+
+@dataclasses.dataclass(frozen=True)
+class _CallShape:
+    """How a mapping of members, keyed by parameter name, calls a signature: the one reading of both routes.
+
+    A struct's constructor and the target of a ``bind:`` or ``call:`` read a signature alike:
+    every parameter is a member named by it, ``*args`` a list and ``**kwargs`` a mapping
+    (:func:`_variadic_member_type`).
+
+    Attributes:
+        positional: The parameters a positional argument fills.
+        var: The ``*args`` and ``**kwargs`` names.
+        by_keyword: The parameters a keyword fills: every one but the positional-only and the variadic.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
+    """
+
+    positional: _PositionalParams
+    var: _VarParams
+    by_keyword: frozenset[str]
+
+    @classmethod
+    def of(cls, params: Iterable[inspect.Parameter]) -> _CallShape:
+        """Return the call shape of *params*, a signature's parameters in order."""
+        params = list(params)
+        variadic = {p.kind: p.name for p in params if p.kind in _VARIADIC_KINDS}
+        keyword_kinds = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        return cls(
+            positional=_PositionalParams.of(params),
+            var=_VarParams(variadic.get(inspect.Parameter.VAR_POSITIONAL), variadic.get(inspect.Parameter.VAR_KEYWORD)),
+            by_keyword=frozenset(p.name for p in params if p.kind in keyword_kinds),
+        )
+
+    def arguments(self, members: Mapping[str, Any]) -> tuple[list[Any], dict[str, Any]]:
+        """Return *members*, keyed by parameter name, as the arguments a call passes by position and by keyword.
+
+        The ``*args`` list follows the positional parameters, so every one of them is filled
+        before it: one left unset takes its declared default. The ``**kwargs`` mapping is
+        spread among the keywords; the named members split as :meth:`_PositionalParams.split`
+        decides.
+
+        Raises:
+            _PositionalGapError: If a positional parameter before a set one, or before a
+                non-empty ``*args``, is unset and has no default.
+            _KeywordOfAParameterError: If a key under ``**kwargs`` names a parameter a keyword
+                fills, which the call would bind to that parameter.
+        """
+        named = dict(members)
+        star = list(named.pop(self.var.positional, ())) if self.var.positional else []
+        extra = dict(named.pop(self.var.keyword, {})) if self.var.keyword else {}
+        if self.var.keyword is not None:
+            clash = next((k for k in extra if k in self.by_keyword), None)
+            if clash is not None:
+                raise _KeywordOfAParameterError(clash, self.var.keyword)
+        if star:
+            for name in self.positional.names:
+                if name not in named:
+                    if name not in self.positional.defaults:
+                        raise _PositionalGapError(name, str(self.var.positional))
+                    named[name] = self.positional.defaults[name]
+        args, by_keyword = self.positional.split(named)
+        return [*args, *star], {**by_keyword, **extra}
+
+
+#: The parameter kinds a variadic member collects.
+_VARIADIC_KINDS = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+
+
+def _variadic_member_type(kind: inspect._ParameterKind, ann: Any) -> Any:
+    """Return the type of the member a ``*args`` or ``**kwargs`` parameter annotated *ann* is read as.
+
+    ``*args: T`` is a ``list[T]`` and ``**kwargs: T`` a ``dict[str, T]``, the values the call
+    collects. ``**kwargs: Unpack[TD]`` is the mapping itself, a ``TD``, as PEP 692 reads it.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#an-unpacked-typeddict-is-the-member
+    """
+    if kind is inspect.Parameter.VAR_POSITIONAL:
+        return types.GenericAlias(list, ann)
+    if get_origin(ann) is Unpack:
+        return _resolve_type(get_args(ann)[0])
+    return types.GenericAlias(dict, (str, ann))
+
+
 @dataclasses.dataclass(frozen=True)
 class _InitParams:
     """What a struct's constructor signature declares, ``self`` or ``cls`` excluded.
@@ -1690,17 +1788,20 @@ class _InitParams:
         defaults: The declared default of each parameter that has one; ``*args`` and
             ``**kwargs`` have none here. A dataclass ``default_factory`` field shows
             ``_DATACLASS_FACTORY_DEFAULT``, which :func:`_init_defaults` replaces by a call.
-        var: The ``*args`` and ``**kwargs`` names.
-        positional: The parameters a positional argument fills.
+        shape: How the members call the constructor.
         constructor: The function whose annotations type the parameters, None when the
             class takes nothing.
     """
 
     names: tuple[str, ...]
     defaults: Mapping[str, Any]
-    var: _VarParams
-    positional: _PositionalParams
+    shape: _CallShape
     constructor: Any
+
+    @property
+    def var(self) -> _VarParams:
+        """The ``*args`` and ``**kwargs`` names."""
+        return self.shape.var
 
     @property
     def required(self) -> frozenset[str]:
@@ -1758,8 +1859,6 @@ def _init_params(tp: Any) -> _InitParams:
     """
     cls = _class_of(tp)
     params, constructor = _constructor_parameters(cls)
-    var_kinds = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
-    variadic = {p.kind: p.name for p in params if p.kind in var_kinds}
     return _InitParams(
         names=tuple(p.name for p in params),
         defaults=types.MappingProxyType(
@@ -1769,8 +1868,7 @@ def _init_params(tp: Any) -> _InitParams:
                 if p.default is not inspect.Parameter.empty and not _defaults_to_its_descriptor(cls, p.name, p.default)
             },
         ),
-        var=_VarParams(variadic.get(inspect.Parameter.VAR_POSITIONAL), variadic.get(inspect.Parameter.VAR_KEYWORD)),
-        positional=_PositionalParams.of(params),
+        shape=_CallShape.of(params),
         constructor=constructor,
     )
 
@@ -1852,9 +1950,9 @@ def _typed_init_fields(tp: Any, hints: Mapping[str, Any]) -> Mapping[str, Any]:
     for name in params.names:
         ann = _resolve_type(hints.get(name, Any))
         if name == params.var.positional:
-            out[name] = types.GenericAlias(list, ann)
+            out[name] = _variadic_member_type(inspect.Parameter.VAR_POSITIONAL, ann)
         elif name == params.var.keyword:
-            out[name] = types.GenericAlias(dict, (str, ann))
+            out[name] = _variadic_member_type(inspect.Parameter.VAR_KEYWORD, ann)
         else:
             out[name] = ann
     return types.MappingProxyType(out)
@@ -2100,7 +2198,8 @@ def _resolve_struct(
     """Resolve a struct type to (tp, members, hints), or None if not a struct.
 
     *hints* holds each member's annotation as written, ``Annotated`` metadata kept, or its
-    resolved type where none resolves.
+    resolved type where none resolves; a ``*args`` or ``**kwargs`` member's is its member type
+    (:func:`_variadic_member_type`), the annotation written for each value inside it.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-structs-members-are-its-constructors-parameters.md#a-structs-members-are-its-constructors-parameters
@@ -2116,6 +2215,11 @@ def _resolve_struct(
         written = _member_hints(tp, include_extras=True)
     except (NameError, AttributeError, TypeError, _UnresolvedHintsError):
         written = {}
+    var = _var_params(tp)
+    variadic = ((inspect.Parameter.VAR_POSITIONAL, var.positional), (inspect.Parameter.VAR_KEYWORD, var.keyword))
+    for kind, name in variadic:
+        if name is not None and name in written:
+            written[name] = _variadic_member_type(kind, written[name])
     return tp, flds, {name: written.get(name, ft) for name, ft in flds.items()}
 
 

@@ -17,7 +17,7 @@ import sys
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Concatenate, Literal, Unpack
+from typing import Any, Concatenate, Literal, TypedDict, Unpack
 
 import pytest
 
@@ -1188,9 +1188,17 @@ class TestBindParamChecking:
 
         assert _resolve_bind_kwargs(handler, {"self": 1}, _SpecContext(("f",), construct)) == {"self": 1}
 
-    def test_var_keyword_fn_skips_validation(self) -> None:
-        """Test that **kwargs functions skip bind key validation."""
-        _resolve_bind_kwargs(_kwargs_fn, {"anything": 1, "goes": 2}, _SpecContext(("f",), construct))
+    def test_a_var_keyword_is_a_member_named_by_it(self) -> None:
+        """The extra keywords sit under the ``**kwargs`` parameter's name, typed by its annotation (FEAT-58)."""
+        built = _resolve_bind_kwargs(_kwargs_fn, {"kwargs": {"a": 1}}, _SpecContext(("f",), construct))
+        assert built == {"kwargs": {"a": 1}}
+        with pytest.raises(TypeCoercionError, match=r"Cannot coerce str 'x' to int at 'f\.kwargs\.a'"):
+            _resolve_bind_kwargs(_kwargs_fn, {"kwargs": {"a": "x"}}, _SpecContext(("f",), construct))
+
+    def test_an_extra_keyword_beside_the_parameters_is_refused_naming_the_var_keyword(self) -> None:
+        """A key no parameter names is refused, the message spelling it under ``**kwargs`` (FEAT-58)."""
+        with pytest.raises(TypeCoercionError, match=r"Valid parameters: \['kwargs'\]\. .* under 'kwargs': \{kwargs"):
+            _resolve_bind_kwargs(_kwargs_fn, {"anything": 1}, _SpecContext(("f",), construct))
 
     def test_uninspectable_skips_validation(self) -> None:
         """Uninspectable builtins skip bind key validation."""
@@ -1334,7 +1342,7 @@ class TestSerialization:
         """Under args a keyword is an argument whatever it spells, so every partial dumps and reads back."""
         cfg = WithBareCallable(fn=functools.partial(_kwargs_fn, **keywords))
         dumped = confarg.dump(cfg)["fn"]
-        assert dumped == {"bind": f"{_MOD}._kwargs_fn", "args": keywords}
+        assert dumped == {"bind": f"{_MOD}._kwargs_fn", "args": {"kwargs": keywords}}
         assert confarg.build(WithBareCallable, {"fn": dumped}).fn() == sum(keywords.values())
 
     def test_partial_no_bind(self) -> None:
@@ -1576,7 +1584,7 @@ class TestDumpOfABoundArgument:
             ),
             pytest.param(
                 functools.partial(_extra, a=1, b=_Db("h")),
-                {"a": 1, "b": {"class": f"{_MOD}._Db", "host": "h"}},
+                {"a": 1, "kwargs": {"b": {"class": f"{_MOD}._Db", "host": "h"}}},
                 id="kwargs-extra",
             ),
             pytest.param(functools.partial(_Pool, db=_Db("h")), {"db": {"host": "h"}}, id="class-target"),
@@ -2430,6 +2438,19 @@ def _positional_only_beside_kwargs(a: int, /, **kw: int) -> tuple[int, dict[str,
     return a, kw
 
 
+class _Opts(TypedDict):
+    depth: int
+
+
+def _unpacked(a: int, **kw: Unpack[_Opts]) -> tuple[int, _Opts]:
+    return a, kw
+
+
+@dataclass
+class _WithOpts:
+    x: _Opts | None = None
+
+
 @dataclass
 class _WithAny:
     value: Any = None
@@ -2484,7 +2505,7 @@ class TestPositionalArguments:
     @pytest.mark.parametrize("opener", ["bind", "call"])
     def test_a_positional_only_gap_with_no_default_is_refused(self, opener: str) -> None:
         """No call reaches a positional-only parameter past an unset one with no default: refused at load, naming it."""
-        with pytest.raises(TypeCoercionError, match=r"'a' of _required_pair at 'value\.args'.*reaches 'b'"):
+        with pytest.raises(TypeCoercionError, match=r"'value\.args': positional parameter 'a' of _required_pair .*'b'"):
             confarg.build(_WithAny, {"value": {opener: f"{_MOD}._required_pair", "args": {"b": 2}}})
 
     def test_a_name_shared_with_kwargs_fills_the_declared_parameter(self) -> None:
@@ -2494,6 +2515,74 @@ class TestPositionalArguments:
             {"fn": {"bind": f"{_MOD}._positional_only_beside_kwargs", "args": {"a": 1}}},
         )
         assert cfg.fn() == (1, {})
+
+    def test_an_unpacked_typeddict_kwargs_is_read_as_the_typeddict(self) -> None:
+        """``**kw: Unpack[TD]`` is a ``TD`` member (PEP 692), refused on both routes as a ``TD`` field is (FEAT-45)."""
+        refusal = r"Unknown field\(s\) \['depth'\] for _Opts at '{}'\. Valid fields: \['args', 'kwargs'\]"
+        with pytest.raises(TypeCoercionError, match=refusal.format(r"fn\.args\.kw")):
+            confarg.build(
+                WithBareCallable,
+                {"fn": {"bind": f"{_MOD}._unpacked", "args": {"a": 1, "kw": {"depth": 3}}}},
+            )
+        with pytest.raises(TypeCoercionError, match=refusal.format("x")):
+            confarg.build(_WithOpts, {"x": {"depth": 3}})
+
+    def test_a_name_shared_with_kwargs_reaches_it_under_its_name(self) -> None:
+        """The ``**kwargs`` member holds a key spelled like a positional-only parameter, as a call does (FEAT-58)."""
+        spec = {"bind": f"{_MOD}._positional_only_beside_kwargs", "args": {"a": 1, "kw": {"a": 2}}}
+        cfg = confarg.build(WithBareCallable, {"fn": spec})
+        assert cfg.fn() == (1, {"a": 2})
+        assert confarg.dump(cfg)["fn"] == spec
+
+
+class _Keyworded:
+    def __init__(self, a: int, **kw: int) -> None:
+        self.a, self.kw = a, kw
+
+
+@dataclass
+class _WithKeyworded:
+    k: _Keyworded | None = None
+
+
+class TestAKwargsRefusalAlike:
+    """Both routes refuse a misplaced extra keyword alike, the struct's and a ``bind:``'s (FEAT-58)."""
+
+    def test_an_extra_key_is_refused_with_the_kwargs_hint_on_both_routes(self) -> None:
+        """A key no parameter names is refused, and the message says it goes under ``**kwargs``."""
+        hint = r"takes other keywords under '{}': \{{{}: \{{z: <value>\}}\}}\."
+        with pytest.raises(
+            TypeCoercionError,
+            match=r"Valid fields: \['a', 'kw'\]\. _Keyworded " + hint.format("kw", "kw"),
+        ):
+            confarg.build(_WithKeyworded, {"k": {"a": 1, "z": 2}})
+        with pytest.raises(TypeCoercionError, match=r"\['a', 'kwargs'\]\. _extra " + hint.format("kwargs", "kwargs")):
+            confarg.build(WithBareCallable, {"fn": {"bind": f"{_MOD}._extra", "args": {"a": 1, "z": 2}}})
+
+    @pytest.mark.parametrize(
+        ("config", "where"),
+        [
+            pytest.param({"k": {"a": 1, "kw": {"a": 2}}}, r"k\.kw\.a", id="struct"),
+            pytest.param(
+                {"fn": {"bind": f"{_MOD}._extra", "args": {"a": 1, "kwargs": {"a": 2}}}},
+                r"fn\.args\.kwargs\.a",
+                id="args",
+            ),
+        ],
+    )
+    def test_a_kwargs_key_naming_a_parameter_is_refused_at_the_key(self, config: dict, where: str) -> None:
+        """A call binds such a keyword to the parameter, so it is refused, at the key's own path."""
+        tp = _WithKeyworded if "k" in config else WithBareCallable
+        with pytest.raises(TypeCoercionError, match=rf"At '{where}': 'a' under '\w+' names a parameter of"):
+            confarg.build(tp, config)
+
+
+def _total(*xs: int) -> int:
+    return sum(xs)
+
+
+def _headed(a: int, b: int, *xs: int) -> tuple[int, int, tuple[int, ...]]:
+    return a, b, xs
 
 
 class TestDumpOfPositionalArguments:
@@ -2517,6 +2606,31 @@ class TestDumpOfPositionalArguments:
         spilled = functools.partial(_add, 1, 2, 3)  # ty: ignore[too-many-positional-arguments]  # the spill is the case
         with pytest.raises(ConfargError, match=r"no configuration spells it"):
             confarg.dump(WithBareCallable(fn=spilled))
+
+    @pytest.mark.parametrize(
+        ("partial", "name", "args"),
+        [
+            pytest.param(functools.partial(_total, 1, 2), "_total", {"xs": [1, 2]}, id="all-spilled"),
+            pytest.param(
+                functools.partial(_headed, 1, 2, 5),
+                "_headed",
+                {"a": 1, "b": 2, "xs": [5]},
+                id="past-the-named",
+            ),
+        ],
+    )
+    def test_positional_arguments_past_the_named_ones_dump_under_args(
+        self,
+        partial: functools.partial,
+        name: str,
+        args: dict[str, Any],
+    ) -> None:
+        """Arguments past the named parameters dump as the ``*args`` member, and read back alike (BUG-240)."""
+        dumped = confarg.dump(WithBareCallable(fn=partial))["fn"]
+        assert dumped == {"bind": f"{_MOD}.{name}", "args": args}
+        back = confarg.build(WithBareCallable, {"fn": dumped}).fn
+        assert isinstance(back, functools.partial)
+        assert (back.func, back.args, back.keywords) == (partial.func, partial.args, partial.keywords)
 
     def test_a_positional_argument_of_an_unreadable_signature_cannot_be_dumped(self) -> None:
         """With no signature to read, a positional argument has no name."""

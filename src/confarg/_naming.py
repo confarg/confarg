@@ -19,7 +19,6 @@ from __future__ import annotations
 import dataclasses
 import enum
 import functools
-import inspect
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
 from confarg import _defaults
 from confarg._callable import (
     _COMPUTATION_OPENERS,
-    _fillable_params,
     _instance_method_owner,
     _target_signature,
     holds_an_opener,
@@ -81,11 +79,8 @@ TARGET = Callable[..., Any]
 #: Set on the class :func:`arguments_of` builds: the arguments of a target, which no walk reads as a struct's.
 ARGUMENTS = "__confarg_arguments__"
 
-#: Set on the class :func:`arguments_of` builds: the names its target takes with no annotation, or by ``**kwargs``.
+#: Set on the class :func:`arguments_of` builds: the names its target takes with no annotation.
 UNTYPED_ARGUMENTS = "__confarg_untyped_arguments__"
-
-#: Set on the class :func:`arguments_of` builds when its target takes ``**kwargs``: any name is one of its arguments.
-ANY_ARGUMENT = "__confarg_any_argument__"
 
 #: What reading a class's members, a signature or its annotations may raise; the key is then untyped.
 #: An import, which runs a module's top level, is read by :func:`~confarg._tags.class_named` instead.
@@ -221,10 +216,10 @@ def _member(cls: type, key: str) -> Any:
 def arguments_of(path: Any) -> Any:
     """Return a class whose fields are the parameters the target *path* takes, :attr:`Named.UNTYPED` when unreadable.
 
-    A field per parameter construction fills one argument each, typed by its annotation; one with
-    none is listed in :data:`UNTYPED_ARGUMENTS`, and :data:`ANY_ARGUMENT` says the target takes
-    ``**kwargs``. The class stands for the mapping under ``args`` in the type walk only; nothing
-    builds it.
+    A field per member construction fills, typed as construction reads it (a ``*args`` a list, a
+    ``**kwargs`` a mapping, :func:`~confarg._callable.target_parameter_types`); a parameter with no
+    annotation is listed in :data:`UNTYPED_ARGUMENTS`. The class stands for the mapping under
+    ``args`` in the type walk only; nothing builds it.
     """
     if not isinstance(path, str) or contains_expression(path):
         return Named.UNTYPED
@@ -243,12 +238,10 @@ def _arguments_class(path: str, obj: Any) -> type:
     """Build :func:`arguments_of`'s class for the target *path*, which imports as *obj*: one per target."""
     del obj  # the cache key: a path re-bound to another object is another class
     params = _target_signature(path).parameters
-    hints = target_parameter_types(path)
-    fillable = _fillable_params(params)
-    fields = [(p.name, hints[p.name], dataclasses.field(default=None)) for p in fillable if p.name in hints]
-    untyped = frozenset(p.name for p in fillable if p.name not in hints)
-    any_name = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
-    namespace = {ARGUMENTS: True, UNTYPED_ARGUMENTS: untyped, ANY_ARGUMENT: any_name}
+    members = target_parameter_types(path)
+    fields = [(name, tp, dataclasses.field(default=None)) for name, tp in members.items()]
+    untyped = frozenset(name for name in params if name not in members)
+    namespace = {ARGUMENTS: True, UNTYPED_ARGUMENTS: untyped}
     return dataclasses.make_dataclass("_Arguments", fields, namespace=namespace)
 
 
@@ -258,8 +251,8 @@ def is_arguments(tp: Any) -> bool:
 
 
 def takes_untyped_argument(tp: Any, key: str) -> bool:
-    """Return whether the arguments class *tp* takes *key* untyped: unannotated, or by ``**kwargs``."""
-    return is_arguments(tp) and (key in getattr(tp, UNTYPED_ARGUMENTS) or getattr(tp, ANY_ARGUMENT))
+    """Return whether the arguments class *tp* takes *key* untyped: a parameter with no annotation."""
+    return is_arguments(tp) and key in getattr(tp, UNTYPED_ARGUMENTS)
 
 
 def node_at(data: Any, prefix: Sequence[str]) -> Any:

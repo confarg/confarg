@@ -67,10 +67,12 @@ from confarg._types import (
     _is_type_ref,
     _is_union,
     _is_varlen_collection,
+    _KeywordOfAParameterError,
     _literal_values,
     _namedtuple_defaults,
     _namedtuple_fields,
     _position_key,
+    _PositionalGapError,
     _reads_json_shape,
     _resolve_type,
     _scalar_read_as,
@@ -856,34 +858,30 @@ def _refuse_a_position_spelled_twice(
     _refuse_keys_read_as_one(lambda: what, spellings, path, reading)
 
 
-def _call_struct(
-    tp: Any,
-    kwargs: dict[str, Any],
-    var_pos_name: str | None,
-    var_kw: dict[str, Any],
-) -> Any:
-    """Call the struct *tp* with *kwargs* by name, the list under *var_pos_name* as its ``*args``, and *var_kw*.
+def _call_struct(tp: Any, members: dict[str, Any], path: FieldPath) -> Any:
+    """Call the struct *tp* at *path* with its *members*, keyed by parameter name.
 
-    The named arguments go by position or by keyword as
-    :meth:`~confarg._types._PositionalParams.split` decides, so a positional-only parameter
-    is reached (BUG-152), and the ``*args`` values follow the positional ones.
+    They are passed as :meth:`~confarg._types._CallShape.arguments` decides, as a ``bind:``
+    or ``call:`` passes its arguments: a positional-only parameter by position (BUG-152), the
+    ``*args`` list after the positional ones, the ``**kwargs`` mapping among the keywords.
 
     Raises:
-        TypeError: If *var_pos_name* holds values while a positional parameter is unfilled,
-            since no call reaches ``*args`` past it.
+        TypeCoercionError: If a positional parameter before the ``*args`` values is unset with
+            no default, or a key under ``**kwargs`` names a parameter of its own.
 
     Dev Notes:
-        docs-dev/architecture/types/introspection.md#introspection-is-cached-per-class
+        docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
     """
-    var_pos = list(kwargs.pop(var_pos_name, [])) if var_pos_name else []
-    positional = _init_params(tp).positional
-    pos_args, by_keyword = positional.split(kwargs)
-    if var_pos and len(pos_args) < len(positional.names):
-        unset = positional.names[len(pos_args)]
-        msg = f"{tp.__name__}() cannot take *{var_pos_name} while positional parameter {unset!r} is unset"
-        raise TypeError(msg)
+    where = _spell_field_path(path)
+    try:
+        args, by_keyword = _init_params(tp).shape.arguments(members)
+    except _PositionalGapError as e:
+        raise TypeCoercionError.positional_gap(e.unset, e.later, _class_of(tp).__qualname__, where) from None
+    except _KeywordOfAParameterError as e:
+        leaf = _spell_field_path((*path, e.var, e.name))
+        raise TypeCoercionError.keyword_of_a_parameter(e.name, e.var, _class_of(tp).__qualname__, leaf) from None
     # A parameterized generic is built by its class: calling the alias would stamp __orig_class__ on the instance.
-    return _class_of(tp)(*pos_args, *var_pos, **by_keyword, **var_kw)
+    return _class_of(tp)(*args, **by_keyword)
 
 
 def builds_from_nothing(tp: Any) -> bool:
@@ -1002,7 +1000,8 @@ def _construct_struct(tp: Any, data: MergeDict, path: FieldPath) -> Any:
 
     extra = {k for k in data if k not in flds}
     if extra:
-        raise TypeCoercionError.unknown_fields(extra, tp.__name__, _spell_field_path(path), sorted(flds))
+        var = _var_params(tp).keyword
+        raise TypeCoercionError.unknown_fields(extra, tp.__name__, _spell_field_path(path), sorted(flds), var)
 
     for name, ft in flds.items():
         fp = (*path, name)
@@ -1015,9 +1014,7 @@ def _construct_struct(tp: Any, data: MergeDict, path: FieldPath) -> Any:
         else:
             raise MissingFieldError(fp, _spell_type(ft), descriptor=_self_defaulting_descriptor(tp, name))
 
-    var = _var_params(tp)
-    var_kw = dict(kwargs.pop(var.keyword, {})) if var.keyword else {}
-    return _call_struct(tp, kwargs, var.positional, var_kw)
+    return _call_struct(tp, kwargs, path)
 
 
 def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:

@@ -9,13 +9,12 @@ An entry carrying `needs_design: true` is an unvetted idea: it has no design yet
 **The surface is frozen until the [release gate](../README.md#release-gate) is met.**
 A feature that adds a type kind, a channel, a front-end, a file format or an in-band spelling to what confarg reads is not proposed, picked or scheduled by an agent before then, whatever its severity: each one multiplies the cells every other feature must be decided for ([why](../../architecture/design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity)).
 The maintainer may ask for any of them at any time; a ticket asked for is worked on like any other.
-Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, FEAT-53, FEAT-54, FEAT-57, FEAT-58, FEAT-59, FEAT-62, FEAT-63 and FEAT-70; the rule decides, not this list.
+Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, FEAT-53, FEAT-54, FEAT-57, FEAT-59, FEAT-62, FEAT-63 and FEAT-70; the rule decides, not this list.
 
 <!-- tickets:start -->
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact |
 |---|---|---|---|---|---|
-| [FEAT-58 — A `**kwargs` parameter takes extra keys, typed by its annotation](FEAT-58-a-kwargs-parameter-takes-extra-keys-typed-by-its-annotation.md) | critical |  | L | medium | config |
 | [FEAT-57 — Protocol-typed fields](FEAT-57-protocol-typed-fields.md) | major |  | L | high | config |
 | [FEAT-5 — Optional structural validation right after `merge()`](FEAT-5-structural-validation-after-merge.md) | minor |  | S | low | behavior |
 | [FEAT-26 — The expression whitelist is not documented for users](FEAT-26-the-expression-whitelist-is-not-documented-for-users.md) | minor |  | S | low | none |

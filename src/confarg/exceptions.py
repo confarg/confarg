@@ -59,6 +59,18 @@ def _spelled_where(path: FieldPath | str) -> str:
     return f"'{spelled}'" if spelled else "the root"
 
 
+def var_keyword_hint(subject: str, var: str, name: str) -> str:
+    """Return the sentence a refusal of the unknown key *name* ends with, where *subject* takes a ``**kwargs`` *var*.
+
+    The one wording on both routes, a struct's fields and a ``bind:``'s or ``call:``'s
+    ``args``, since both read the extra keyword under *var*.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
+    """
+    return f" {subject} takes other keywords under {var!r}: {{{var}: {{{name}: <value>}}}}."
+
+
 def _class_path_where(path: str, key: str | None) -> str:
     """Return where a dotted class path stands: ``from the 'class' key at 'db'`` for *key*'s value, else ``at 't'``.
 
@@ -873,19 +885,28 @@ class TypeCoercionError(ConfargError):
         return cls._refusal(f"Cannot construct {what} at {_spelled_where(path)}: {reason}", reason=(path, reason))
 
     @classmethod
-    def unknown_fields(cls, names: Any, what: str, path: str, valid: list[str]) -> TypeCoercionError:
+    def unknown_fields(
+        cls,
+        names: Any,
+        what: str,
+        path: str,
+        valid: list[str],
+        var_keyword: str | None = None,
+    ) -> TypeCoercionError:
         """Return the error for keys a struct or a namedtuple declares no field for.
 
         *names* are the refused keys, listed sorted by the text a file spells them with (a YAML
         integer key, a pending list op), so keys of different types sort together; *valid* is
-        the field list as the caller orders it.
+        the field list as the caller orders it. Where the struct takes a ``**kwargs`` named
+        *var_keyword*, the message says an extra keyword goes under it (:func:`var_keyword_hint`).
 
         Dev Notes:
             docs-dev/architecture/design-decisions/messages-live-on-exceptions.md#a-user-facing-message-lives-on-the-exception-that-raises-it
         """
         unknown = sorted(str(name) for name in names)
-        reason = f"unknown field(s) {unknown}. Valid fields: {valid}"
-        message = f"Unknown field(s) {unknown} for {what} at {_spelled_where(path)}. Valid fields: {valid}"
+        hint = "." + var_keyword_hint(what, var_keyword, unknown[0]) if var_keyword is not None else ""
+        reason = f"unknown field(s) {unknown}. Valid fields: {valid}{hint}"
+        message = f"Unknown field(s) {unknown} for {what} at {_spelled_where(path)}. Valid fields: {valid}{hint}"
         return cls._refusal(message, reason=(path, reason))
 
     @classmethod
@@ -1012,6 +1033,38 @@ class TypeCoercionError(ConfargError):
             f" 'class: {name}'"
         )
         return cls._refusal(f"Callable at {_spelled_where(path)}: {reason}.", reason=(path, reason))
+
+    @classmethod
+    def positional_gap(cls, unset: str, later: str, subject: str, path: str) -> TypeCoercionError:
+        """Return the error for the positional parameter *unset* of *subject*, which no value fills before *later*.
+
+        *later* is a set parameter no keyword reaches, a positional-only one or ``*args``, so the
+        call must pass *unset* by position, and it has no default to pass.
+
+        Dev Notes:
+            docs-dev/architecture/callables.md#arguments-go-by-position-where-they-can
+        """
+        reason = (
+            f"positional parameter {unset!r} of {subject} is unset and has no default, so no call reaches"
+            f" {later!r} after it: set {unset!r} too"
+        )
+        return cls._refusal(f"At {_spelled_where(path)}: {reason}.", reason=(path, reason))
+
+    @classmethod
+    def keyword_of_a_parameter(cls, name: str, var: str, subject: str, path: str) -> TypeCoercionError:
+        """Return the error for the key *name* under the ``**kwargs`` *var* of *subject*, which names a parameter.
+
+        *path* is the key's own. A call binds such a keyword to the parameter, never into *var*, so the key spells the
+        parameter twice or sets it from the wrong place.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
+        """
+        reason = (
+            f"{name!r} under {var!r} names a parameter of {subject}, which a call fills instead of {var!r}:"
+            f" set it as {name!r}, beside {var!r}"
+        )
+        return cls._refusal(f"At {_spelled_where(path)}: {reason}.", reason=(path, reason))
 
     @classmethod
     def call_shape_refused(cls, name: str, annotation: str, path: str, reason: str) -> TypeCoercionError:
