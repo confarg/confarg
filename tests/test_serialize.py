@@ -23,7 +23,7 @@ from dataclasses import dataclass as _dc
 from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Literal, NewType, Optional, Union
+from typing import Any, Final, Literal, NewType, NotRequired, Optional, TypedDict, Union
 from unittest import mock
 from uuid import UUID
 
@@ -2868,3 +2868,65 @@ class TestAUnionVariantReadsBackByEqualValue:
         dumped, said = _dumped(Decimal | float, 1.5)
         assert dumped == {"f": {"__cast__": "float", "__value__": 1.5}}
         assert said == []
+
+
+class _DumpLimits(TypedDict):
+    """A TypedDict with a required key and a ``NotRequired`` one."""
+
+    cpu: int
+    mem: NotRequired[str]
+
+
+class _DumpTwin(TypedDict):
+    """A TypedDict holding every value ``_DumpLimits`` holds with no ``mem``."""
+
+    cpu: int
+
+
+class _DumpTree(TypedDict):
+    """A TypedDict holding itself."""
+
+    child: NotRequired[_DumpTree]
+
+
+@_dc
+class _WithDumpTypedDicts:
+    """TypedDict fields, alone, in a union of two, and recursive."""
+
+    limits: _DumpLimits = field(default_factory=lambda: _DumpLimits(cpu=1))
+    twins: _DumpLimits | _DumpTwin | None = None
+    tree: _DumpTree | None = None
+
+
+class TestATypedDictDumpsTheKeysItHolds:
+    """What ``dump()`` writes of a TypedDict value (FEAT-45)."""
+
+    def test_an_absent_key_is_left_out_and_reads_back(self) -> None:
+        """The dump writes the keys the value holds, which build the value again.
+
+        A dict carries no class, so a union whose variants both hold it is written with the
+        class key of the first, which builds an equal dict.
+        """
+        twin = f"{__name__}._DumpTwin"
+        cfg = confarg.from_dict(_WithDumpTypedDicts, {"limits": {"cpu": 2}, "twins": {"class": twin, "cpu": 1}})
+        dumped = confarg.dump(cfg)
+        assert dumped["limits"] == {"cpu": 2}
+        assert dumped["twins"] == {"class": f"{__name__}._DumpLimits", "cpu": 1}
+        assert confarg.from_dict(_WithDumpTypedDicts, dumped) == cfg
+
+    @pytest.mark.parametrize(
+        "limits",
+        [{"cpu": 1, "gpu": 2}, {"mem": "x"}, {"cpu": "1"}],
+        ids=["extra", "missing", "type"],
+    )
+    def test_a_dict_that_is_no_value_of_it_warns(self, limits: dict[str, object]) -> None:
+        """A dict holding an undeclared key, lacking a required one or holding a wrong type would not read back."""
+        with pytest.warns(ConfargWarning, match="will not read back"):
+            confarg.dump(_WithDumpTypedDicts(limits=limits))  # ty: ignore[invalid-argument-type]  # no _DumpLimits
+
+    def test_a_dict_holding_itself_ends_the_walk(self) -> None:
+        """A self-containing dict under a recursive TypedDict is refused, not recursed into without end."""
+        loop: dict[str, object] = {}
+        loop["child"] = loop
+        with pytest.raises(ConfargError):
+            confarg.dump(_WithDumpTypedDicts(tree=loop))  # ty: ignore[invalid-argument-type]  # no _DumpTree

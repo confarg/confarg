@@ -28,7 +28,7 @@ import re
 import sys
 from dataclasses import dataclass, make_dataclass
 from types import GenericAlias
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 import tomli_w
 import yaml
@@ -202,14 +202,14 @@ KINDS: dict[str, Kind] = {
     "optional": Kind(
         Shape.OPTIONAL,
         1,
-        (*_LEAVES, "list", "tuple", "dict", "struct"),
+        (*_LEAVES, "list", "tuple", "dict", "struct", "typeddict"),
         lambda ch: ch[0] | None,
         lambda _tp, ch: st.one_of(st.none(), ch[0]),
     ),
     "list": Kind(
         Shape.SEQ,
         1,
-        (*_LEAVES, "struct"),
+        (*_LEAVES, "struct", "typeddict"),
         lambda ch: GenericAlias(list, ch),
         lambda _tp, ch: st.lists(ch[0], max_size=3),
     ),
@@ -223,11 +223,13 @@ KINDS: dict[str, Kind] = {
     "dict": Kind(
         Shape.MAP,
         1,
-        (*_LEAVES, "optional", "list", "tuple", "struct"),
+        (*_LEAVES, "optional", "list", "tuple", "struct", "typeddict"),
         lambda ch: GenericAlias(dict, (str, ch[0])),
         lambda _tp, ch: st.dictionaries(DICT_KEYS, ch[0], max_size=3),
     ),
     "struct": Kind(Shape.STRUCT, -1, (), lambda _: None, lambda _tp, _ch: st.nothing()),
+    # A TypedDict, spelled as a struct is: its keys are its members, a NotRequired one absent from some values.
+    "typeddict": Kind(Shape.STRUCT, -1, (), lambda _: None, lambda _tp, _ch: st.nothing()),
     # Out of the ordinary, switched off. Each is spelled by a shape above already.
     "var_tuple": Kind(
         Shape.SEQ,
@@ -357,26 +359,39 @@ def _nodes(draw: st.DrawFn, names: Sequence[str], depth_left: int) -> Node:
     kind_name = draw(st.sampled_from(draw(st.sampled_from(pools))))
     kind = KINDS[kind_name]
     if kind.shape is Shape.STRUCT:
-        return draw(_structs(depth_left - 1))
+        return draw(_structs(depth_left - 1, kind_name))
     children = tuple(draw(_nodes(kind.children, depth_left - 1)) for _ in range(kind.arity))
     return Node(kind_name, kind.annotation(tuple(c.tp for c in children)), children)
 
 
 @st.composite
-def _structs(draw: st.DrawFn, depth_left: int) -> Node:
-    """A dataclass node of one to :data:`MAX_FIELDS` fields, its fields nesting at most *depth_left* containers."""
+def _structs(draw: st.DrawFn, depth_left: int, kind: str = "struct") -> Node:
+    """A dataclass node of one to :data:`MAX_FIELDS` fields, its fields nesting at most *depth_left* containers.
+
+    A ``typeddict`` *kind* is a TypedDict of as many keys instead, each drawn ``NotRequired`` or not.
+    """
     global _struct_count  # noqa: PLW0603  # a fresh class name per draw keeps two nested classes apart in a repr
     names = draw(st.lists(FIELD_NAMES, min_size=1, max_size=MAX_FIELDS, unique=True))
     children = tuple(draw(_nodes(list(KINDS), depth_left)) for _ in names)
     _struct_count += 1
+    if kind == "typeddict":
+        optional = draw(st.lists(st.booleans(), min_size=len(names), max_size=len(names)))
+        keys = {n: NotRequired[c.tp] if o else c.tp for n, c, o in zip(names, children, optional, strict=True)}
+        # The functional form, called through Any: its keys are built at run time, which no checker can type.
+        return Node(kind, cast("Any", TypedDict)(f"Td{_struct_count}", keys), children, tuple(names))
     tp = make_dataclass(f"Sub{_struct_count}", [(n, c.tp) for n, c in zip(names, children, strict=True)])
     return Node("struct", tp, children, tuple(names))
 
 
 def values(node: Node) -> st.SearchStrategy[Any]:
-    """The logical values of *node*: a struct's as a dict of its fields."""
+    """The logical values of *node*: a struct's as a dict of its fields, a TypedDict's optional keys drawn or not."""
     if node.shape is Shape.STRUCT:
-        return st.fixed_dictionaries({n: values(c) for n, c in zip(node.names, node.children, strict=True)})
+        fields = {n: values(c) for n, c in zip(node.names, node.children, strict=True)}
+        optional = getattr(node.tp, "__optional_keys__", frozenset())
+        return st.fixed_dictionaries(
+            {n: v for n, v in fields.items() if n not in optional},
+            optional={n: v for n, v in fields.items() if n in optional},
+        )
     return KINDS[node.kind].values(node.tp, tuple(values(c) for c in node.children))
 
 
@@ -574,10 +589,11 @@ def spell_argv(node: Node, value: Any, style: ArgvStyle, *, casts: bool = False)
             style.run(flag, [text(v) for v in native_order(value)], out)
         elif shape is Shape.FIXED:
             out.extend(style.fixed(flag, [text(v) for v in value], value))
-        elif not value and shape in (Shape.SEQ, Shape.MAP):
-            # A bare collection flag clears it; a dict takes a whole JSON value
-            # (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
-            out.extend([flag, "{}"] if shape is Shape.MAP else [flag])
+        elif not value and (shape in (Shape.SEQ, Shape.MAP) or (shape is Shape.STRUCT and path)):
+            # A bare collection flag clears it; a dict, and a TypedDict holding none of its keys, take a whole
+            # JSON value (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags). An empty
+            # root, a layer that holds nothing, is spelled by no flag.
+            out.extend([flag] if shape is Shape.SEQ else [flag, "{}"])
         else:
             # A struct's fields, a dict's keys and a list of structs by index, as examples/13_collection_items shows.
             for child, item, segment in parts(node, value):
@@ -616,7 +632,7 @@ def _env(node: Node, value: Any, path: tuple[str, ...], out: dict[str, str], *, 
         out[name] = text(value)
     elif shape in (Shape.SEQ, Shape.FIXED):
         out[name] = json.dumps(native(value))
-    elif shape is Shape.MAP and not value:
+    elif not value and (shape is Shape.MAP or (shape is Shape.STRUCT and path)):
         out[name] = "{}"
     else:
         for child, item, segment in parts(node, value):

@@ -321,6 +321,18 @@ class ConfargError(Exception):
         return type(self)(_append_none_remedy(str(self)))
 
     @classmethod
+    def typeddict_key_is_no_name(cls, typeddict: str, key: str) -> ConfargError:
+        """Return the refusal to read the TypedDict *typeddict*, which declares *key*, no Python name or a keyword.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-key-is-a-python-name
+        """
+        return cls(
+            f"TypedDict {typeddict} declares the key {key!r}, which confarg cannot read:"
+            " a TypedDict's keys are read as a struct's members, which are Python names and no keyword.",
+        )
+
+    @classmethod
     def missing_value(cls, token: str, usage: str = "<value>") -> ConfargError:
         """Return the error for a value-taking flag that argv left without its value.
 
@@ -993,6 +1005,21 @@ class TypeCoercionError(ConfargError):
         reason = f"class {name!r} is not a subclass of {parent}"
         message = f"Class {name!r} at {_spelled_where(path)} is not a subclass of {parent}."
         return cls._refusal(message + _a_copy_of_the_script(name, twin), reason=(path, reason))
+
+    @classmethod
+    def tag_names_another_than_the_typeddict(cls, name: Any, typeddict: str, path: str) -> TypeCoercionError:
+        """Return the error for a class key at a TypedDict field naming another class than that TypedDict.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-class-key-names-the-typeddict-itself
+        """
+        reason = f"class {name!r} is not {typeddict}, the TypedDict the field names"
+        message = (
+            f"Class {name!r} at {_spelled_where(path)} is not {typeddict}:"
+            " a class key at a TypedDict field names that TypedDict alone,"
+            " even one extending it, which builds a dict holding no class to name."
+        )
+        return cls._refusal(message, reason=(path, reason))
 
     @classmethod
     def class_not_found(cls, name: str, path: str, cause: str, *, key: str | None = None) -> TypeCoercionError:

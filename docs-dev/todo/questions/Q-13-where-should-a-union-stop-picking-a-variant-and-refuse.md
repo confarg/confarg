@@ -117,7 +117,7 @@ Declaring one class can already make a union tagged-only.
   No configuration changes.
 - **B, untagged only where the shapes are disjoint.**
   Scalars still rank against each other ([a union ranks every value](../../architecture/design-decisions/a-union-ranks-every-value.md#a-union-ranks-every-value)), a scalar against a container, a list against a dict.
-  A union with two or more variants reading a mapping (two structs, two bindings of one generic, a struct and a dict, a struct and a TypedDict once FEAT-45 lands) needs the class key.
+  A union with two or more variants reading a mapping (two structs, a TypedDict among them since FEAT-45, two bindings of one generic, a struct and a dict) needs the class key.
   Without it the value is refused, naming the candidates: no ranking of structs by which fields fit, and no fallback.
   B forces two more decisions.
   As written, B leaves `Job | dict[str, str]`'s dict unreachable: a mapping carrying `class` is the tag beside a struct ([construction](../../architecture/types/construction.md#where-no-tag-selects-a-variant-that-reads-a-dict-holds-the-key-as-data)), and one without it is refused.

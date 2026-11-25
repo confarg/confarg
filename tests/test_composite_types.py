@@ -1561,8 +1561,9 @@ class TestABuiltinSubclassIsThatBuiltin:
     def test_a_typeddict_is_left_to_its_own_reading(self) -> None:
         """A ``TypedDict`` subclasses dict at runtime, yet types each key: it is no untyped dict (FEAT-45)."""
         Target = make_target("x", _TypedMap, default=None)
-        with pytest.raises(TypeCoercionError, match=re.escape("Unknown field(s) ['a'] for _TypedMap at 'x'")):
-            confarg.build(Target, {"x": {"a": 3}})
+        assert confarg.build(Target, {"x": {"a": 3}}).x == {"a": 3}
+        with pytest.raises(TypeCoercionError, match=re.escape("at 'x.a'")):
+            confarg.build(Target, {"x": {"a": "three"}})
 
     def test_a_str_enum_stays_an_enum(self) -> None:
         """A ``StrEnum`` subclasses str, and reads as its members still."""

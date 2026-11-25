@@ -44,6 +44,7 @@ from confarg._types import (
     _is_literal,
     _is_struct,
     _is_type_ref,
+    _is_typeddict,
     _is_union,
     _literal_members,
     _literal_values,
@@ -69,7 +70,15 @@ from confarg.typedload._coerce import (
     _TypeKind,
 )
 from confarg.typedload._construct import _disambiguate_struct, _spell_key, construct, read_key
-from confarg.typedload._holding import _find_variant_type, _holds, _holds_anything, _literal_holds, _variant_holds
+from confarg.typedload._holding import (
+    ABSENT,
+    _find_variant_type,
+    _holds,
+    _holds_anything,
+    _literal_holds,
+    _variant_holds,
+    member_value,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Hashable, Iterable
@@ -513,14 +522,24 @@ def _serialize_struct(
     path: FieldPath,
     opts: _DumpOptions,
 ) -> dict[str, Any]:
-    """Serialize the members a dataclass or plain-class instance holds as the struct *tp*, writing no tag."""
+    """Serialize the members an instance holds as the struct *tp*, writing no tag.
+
+    A TypedDict's value holds its members as keys, an absent one left out, as the value leaves it.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#an-absent-key-stays-absent
+    """
     flds = _struct_state_fields(tp)
     out: dict[str, Any] = {}
+    keyed = _is_typeddict(tp)
     for name, ft in flds.items():
         try:
-            value = _held_attribute(instance, name)
+            # An absent TypedDict key is left out; an attribute a struct does not hold is refused.
+            value = member_value(tp, instance, name) if keyed else _held_attribute(instance, name)
         except _NotHeldError as e:
             raise _unheld_member_error(tp, instance, path, name, class_attribute=e.class_attribute) from None
+        if value is ABSENT:
+            continue
         fp = (*path, name)
         out[name] = _serialize(ft, value, fp, opts)
     return out

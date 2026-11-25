@@ -2517,15 +2517,18 @@ class TestPositionalArguments:
         assert cfg.fn() == (1, {})
 
     def test_an_unpacked_typeddict_kwargs_is_read_as_the_typeddict(self) -> None:
-        """``**kw: Unpack[TD]`` is a ``TD`` member (PEP 692), refused on both routes as a ``TD`` field is (FEAT-45)."""
-        refusal = r"Unknown field\(s\) \['depth'\] for _Opts at '{}'\. Valid fields: \['args', 'kwargs'\]"
+        """``**kw: Unpack[TD]`` is a ``TD`` member (PEP 692), typed key by key on both routes (FEAT-45)."""
+        argv = ["--fn.bind", f"{_MOD}._unpacked", "--fn.args.a", "1", "--fn.args.kw.depth", "3"]
+        assert confarg.load(WithBareCallable, argv=argv, env={}).fn() == (1, {"depth": 3})
+        assert confarg.load(_WithOpts, argv=["--x.depth", "3"], env={}).x == {"depth": 3}
+        refusal = r"Unknown field\(s\) \['deep'\] for _Opts at '{}'\. Valid fields: \['depth'\]"
         with pytest.raises(TypeCoercionError, match=refusal.format(r"fn\.args\.kw")):
             confarg.build(
                 WithBareCallable,
-                {"fn": {"bind": f"{_MOD}._unpacked", "args": {"a": 1, "kw": {"depth": 3}}}},
+                {"fn": {"bind": f"{_MOD}._unpacked", "args": {"a": 1, "kw": {"deep": 3}}}},
             )
         with pytest.raises(TypeCoercionError, match=refusal.format("x")):
-            confarg.build(_WithOpts, {"x": {"depth": 3}})
+            confarg.build(_WithOpts, {"x": {"deep": 3}})
 
     def test_a_name_shared_with_kwargs_reaches_it_under_its_name(self) -> None:
         """The ``**kwargs`` member holds a key spelled like a positional-only parameter, as a call does (FEAT-58)."""

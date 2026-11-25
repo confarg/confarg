@@ -11,8 +11,9 @@ Dev Notes:
 from __future__ import annotations
 
 from collections.abc import Collection
+from contextvars import ContextVar
 from itertools import repeat
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from confarg._conformance import is_protocol
 from confarg._depth import MAX_DEPTH
@@ -25,10 +26,12 @@ from confarg._types import (
     _generic_origin,
     _is_literal,
     _is_type_ref,
+    _is_typeddict,
     _literal_members,
     _namedtuple_fields,
     _origin,
     _resolve_type,
+    _struct_required,
     _struct_state_fields,
     _tagged_struct,
     _type_ref_admits,
@@ -123,6 +126,8 @@ def _holds_whole(tp: Any, instance: Any, above: frozenset[int] = frozenset()) ->
         case _TypeKind.DICT:
             kt, vt = _dict_kv(tp)
             return all(whole(kt, k) and whole(vt, v) for k, v in instance.items())
+        case _TypeKind.STRUCT if _is_typeddict(tp):
+            return unheld_member(tp, instance, holds=whole) is None
         case _TypeKind.NAMEDTUPLE | _TypeKind.STRUCT:
             # _holds answered above, so the instance is read as some binding of a generic tp.
             return _generic_origin(tp) is None or unheld_member(read_as(tp, instance), instance, holds=whole) is None
@@ -145,6 +150,8 @@ def _variant_holds(tp: Any, instance: Any) -> bool:  # noqa: C901, PLR0911  # on
         docs-dev/architecture/types/serialization.md#serialization
     """
     match _type_kind(tp):
+        case _TypeKind.STRUCT if _is_typeddict(tp):
+            return _typeddict_holds(tp, instance)
         case _TypeKind.NAMEDTUPLE | _TypeKind.STRUCT:
             cls = _class_of(tp)
             return (
@@ -177,6 +184,34 @@ def _variant_holds(tp: Any, instance: Any) -> bool:  # noqa: C901, PLR0911  # on
             origin = _origin(tp)
             checkable = origin if isinstance(origin, type) else tp
             return isinstance(checkable, type) and isinstance(instance, checkable)
+
+
+#: The ids of the dicts :func:`_typeddict_holds` is reading, so that one holding itself ends the walk.
+_READING_KEYS: ContextVar[frozenset[int]] = ContextVar("_READING_KEYS", default=frozenset())
+
+
+def _typeddict_holds(tp: Any, instance: Any) -> bool:
+    """True if *instance* is a value of the TypedDict *tp*: a dict of its required keys, maybe its others, each typed.
+
+    A dict holding an undeclared key is none. A dict met again inside itself counts as held,
+    for the dump to refuse by itself.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-value-is-one-by-the-keys-it-holds
+    """
+    if not isinstance(instance, dict):
+        return False
+    reading = _READING_KEYS.get()
+    if id(instance) in reading:
+        return True
+    members = _struct_state_fields(tp)
+    if not set(instance) <= set(members) or not _struct_required(tp) <= set(instance):
+        return False
+    token = _READING_KEYS.set(reading | {id(instance)})
+    try:
+        return unheld_member(tp, instance) is None
+    finally:
+        _READING_KEYS.reset(token)
 
 
 def _isinstance_answers(cls: type) -> bool:
@@ -235,12 +270,28 @@ def unheld_member(
         docs-dev/architecture/types/introspection.md#a-generic-class-reads-its-parameters-bound
     """
     members = _namedtuple_fields(tp) if _type_kind(tp) is _TypeKind.NAMEDTUPLE else _struct_state_fields(tp)
-    missing = object()
     for name, ft in members.items():
-        value = getattr(instance, name, missing)
-        if value is not missing and not holds(resolved := _resolve_type(ft), value):
+        value = member_value(tp, instance, name)
+        if value is not ABSENT and not holds(resolved := _resolve_type(ft), value):
             return name, resolved, value
     return None
+
+
+#: What :func:`member_value` returns for a member the instance holds no value for.
+ABSENT: Final = object()
+
+
+def member_value(tp: Any, instance: Any, name: str) -> Any:
+    """Return the value *instance*, of the struct or namedtuple *tp*, holds as its member *name*, else ``ABSENT``.
+
+    A TypedDict's value holds its members as keys, an absent one left out; any other holds them as attributes.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#an-absent-key-stays-absent
+    """
+    if _is_typeddict(tp):
+        return instance.get(name, ABSENT)
+    return getattr(instance, name, ABSENT)
 
 
 def _holds_widened(tp: Any, instance: Any) -> bool:

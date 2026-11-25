@@ -30,7 +30,7 @@ class C:
 
 Before, `_is_plain_class` excluded the builtins by module name, not the classes subclassing one, so a subclass was a struct of its constructor's parameters (`args` and `kwargs` for `OrderedDict`), and a parameterized one an unsupported leaf.
 
-The rule has its exceptions where a class reads another way: a dataclass by its fields, a namedtuple by its, an `Enum` (`StrEnum`, `IntEnum`) by its members, and a registered class through its registration ([a registration wins](#a-registration-wins)).
+The rule has its exceptions where a class reads another way: a dataclass by its fields, a namedtuple by its, a TypedDict by its keys ([a TypedDict is a struct of its keys](a-typeddict-is-a-struct-of-its-keys.md#a-typeddict-is-a-struct-of-its-keys)), an `Enum` (`StrEnum`, `IntEnum`) by its members, and a registered class through its registration ([a registration wins](#a-registration-wins)).
 `bool` cannot be subclassed, and a `bytes` subclass stays unsupported, as `bytes` is.
 
 A bare abstract collection is the concrete one, as its parameterized form already was: `collections.abc.Sequence` reads as `list`, `Mapping` as `dict`, `MutableSet` as `set`, where each was a struct with no fields, so `--x 1 2` and a file's list were refused.
