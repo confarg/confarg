@@ -113,6 +113,8 @@ A generated search finds a divergent cell without anyone looking for it, and it 
 
 **The tables are the scope.**
 `KINDS` lists the type kinds the suite draws, each with a switch; a kind is in when the suite passes with it on.
+A `type[Exception]` leaf and a dict keyed by classes are drawn from a fixed pool of importable classes, each under every path the pool gives it (a builtin's bare word and `builtins.`, `json.JSONDecodeError` and its defining `json.decoder`, a class of the test module), so two paths to one class are searched as one value; `build()` is handed the class itself or its path.
+The split property parts a map's keys between the layers too, a decoy below spelled, for a class key, by another path to its class, which searches the merge meeting them as one key ([a dict keyed by classes is set whole](design-decisions/a-dict-keyed-by-classes-is-set-whole.md)).
 Text is drawn from an alphabet that leaves out confarg's in-band syntax (a leading `-`, `+`, `[` or `{`, `${`, `=`, commas, the cast words), since the suite searches types against channels and the escapes have tests of their own.
 `KNOWN` lists the cells that fail today, each as a predicate with the open ticket that owns it: closing the ticket deletes the row, and the cell is searched again from then on.
 A cell excluded by anything other than a row of that table is a hole in the search, so an encoder follows a documented divergence, citing its note, rather than skipping the cell.
@@ -122,5 +124,5 @@ The default run is derandomized and small, so it costs the suite a few seconds a
 `CONFARG_DIFFERENTIAL_EXAMPLES=<n>` runs a random search of `n` examples per property instead, which is how new cells are looked for, deliberately and in one pass, rather than met by accident.
 A passing suite over the kinds it lists is one of the three conditions of the [release gate](../todo/README.md#release-gate).
 
-**What it does not cover** is the kinds still off or absent from `KINDS` (variable-length tuples, sets, namedtuples; then struct unions, `Any`, plain classes, generics and `Callable`), the second spelling of a value where a channel has two other than a leaf's cast, and files and the environment delivered through an adapter rather than through `load()`.
+**What it does not cover** is the kinds still off or absent from `KINDS` (variable-length tuples, sets, namedtuples; then struct unions, `Any`, plain classes, generics and `Callable`), a union of a type reference with text (`type[X] | str`, as a leaf or a key type), where a word reads as a class or as text by the [stealing rule](design-decisions/stealing-rule-for-text-in-unions.md) the drawn text keeps out of, the second spelling of a value where a channel has two other than a leaf's cast, and files and the environment delivered through an adapter rather than through `load()`.
 Each is switched on when the kinds before it pass.
