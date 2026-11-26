@@ -41,6 +41,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [Double underscore separator](double-underscore-separator.md) | `__` splits nesting so single underscores stay usable in names |
 | [Explicit boolean values](explicit-boolean-values.md) | `--verbose true`, not `--verbose`/`--no-verbose` |
 | [A YAML key is its text](a-yaml-key-is-its-text.md) | a plain YAML key reaches confarg as written and the target types it, as a TOML or JSON key; a tagged key keeps its tag's type, values keep YAML 1.1's reading |
+| [A dict keyed by classes is set whole](a-dict-keyed-by-classes-is-set-whole.md) | a `type[X]` key reads as a `type[X]` value does on every channel; argv and the environment spell such a dict only whole, a per-key flag or variable refused with the whole value to write |
 | [A lone none word nulls an optional sequence](a-lone-none-word-nulls-an-optional-sequence.md) | `--xs none` is `None` for `list[X] \| None`, as `APP_XS=none` is, whatever `X` |
 | [Real field wins over reserved words](real-field-wins.md) | a reserved name is reserved only where it shadows nothing |
 | [Text that is no JSON is refused where the type reads nothing else](text-that-is-no-json-is-refused-where-the-type-reads-nothing-else.md) | a `{`- or `[`-led value that is no JSON is text where a variant may take it and refused naming the flag or the variable elsewhere, on argv and in the environment, whole value and item alike |

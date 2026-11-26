@@ -7,6 +7,7 @@
 import _thread
 import enum
 import hashlib
+import json
 import random
 import re
 import struct
@@ -275,6 +276,46 @@ class TestAUnionKeyType:
             construct(dict[int | tuple[int, int], int], {"1": 1}, path=("d",))
 
 
+class TestAClassKey:
+    """A ``type[X]`` key is read as a ``type[X]`` value is: the class its path names, checked against X (FEAT-73)."""
+
+    @pytest.mark.parametrize(
+        ("tp", "data", "expected"),
+        [
+            pytest.param(dict[type[Exception], int], {"json.JSONDecodeError": 1}, {json.JSONDecodeError: 1}, id="path"),
+            pytest.param(dict[type[Exception], int], {ValueError: 1}, {ValueError: 1}, id="class-object"),
+            pytest.param(dict[type, int], {"builtins.int": 1}, {int: 1}, id="bare-type"),
+            pytest.param(dict[type[Any], int], {"builtins.int": 1}, {int: 1}, id="type-any"),
+            pytest.param(
+                dict[type[Exception] | str, int],
+                {"builtins.ValueError": 1, "other": 2},
+                {ValueError: 1, "other": 2},
+                id="union-with-text",
+            ),
+            pytest.param(dict[type[Exception] | None, int], {"null": 1}, {None: 1}, id="optional"),
+        ],
+    )
+    def test_a_key_reads_as_the_class_its_path_names(self, tp: Any, data: dict[Any, Any], expected: Any) -> None:
+        """A path, or a class object a Python source holds, is the class; a union reads it as it reads a value."""
+        assert construct(tp, data, path=("d",)) == expected
+
+    @pytest.mark.parametrize(
+        ("key", "reason"),
+        [
+            pytest.param("builtins.int", "class 'builtins.int' is not a subclass of builtins.Exception", id="bound"),
+            pytest.param("NoSuchClass", "cannot import 'NoSuchClass'", id="bare-word"),
+            pytest.param("json.Nope", "cannot import 'json.Nope': module 'json' has no attribute 'Nope'", id="missing"),
+        ],
+    )
+    def test_a_key_naming_no_admitted_class_is_refused(self, key: str, reason: str) -> None:
+        """A key is refused as a ``type[X]`` value is, named as a key of the dict."""
+        with pytest.raises(TypeCoercionError) as exc_info:
+            construct(dict[type[Exception], int], {key: 1}, path=("d",))
+        assert str(exc_info.value).startswith(
+            f"Cannot read key {key!r} of the dict at 'd' as type[Exception]: {reason}",
+        )
+
+
 class _Bug312Color(enum.Enum):
     RED = "red"
 
@@ -319,6 +360,13 @@ class TestOneValueHoldsEachKeyOnce:
                 {"null": 5, "none": 6},
                 "dict[int | None, int] at 'd': keys 'null' and 'none' both read as the key None",
                 id="union-key",
+            ),
+            pytest.param(
+                dict[type[Exception], str],
+                {"json.JSONDecodeError": "a", "json.decoder.JSONDecodeError": "b"},
+                "dict[type[Exception], str] at 'd': keys 'json.JSONDecodeError' and 'json.decoder.JSONDecodeError'"
+                " both read as the key <class 'json.decoder.JSONDecodeError'>",
+                id="class-key-re-exported",
             ),
             pytest.param(
                 dict[float, str],

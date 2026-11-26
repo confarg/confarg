@@ -1337,6 +1337,7 @@ class _Keyed:
     a: Any = None
     mixed: dict[int, int] | dict[_Hue, int] | None = None
     pt: _KeyedPt = dataclasses.field(default_factory=_KeyedPt)
+    c: dict[type[Exception], int] = dataclasses.field(default_factory=dict)
 
 
 def _yaml(tmp_path: Path, body: str, name: str = "base.yaml") -> str:
@@ -1398,6 +1399,16 @@ class TestKeyIdentityIsTheTypes:
         files = [_yaml(tmp_path, "pt: {x: 7, y: 8}\n")]
         assert confarg.merge(_Keyed, files=files, argv=["--pt.0", "9"], env={}) == {"pt": {"x": 9, "y": 8}}
         assert confarg.load(_Keyed, files=files, argv=["--pt.0", "9"], env={}).pt == _KeyedPt(9, 8)
+
+    def test_two_paths_to_one_class_are_one_key(self, tmp_path: Path) -> None:
+        """A re-export and the defining module's path name one class, so a layer above refines the key (FEAT-73)."""
+        files = [
+            _yaml(tmp_path, "c: {json.JSONDecodeError: 5, builtins.ValueError: 6}\n"),
+            _yaml(tmp_path, "c: {json.decoder.JSONDecodeError: 9}\n", "upper.yaml"),
+        ]
+        merged = confarg.merge(_Keyed, files=files, argv=[], env={})
+        assert merged == {"c": {"json.JSONDecodeError": 9, "builtins.ValueError": 6}}
+        assert confarg.load(_Keyed, files=files, argv=[], env={}).c == {json.JSONDecodeError: 9, ValueError: 6}
 
 
 class TestKeyIdentityOnAnUntypedNode:

@@ -82,6 +82,7 @@ from confarg._types import (
     _is_namedtuple,
     _is_struct,
     _is_struct_like,
+    _is_type_ref,
     _is_union,
     _is_varlen_collection,
     _json_shape_readers,
@@ -228,6 +229,41 @@ def _refuses_at_a_sequence(edge: _Edge) -> bool:
         docs-dev/architecture/cli-parsing/collection-patches.md#a-segment-below-a-sequence-is-an-index
     """
     return edge.after is None and _type_kind(edge.stone.node) in _SEQUENCE_KINDS
+
+
+def _is_keyed_by_classes(node: Any) -> bool:
+    """Return True if *node* is a dict whose every key is a class, read from its dotted path.
+
+    Every variant of its key type is a ``type[X]``, so no key is one segment: a bare word is
+    never imported, and a dotted path is several segments on argv.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/type-guided-parsing.md#a-dict-keyed-by-classes-is-set-whole
+    """
+    if _type_kind(node) is not _TypeKind.DICT:
+        return False
+    kt = _resolve_type(_dict_kv(node)[0])
+    return all(_is_type_ref(v) for v in (_union_args(kt) if _is_union(kt) else [kt]))
+
+
+def _class_key_at(target: Any, parts: list[str], named: NamingView | None = None) -> int | None:
+    """Return the position of the segment of *parts* that would key a dict keyed by classes, None if none does.
+
+    The one answer to "does this flag or variable spell a class key segment by segment?":
+    the first segment below the root at which every way of the walk stands on such a dict
+    (:func:`_is_keyed_by_classes`). A flag and a variable of that path are refused at parse,
+    the dict set whole instead; a file's key is the whole dotted path, which the walk over
+    its data steps into.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/type-guided-parsing.md#a-dict-keyed-by-classes-is-set-whole
+    """
+    if len(parts) < 2:  # noqa: PLR2004  # a field, and a key below it
+        return None
+    for k, layer in enumerate(_walk_path(target, parts, named=named).layers):
+        if k >= 1 and layer and all(_is_keyed_by_classes(e.stone.node) for e in layer):
+            return k
+    return None
 
 
 def _opens_spec_subtree(stone: _Stone, part: str, depth: int) -> bool:
@@ -685,6 +721,22 @@ def _refuse_unreached_flag(token: str, path: list[str], unreached: tuple[_Unreac
     if cause is _Unreached.NO_ELEMENT:
         raise UnknownArgumentError.no_element(token, path[at], ".".join(path[:at]))
     raise UnknownArgumentError.no_such_field(token, path)
+
+
+def _refuse_a_class_key(token: str, key: str, path: list[str], at: int) -> NoReturn:
+    """Refuse the flag *token*, whose *path* keys the dict keyed by classes at ``path[:at]`` segment by segment.
+
+    *key* is the token's path as spelled after the ``cli_prefix``, so the dict's own flag is
+    the token cut after its ``at``-th segment.
+
+    Raises:
+        UnknownArgumentError: Always, showing the flag that sets the dict whole.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/type-guided-parsing.md#a-dict-keyed-by-classes-is-set-whole
+    """
+    flag = token[: len(token) - len(key)] + ".".join(key.split(".")[:at])
+    raise UnknownArgumentError.keyed_by_classes(token, ".".join(path[:at]), f"{flag} ")
 
 
 #: The kinds whose members are named: a segment below one names a key, never an index.
@@ -2327,6 +2379,8 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
 
         if (reserved := _reserved_segment(path)) is not None:
             raise ConfargError.reserved_key(token, reserved)
+        if (class_key := _class_key_at(walk_target, path, ctx.naming)) is not None:
+            _refuse_a_class_key(token, key, path, class_key)
 
         # A bare callable shorthand already stored at a prefix of this path is a spec, not
         # a stale scalar: open it so this flag refines it

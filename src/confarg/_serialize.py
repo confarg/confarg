@@ -43,9 +43,7 @@ from confarg._types import (
     _is_list,
     _is_literal,
     _is_struct,
-    _is_type_ref,
     _is_typeddict,
-    _is_union,
     _literal_members,
     _literal_values,
     _namedtuple_fields,
@@ -56,14 +54,14 @@ from confarg._types import (
     _struct_state_fields,
     _tagged_struct,
     _tuple_types,
-    _union_args,
     _union_args_no_none,
 )
 from confarg.exceptions import ConfargError, ConfargWarning, FieldPath, _spell_field_path, _spelled_where
 from confarg.typedload._coerce import (
     _LEAF_SERIALIZERS,
-    _is_coercible_leaf,
+    _is_read_from_text,
     _is_struct_variant,
+    _reads_as_a_key,
     _refuse_a_forbidden_literal,
     _registered_leaf_of,
     _type_kind,
@@ -266,7 +264,7 @@ def _refuse_an_unsupported_leaf(tp: Any, path: FieldPath) -> None:
     """Refuse to write a value at *path* typed by *tp* when *tp* is a leaf construction does not build.
 
     Raises:
-        ConfargError: If *tp* is neither a type reference nor a leaf :func:`_is_coercible_leaf` names.
+        ConfargError: If *tp* is no type :func:`~confarg.typedload._coerce._is_read_from_text` names.
 
     Dev Notes:
         docs-dev/architecture/types/serialization.md#an-unsupported-leaf-is-refused-both-ways
@@ -274,7 +272,7 @@ def _refuse_an_unsupported_leaf(tp: Any, path: FieldPath) -> None:
     resolved = _resolve_type(tp)
     where = _spell_field_path(path)
     _refuse_a_forbidden_literal(resolved, where)
-    if _is_type_ref(resolved) or _is_coercible_leaf(resolved):
+    if _is_read_from_text(resolved):
         return
     name = _spell_type(resolved)
     msg = (
@@ -453,7 +451,7 @@ def _tagged_spec(cls: type, instance: Any, path: FieldPath, opts: _DumpOptions) 
     """
     fields = _serialize_struct(cls, instance, path, opts)
     refuse_a_field_spelling_an_object_opener(fields, cls, "its", _defaults.CLASS_KEY)
-    return {_defaults.CLASS_KEY: _class_path(cls), **fields}
+    return {_defaults.CLASS_KEY: _class_path(cls, f" at {_spelled_where(path)}"), **fields}
 
 
 def _warn_unread_any(instance: Any, path: FieldPath, reason: str) -> None:
@@ -512,7 +510,7 @@ def _serialize_declared_struct(tp: Any, instance: Any, path: FieldPath, opts: _D
     written = _written_struct(tp, instance)
     out = _serialize_struct(written, instance, path, opts)
     if written is not tp or _demands_tag(tp):
-        _write_tag(written, out)
+        _write_tag(written, out, path)
     return out
 
 
@@ -561,13 +559,15 @@ def _written_struct(tp: Any, instance: Any) -> Any:
     return tp if bound is None else bound
 
 
-def _write_tag(written: Any, out: dict[str, Any]) -> None:
-    """Write into *out*, an instance's fields, the class key naming the class of *written*, the struct it is written as.
+def _write_tag(written: Any, out: dict[str, Any], path: FieldPath) -> None:
+    """Write into *out*, the fields of the instance at *path*, the class key naming the class of *written*.
+
+    *written* is the struct the instance is written as.
 
     Dev Notes:
         docs-dev/architecture/types/serialization.md#serialization
     """
-    out[_defaults.CLASS_KEY] = _class_path(_class_of(written))
+    out[_defaults.CLASS_KEY] = _class_path(_class_of(written), f" at {_spelled_where(path)}")
 
 
 class _NotHeldError(AttributeError):
@@ -678,7 +678,7 @@ def _serialize_union(
         written = _written_struct(variant_tp, instance)
         out = _serialize_struct(written, instance, path, opts)
         if opts.tag_policy == "always" or written is not variant_tp or _needs_tag(tp, variant_tp, out):
-            _write_tag(written, out)
+            _write_tag(written, out, path)
         return out
 
     serialized = _serialize(variant_tp, instance, path, opts)
@@ -871,7 +871,7 @@ def _serialize_read_leaf(tp: Any, instance: Any, path: FieldPath, opts: _DumpOpt
     Dev Notes:
         docs-dev/architecture/types/serialization.md#a-leaf-is-asked-whether-it-reads-back
     """
-    written = _serialize_leaf(tp, instance, opts.native_types)
+    written = _serialize_leaf(tp, instance, opts.native_types, f" at {_spelled_where(path)}")
     reading = _what_reading_answers(
         lambda: construct(tp, written),
         instance,
@@ -987,9 +987,7 @@ def _serialize_dict(
         docs-dev/architecture/types/serialization.md#an-unsupported-leaf-is-refused-both-ways
     """
     kt, vt = _dict_kv(tp)
-    rkt = _resolve_type(kt)
-    union = _is_union(rkt)
-    if instance and not all(_is_coercible_leaf(v) for v in (_union_args(rkt) if union else [rkt])):
+    if instance and not _reads_as_a_key(_resolve_type(kt)):
         where = _spell_field_path(path)
         msg = (
             f"Cannot serialize {_spell_type(kt)} keys at {_spelled_where(where)}: construction reads no key as one,"
@@ -1021,7 +1019,7 @@ def _written_dict(  # noqa: PLR0913  # the one walk both dict writers share
     written: dict[Any, Any] = {}
     spelled_by: dict[Any, Any] = {}
     for k, v in instance.items():
-        key = _serialize_leaf(kt, k, opts.native_types)
+        key = _serialize_leaf(kt, k, opts.native_types, f" as a key of the dict at {_spelled_where(path)}")
         if checked:
             _warn_an_unread_key(kt, k, key, path, opts)
         if key in spelled_by:
@@ -1084,10 +1082,11 @@ def _data_key(key: Any, path: FieldPath) -> Any:
     return key
 
 
-def _serialize_leaf(tp: Any, value: Any, native_types: tuple[type, ...] = ()) -> Any:
+def _serialize_leaf(tp: Any, value: Any, native_types: tuple[type, ...] = (), where: str = "") -> Any:
     """Serialize a leaf value: Enum → .value, registered leaf → its serializer, else passthrough.
 
-    A registered leaf whose type *native_types* names is kept as the object it is.
+    A registered leaf whose type *native_types* names is kept as the object it is. *where*
+    says where a class is written, for :func:`_class_path`'s refusal.
 
     Dev Notes:
         docs-dev/architecture/types/serialization.md#serialization
@@ -1102,7 +1101,7 @@ def _serialize_leaf(tp: Any, value: Any, native_types: tuple[type, ...] = ()) ->
     if (builtin := _subclassed_scalar(value)) is not None:
         return builtin(value)  # the builtin a writer holds, which reads back as the subclass
     if isinstance(value, type):
-        return _class_path(value)
+        return _class_path(value, where)
     return value
 
 
@@ -1203,8 +1202,11 @@ def _walk_written(value: Any, path: FieldPath, leaf_form: Callable[[Any, FieldPa
     return leaf_form(value, path)
 
 
-def _class_path(cls: type) -> str:
-    """Return the dotted path a class is written as, a class tag or a type leaf.
+def _class_path(cls: type, where: str = "") -> str:
+    """Return the dotted path a class is written as, a class tag, a type leaf or a dict's key.
+
+    *where* says where the dump writes it, `` at 'x'`` or `` as a key of the dict at 'd'``,
+    which the refusal names; empty for a writer that knows no position.
 
     Raises:
         ConfargError: If the path does not import back as *cls* (:func:`imports_back`), as for a
@@ -1216,7 +1218,7 @@ def _class_path(cls: type) -> str:
     path = dotted_name(cls)
     if not imports_back(path, cls):
         msg = (
-            f"Cannot serialize class {cls!r}: {path!r} does not import back as it. A class defined"
+            f"Cannot serialize class {cls!r}{where}: {path!r} does not import back as it. A class defined"
             " in a function, or one its module no longer holds under that name, has no dotted path."
         )
         raise ConfargError(msg)

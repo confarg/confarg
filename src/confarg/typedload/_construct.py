@@ -117,6 +117,7 @@ from confarg.typedload._coerce import (
     _is_coercible_leaf,
     _is_struct_variant,
     _is_taggable_leaf,
+    _reads_as_a_key,
     _refuse_a_forbidden_literal,
     _steal_order,
     _type_kind,
@@ -1264,14 +1265,14 @@ def read_key(kt: Any, key: Any, path: FieldPath) -> Any:
     """
     token = _StrToken(key) if isinstance(key, str) else key
     union = _is_union(rkt := _resolve_type(kt))
-    if union and not all(_is_coercible_leaf(v) for v in _union_args(rkt)):
+    if not _reads_as_a_key(rkt):
         raise TypeCoercionError.unsupported_leaf(_spell_type(kt), _spell_field_path(path))
     try:
-        return construct(kt, token, path=path) if union else _coerce_leaf(kt, token, _spell_field_path(path))
+        if union or _is_type_ref(rkt):
+            return construct(kt, token, path=path)
+        return _coerce_leaf(kt, token, _spell_field_path(path))
     except TypeCoercionError as e:
         where = _spell_field_path(path)
-        if not union and not _is_coercible_leaf(rkt):
-            raise  # the key type is refused, not the key
         # A key has no position of its own: the refusal names it as a key of the dict, with the reason a leaf gives
         # beyond the key being no value of it, and the reasons of a union's variants, as a value's refusal does.
         because = None if union else _variant_reason(e, where, token)

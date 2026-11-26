@@ -206,6 +206,23 @@ def _field_not_found(path: str) -> str:
     return f"field '{path}' not found"
 
 
+def _keyed_by_classes(dict_path: str, whole: str) -> str:
+    """Return why a segment below the dict keyed by classes at *dict_path* names no key, and how to set it, as a clause.
+
+    *whole* spells the flag or variable that sets the dict whole, with what joins it to its
+    value (``--w `` or ``APP_W=``). The key shown is a placeholder: the segments below the
+    dict cannot tell a class path (``pkg.Outer.Inner``) from a path and a field of its value
+    (``pkg.Cls.port``) without importing, and the environment lowercases them.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/type-guided-parsing.md#a-dict-keyed-by-classes-is-set-whole
+    """
+    return (
+        f"'{dict_path}' is a dict keyed by classes, each key a class's whole dotted path:"
+        f" set the dict whole, {whole}'{{\"<module>.<Class>\": ...}}'"
+    )
+
+
 def _in_expression(expression: str, reason: object) -> str:
     """Return the text of an expression's refusal or runtime failure: the expression as written, then why.
 
@@ -1421,6 +1438,11 @@ class UnknownArgumentError(ConfargError):
     def missing_field_name(cls, after: str) -> UnknownArgumentError:
         """Return an error for a flag whose path ends in no name: nothing, ``+`` or ``-`` after *after*."""
         return cls(_capitalized(_missing_field_name(after)))
+
+    @classmethod
+    def keyed_by_classes(cls, token: str, dict_path: str, whole: str) -> UnknownArgumentError:
+        """Return an error for a flag spelling a key of the dict keyed by classes at *dict_path* segment by segment."""
+        return cls(f"Unknown argument: {token!r} ({_keyed_by_classes(dict_path, whole)})")
 
     @classmethod
     def no_element(cls, token: str, segment: str, sequence: str) -> UnknownArgumentError:

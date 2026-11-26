@@ -65,6 +65,7 @@ When a ticket closes and the answer turns out to be "we will not do that", the r
 - A file deletes a list's index with `__delete__: [N]` only: a bare `"N": {__unset__: true}` under a list is refused, as a delete is wherever it would delete nothing, a list item and a document root included ([design decisions](design-decisions/a-file-spells-an-op-in-its-value.md#where-a-delete-has-no-meaning)).
 - `build()` reads a merged dict, not a file's: the list ops and the node delete a parsed file spells by name apply only once `merge()` has read the file.
   A merged dict saved with `dump_file` is read back through `merge(files=[saved])` ([design decisions](design-decisions/merge-ops-are-markers-no-channel-types.md#merge-ops-are-markers-no-channel-types)).
+- A dict keyed by classes (`dict[type[X], V]`) is set whole on argv and in the environment, `--w '{"pkg.Text": …}'`: a flag or a variable naming one of its keys, `--w.pkg.Text`, is refused, since argv splits the key's dotted path and the environment lowercases it ([design decisions](design-decisions/a-dict-keyed-by-classes-is-set-whole.md#what-it-costs)).
 - A construction error names a dict key that is no plain name ambiguously: the key `a.b` reads as nesting (`d.a.b`) and the key `x[0]` as an index (`d.x[0]`).
   The path is held exactly, as segments, so a missing field's remedy still names the right flag ([types](types/construction.md#a-construction-path-is-a-sequence-of-segments)).
 
