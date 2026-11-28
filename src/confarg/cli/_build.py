@@ -38,6 +38,7 @@ from confarg._callable import (
     yielded_callable_path,
 )
 from confarg._cast import SCALAR_CAST_TYPES, decode_json, holds_the_cast
+from confarg._conformance import is_protocol
 from confarg._import import _import_dotted, dotted_name
 from confarg._merge import (
     MergeDict,
@@ -45,7 +46,7 @@ from confarg._merge import (
     _set_nested,
 )
 from confarg._naming import named_variant
-from confarg._tags import _partial_config_from_argv, config_positions, import_tagged_classes
+from confarg._tags import _partial_config_from_argv, class_named, config_positions, import_tagged_classes
 from confarg._types import (
     RootKind,
     _allows_none,
@@ -80,6 +81,7 @@ from confarg._types import (
     _spell_type,
     _struct_defaults,
     _struct_subclasses,
+    _tagged_struct,
     _union_args_no_none,
     _union_branches,
     _union_has_seq_variant,
@@ -883,6 +885,9 @@ class _Descent:
         hash=False,
         repr=False,
     )
+    #: The class paths the configuration's class keys name, by field path (:func:`_tag_registered_classes`).
+    #: Fixed for one walk: no part of where the walk stands.
+    named_tags: Mapping[str, str] = dataclasses.field(default_factory=dict, compare=False, hash=False, repr=False)
 
     def entering(self, tps: Iterable[Any]) -> _Descent:
         """Return the descent below a node walked as *tps*, entered whatever is on the path."""
@@ -1250,22 +1255,27 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
         by_name: dict[str, FlagSpec] = {s.name: s for s in result}
         if tag_name not in by_name:
             paths = [dotted_name(_class_of(v)) for v in all_subs]
+            # A Protocol's implementers are named, never listed: a structural one inherits nothing.
+            note = (
+                f"Fully-qualified path of a class implementing {tp.__name__!r} (e.g. mypackage.Impl). "
+                f"Once set, use that class's field flags."
+                if is_protocol(_class_of(tp))
+                else f"Fully-qualified class path selecting the {tp.__name__!r} subclass "
+                f"(e.g. mypackage.SubClass). "
+                f"Once set, use the subclass's field flags."
+            )
             # An empty completer would suppress the shell's own suggestions, so leave it unset.
             tag_spec = FlagSpec(
                 name=tag_name,
                 metavar="DOTTED.CLASS.PATH",
-                note=(
-                    f"Fully-qualified class path selecting the {tp.__name__!r} subclass "
-                    f"(e.g. mypackage.SubClass). "
-                    f"Once set, use the subclass's field flags."
-                ),
+                note=note,
                 group=group,
                 group_description=group_description,
                 completer=_make_path_completer(paths) if paths else None,
             )
             result.append(tag_spec)
             by_name[tag_name] = tag_spec
-        for sub in _direct_struct_subclasses(tp):
+        for sub in _tag_registered_classes(tp, prefix, descent.named_tags):
             # A subclass stands at its base's path, so the descent is the base's.
             specs = _collect_struct_specs(sub, prefix, group, group_description, descent=descent)
             for spec in (s for s in specs if not _base_declares_path(tp, prefix, s.name)):
@@ -1274,6 +1284,24 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
     if isinstance(target, type):
         descent.registered[key] = _copied_specs(result)
     return result
+
+
+def _tag_registered_classes(tp: Any, prefix: str, named_tags: Mapping[str, str]) -> list[Any]:
+    """Return the classes whose flags register below the struct *tp*, which demands its tag, at *prefix*.
+
+    Its direct subclasses, then the class the configuration's tag names there (*named_tags*,
+    by field path) when no subclass is it: a structural implementer of a Protocol inherits
+    nothing, so no scan of subclasses finds it, and only the tag says which class it is.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration
+    """
+    subs = _direct_struct_subclasses(tp)
+    named = class_named(named_tags.get(prefix))
+    if named is None or not _is_struct(named) or is_protocol(named):
+        return subs
+    bound = _tagged_struct(named, tp)
+    return subs if bound is None or bound in subs else [*subs, bound]
 
 
 def _copied_specs(specs: list[FlagSpec]) -> list[FlagSpec]:
@@ -1434,8 +1462,8 @@ def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring con
     # Imported here: a module-level import would create an import cycle with _parse_cli.
     from confarg._parse_cli import _locals_keys  # noqa: PLC0415
 
-    import_tagged_classes(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)
-    flags = _collect_struct_specs(target, prefix="")
+    tags = import_tagged_classes(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)
+    flags = _collect_struct_specs(target, prefix="", descent=_Descent(named_tags=tags).entering([target]))
     if _root_kind(target).sets_whole:
         flags.insert(0, _whole_root_spec(target))
 

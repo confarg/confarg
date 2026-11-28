@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 from confarg._callable import _import_class_by_path
+from confarg._conformance import class_conforms, is_protocol
 from confarg._import import dotted_name, script_twin
 from confarg._registry import LEAF_COERCIONS, LEAF_SERIALIZERS
 from confarg._types import (
@@ -373,10 +374,30 @@ def _coerce_type_ref(tp: Any, value: Any, path: str = "") -> type:
     else:
         raise TypeCoercionError.cannot_coerce(_src_type(value), value, "type", path)
     if not _type_ref_admits(tp, obj):
-        bounds = " | ".join(dotted_name(b) for b in _type_ref_bounds(tp))
+        bounds = _type_ref_bounds(tp)
         twin = script_twin(obj, lambda c: _type_ref_admits(tp, c))
-        raise TypeCoercionError.not_a_subclass(name, bounds, path, twin=twin)
+        if not any(is_protocol(b) for b in bounds):
+            raise TypeCoercionError.not_a_subclass(name, " | ".join(dotted_name(b) for b in bounds), path, twin=twin)
+        raise TypeCoercionError.not_a_type_ref_value(name, _type_ref_refusals(obj, bounds), path, twin=twin)
     return obj
+
+
+def _type_ref_refusals(cls: type, bounds: tuple[type, ...]) -> str:
+    """Spell why the class *cls* is a value of none of the type reference *bounds*, one clause per bound.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-typep-field-takes-a-concrete-class-whose-methods-conform
+    """
+    reasons = []
+    for bound in bounds:
+        name = dotted_name(bound)
+        if not is_protocol(bound):
+            reasons.append(f"is not a subclass of {name}")
+        elif is_protocol(cls):
+            reasons.append(f"is a Protocol, where a concrete class implementing {name} is required")
+        else:
+            reasons.append(f"does not implement {name}: {class_conforms(cls, bound)}")
+    return ", and ".join(reasons)
 
 
 def _coerce_bool_value(value: Any, path: str) -> bool:

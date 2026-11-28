@@ -50,7 +50,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.12', '3.13', '3.14', '3.15']
+        # 3.15 is off until BUG-358 lands: a tag naming the base itself recurses past CPython 3.15.2's limit.
+        python-version: ['3.12', '3.13', '3.14']
         resolution: [locked, latest]
     env:
       UV_PYTHON: ${{ matrix.python-version }}

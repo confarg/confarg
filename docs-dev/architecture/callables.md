@@ -216,6 +216,10 @@ A `Callable[[A, B], R]` field takes a callable only when the callable can be cal
 | `Callable[[A, *tuple[B, ...]], R]`, `Callable[[A, *Ts], R]` | `(a, /, *args)` |
 | `Callable[Concatenate[A, P], R]`, `Callable[Concatenate[A, ...], R]` | `(a, /, *args, **kwargs)`, the pair unannotated, so the rest is open |
 | `Callable[..., R]`, `Callable[P, R]`, a bare `Callable` | none: nothing is checked |
+| a callback Protocol, `def __call__(self, x: int, *, scale: float = 1.0)` | `(x, *, scale=...)`, its `__call__`'s without the receiver ([a callback Protocol reads as a Callable](design-decisions/a-callback-protocol-reads-as-a-callable.md#a-callback-protocol-reads-as-a-callable)) |
+
+A Protocol's method is checked by the same rule, against the Protocol's own signature for it, read with its string annotations evaluated where they resolve: the receiver dropped, a `classmethod`'s `cls` too, and an implementation's receiver kept where the Protocol declares a `staticmethod` or a `classmethod`, which is called on the class ([a class conforms to a Protocol by its members](design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-implements-a-protocol-by-its-members-and-its-methods-call-shapes)).
+An expected `*args, **kwargs` pair, each unannotated or `Any`, stands for `...` there too, so a Protocol method declared `def greet(self, *args, **kwargs)` is implemented by any `greet`, as ty reads it.
 
 A ParamSpec a generic class binds reaches the check substituted, so `C[[int]]` checks `(a, /)` and a bare `C` checks nothing, its ParamSpec reading `...` ([types](types/introspection.md#a-generic-class-reads-its-parameters-bound)).
 

@@ -74,6 +74,7 @@ Open the topics that match the code you are touching; the reading guide maps sou
 - **Token**: a string from a channel that carries no types (`_StrToken`), eligible for coercion to the target type.
 - **Leaf**: a scalar-like value (bool, int, float, str, None, Literal, Enum, `type[X]`, or a registered leaf type such as `Path`, `Decimal`, `UUID` or `datetime`).
   **Struct**: a dataclass, a TypedDict or a plain class: a class whose constructor signature reads, set through its constructor's parameters; a TypedDict's are its keys, built as a plain dict.
+- **Nominal / structural implementer** (of a Protocol): a class that inherits the Protocol, or one that only has its members, each method callable as the Protocol calls it; both are built under a Protocol field, and only a nominal one is found by a scan of subclasses ([a class conforms to a Protocol by its members](design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members)).
 - **Mounting**: placing a configuration file's root at some path of the merged document (`__include__`, `--config.<path>`, `CONFIG__<PATH>`).
 - **Value gate**: any code that inspects or converts a value before `build()` runs.
 - **Positions** (of a fixed-arity flag): the tokens a host bound to one occurrence of a `tuple[X, Y]` or namedtuple flag by an exact count of several (click, typer), read one per element, never as a whole JSON value (`HostBound.positions`, [CLI adapters](cli-adapters/model.md#a-flag-is-read-by-what-the-host-bound-to-it)).

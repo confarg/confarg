@@ -131,6 +131,20 @@ A field default is the layer below every source only where the class declares it
 - A tag names a class, not its arguments: under `Any` or a bare generic field, a tagged generic class reads its parameters' defaults, else `Any` ([types](types/introspection.md#a-tag-binds-the-class-it-names-through-its-bases)).
 - A class key at a TypedDict field names that TypedDict alone: a TypedDict extending it (`class Sub(Base)`) is refused there, though a type checker accepts it, since the dict it builds carries no class to dump back ([design decisions](design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-class-key-names-the-typeddict-itself)).
 
+## Protocols
+
+These bound [a class conforms to a Protocol by its members](design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members).
+
+- A Protocol field takes a class its class key names, never a plain value: `ratio: SupportsFloat` refuses `--ratio 3.5` (FEAT-59), and a conforming value that is no struct, a `str` under a Protocol declaring `upper`, dumps with a warning that it will not read back.
+- Annotations are not compared: a method whose parameter or return types differ from the Protocol's is accepted when its call shape fits, a false acceptance the type checker catches.
+- A method is accepted where a data member is declared, since a data member is checked by `hasattr` alone.
+- A coroutine function where a plain method is declared, or the reverse, is accepted, its call shape being the same, where ty and mypy refuse it.
+- A `type[P]` field, a key of `dict[type[P], V]` and a bare class path under `Callable[..., P]` check methods only: there is no instance whose data members could be checked.
+- A method member stored on the instance (`self.greet = …`) is refused, where mypy accepts it and ty refuses it.
+- A stub inherited from a Protocol whose source cannot be read (a class made with `exec`, an `.pyc`-only module) counts as an implementation.
+- `--help` lists a structural implementer's flags only once the configuration names it at that field: inheriting nothing, it is listed by no scan of subclasses.
+- A tag naming a class two Protocol variants of a union admit is refused as ambiguous (`Reader | Writer` holding `{class: pkg.Buffer}`, Buffer implementing both), until [BUG-300](../todo/bugs/BUG-300-a-tag-matching-variants-of-two-classes-is-refused-as-ambiguous.md).
+
 ## TypedDicts
 
 - A TypedDict reads closed: a key it does not declare is refused, and `extra_items` (PEP 728) is not read (FEAT-72) ([design decisions](design-decisions/a-typeddict-is-a-struct-of-its-keys.md#not-read-yet)).

@@ -1,8 +1,8 @@
 # Plan — A Protocol reads the scalars that satisfy it
 
-**Drafted:** 2026-10-28 · **Status:** approved · **Tickets:** [FEAT-59](../features/FEAT-59-a-protocol-scalars-satisfy-reads-as-their-union.md), BUG-299 (landed) · **Builds on:** [the Protocol plan](protocol-typed-fields.md) · **Amended:** 2026-11-02, BUG-298 landed: a union without `None` refuses a file's `null`, so `ratio: SupportsFloat` refuses it from the start
+**Drafted:** 2026-10-28 · **Status:** approved · **Tickets:** [FEAT-59](../features/FEAT-59-a-protocol-scalars-satisfy-reads-as-their-union.md), BUG-299 (landed) · **Builds on:** [FEAT-57's conformance, landed](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members) · **Amended:** 2026-11-02, BUG-298 landed: a union without `None` refuses a file's `null`, so `ratio: SupportsFloat` refuses it from the start
 
-Under FEAT-57 a Protocol field takes its value through the `class:` tag only ([a Protocol takes no plain value, for now](protocol-typed-fields.md#a-protocol-takes-no-plain-value-for-now)), so a field typed by a Protocol that a plain value satisfies cannot be given one:
+Under FEAT-57 a Protocol field takes its value through the `class:` tag only ([a Protocol takes no plain value, for now](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-takes-no-plain-value-for-now)), so a field typed by a Protocol that a plain value satisfies cannot be given one:
 
 ```python
 from typing import SupportsFloat
@@ -23,7 +23,7 @@ class Printable(Protocol):
     def __str__(self) -> str: ...  # object provides it: every scalar conforms
 
 
-class Empty(Protocol):  # no members: every class conforms (the Protocol plan)
+class Empty(Protocol):  # no members: every class conforms (FEAT-57)
     pass
 
 
@@ -44,7 +44,7 @@ class HasName(Protocol):
 ### A Protocol reads a plain value through the scalars that satisfy it
 
 A Protocol that one of the five scalar types satisfies — `bool`, `int`, `float`, `str`, `None`, the scalar types — reads as the union of those scalars and of its implementers, which the tag still names: `ratio: SupportsFloat` reads as `int | float | bool` beside `--ratio.class`.
-A scalar satisfies it by FEAT-57's rule, its members and its methods' call shapes ([a class conforms by its members and its methods' call shapes](protocol-typed-fields.md#a-class-conforms-by-its-members-and-its-methods-call-shapes)), every member looked up in the scalar's `__mro__`, as an instance sees it: no scalar instance has an attribute of its own, so the class answers for the instance, data members included, before any value is read.
+A scalar satisfies it by FEAT-57's rule, its members and its methods' call shapes ([a class conforms by its members and its methods' call shapes](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-implements-a-protocol-by-its-members-and-its-methods-call-shapes)), every member looked up in the scalar's `__mro__`, as an instance sees it: no scalar instance has an attribute of its own, so the class answers for the instance, data members included, before any value is read.
 A Protocol no scalar satisfies (`HasName`, `SupportsBytes`, `Greeter`) reads as FEAT-57 says, `class:` only.
 
 | Protocol | its scalars | `--x 3.5` | `--x 3` | `--x yes` | `--x none` | `--x abc` |
@@ -79,13 +79,13 @@ The registry is process-global and a registered leaf ranks first ([stealing rule
 
 ### `str` and `None` join where they conform, as the other scalars do
 
-`str` satisfies `HasUpper` and `SupportsLen`, and `NoneType` every Protocol whose members `object` provides, the four ordering methods apart ([a member inherited from object](protocol-typed-fields.md#a-member-inherited-from-object-counts-only-where-object-declares-it)): both join, so `name: HasUpper` takes any text and `x: Printable` is nullable without `| None`, a none word and a file's `null` reading `None`.
+`str` satisfies `HasUpper` and `SupportsLen`, and `NoneType` every Protocol whose members `object` provides, the four ordering methods apart ([a member inherited from object](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-member-inherited-from-object-counts-only-where-object-declares-it)): both join, so `name: HasUpper` takes any text and `x: Printable` is nullable without `| None`, a none word and a file's `null` reading `None`.
 ty 0.0.93 and mypy 2.4 both accept `a: Printable = None`, `b: Empty = None`, `c: SupportsFloat = True` and `d: HasUpper = "x"`, and refuse `e: SupportsFloat = None` (run).
 `bool` joins wherever `int` does, which it inherits from.
 
 A Protocol every scalar satisfies, `Printable` or `Empty`, therefore reads as `bool | int | float | str | None`: `--label yes` is `True` and `--label 3` is `3`, exactly as the explicit union reads them, and `--label.str yes` or a file's `{__cast__: str, __value__: yes}` pins the text.
 
-Rejected: **`str` never joining**, since it takes any text: a Protocol written for `str`, `HasUpper`, would be unreachable, with no `class:` spelling either, `builtins.str` under a tag being refused as under `Any` (`Cannot coerce dict {} to str`, [the Protocol plan](protocol-typed-fields.md#a-conforming-class-that-is-no-struct-is-built-as-under-any)).
+Rejected: **`str` never joining**, since it takes any text: a Protocol written for `str`, `HasUpper`, would be unreachable, with no `class:` spelling either, `builtins.str` under a tag being refused as under `Any` (`Cannot coerce dict {} to str`, [a class conforms to a Protocol by its members](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-conforming-class-that-is-no-struct-is-built-as-under-any)).
 **`None` never joining**, optionality spelled `| None` only: it is a second rule for one scalar, and a type checker accepts `None` there.
 **A Protocol whose members are all `object`'s reading no scalar**, to spare `--label yes` its `True`: a second rule, and `Printable` would take no plain value though every scalar satisfies it.
 
@@ -134,7 +134,7 @@ Rejected: **a `_TypeKind` of its own**, routed per walk: ty enforces the four `m
   `dump(C())` writes `ratio: 1.0`, which loads back.
 - **The default layer** lays a scalar default as any leaf default, so `${ratio}` reads `1.0`; an expression reads the scalar construction picks (`read_union_leaf`).
 - **Generic Protocols** read their scalars whatever their arguments, since FEAT-57 ignores annotations: `SupportsAbs[int]` reads `bool | int | float`, and so does `SupportsAbs[str]`, a false acceptance the type checker catches.
-- **A callback Protocol** reads no scalar: no scalar has `__call__` in its `__mro__` (`getattr_static(int, "__call__")` finds `type.__call__`, the metaclass's), so [FEAT-2](../features/FEAT-2-a-callback-protocol-reads-as-a-callable.md) is unaffected.
+- **A callback Protocol** reads no scalar: no scalar has `__call__` in its `__mro__` (`getattr_static(int, "__call__")` finds `type.__call__`, the metaclass's), so [FEAT-2](../../architecture/design-decisions/a-callback-protocol-reads-as-a-callable.md#a-callback-protocol-reads-as-a-callable) is unaffected.
 - **A tag naming a class that satisfies two Protocol variants** builds it: [BUG-300](../bugs/BUG-300-a-tag-matching-variants-of-two-classes-is-refused-as-ambiguous.md) tries the distinct bindings a tag selects in declaration order, across variant classes as `Box[int] | Box[str]` does today.
 
 ## Where it lives
@@ -152,7 +152,7 @@ Rejected: **a `_TypeKind` of its own**, routed per walk: ty enforces the four `m
 ## Phases
 
 1. **BUG-299 (landed)**: the struct-union branch of `cli._build._specs_for_field` registers the union's cast flags; it has landed.
-2. **[FEAT-57](../features/FEAT-57-protocol-typed-fields.md)** and what it is blocked by; FEAT-59 is `blocked_by` it.
+2. **[FEAT-57](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members)**, landed with FEAT-2 on 2026-11-28.
    [BUG-300](../bugs/BUG-300-a-tag-matching-variants-of-two-classes-is-refused-as-ambiguous.md) is not a prerequisite, but a union of two Protocols is refused for a class implementing both until it lands.
 3. **[FEAT-59](../features/FEAT-59-a-protocol-scalars-satisfy-reads-as-their-union.md)**, in this order, each step green before the next:
    1. `protocol_scalars`, with the `__mro__` lookup; its table as unit tests, on 3.12 and 3.13+.

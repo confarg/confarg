@@ -251,19 +251,22 @@ def import_tagged_classes(
     config_flag: str,
     below: MergeDict | None = None,
     cli_prefix: str = "",
-) -> None:
-    """Import every class the configuration names by its class key, ignoring failures.
+) -> dict[str, str]:
+    """Import every class the configuration names by its class key, ignoring failures, and return the tags.
 
     Call before anything reads ``__subclasses__()``: a subclass is invisible to the type walk
     and to CLI path resolution until its module has run, and the tag is the only thing that
     says which module that is.  A bad class path is *not* reported here — the authoritative
     import happens later in ``construct``, which raises
-    :class:`~confarg.exceptions.SymbolImportError` naming it.
+    :class:`~confarg.exceptions.SymbolImportError` naming it. The tags are returned as
+    :func:`collect_tags` answers them, for registration to find a class no subclass scan finds.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration
     """
-    for class_path in collect_tags(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix).values():
+    tags = collect_tags(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)
+    for class_path in tags.values():
         # Importing an arbitrary module runs its top level, which can raise anything at all.
         with contextlib.suppress(Exception):
             _import_dotted(class_path)
+    return tags

@@ -18,6 +18,10 @@ It closes the CLI half and nothing else: vanilla still cannot resolve `--handler
   A path no way reaches, which a subclass nobody imported yet may declare, and one below a spec the walk does not type, keep the import (BUG-286).
 - Cost: a subclass that nobody imported *and* nobody names is still absent from `--help` ([limitations](../limitations.md)).
 
+A class implementing a Protocol by its shape alone inherits nothing, so no `__subclasses__()` scan ever lists it, imported or not ([a class conforms to a Protocol by its members](a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into)).
+So the import returns the classes it named, by path, and registration lists, beside a field's subclasses, the class named at that field when the field's type takes its tag (`cli._build._tag_registered_classes`, asking `_types._tagged_struct`, the one predicate construction asks).
+Without it, `--g.class pkg.Structural --help` listed no `--g.name` on argparse, click, typer and cyclopts, though vanilla built the value through its dynamic pass.
+
 This completes [no implicit subclass inference](no-implicit-subclass-inference.md#no-implicit-subclass-inference) rather than reopening it: confarg still never *searches* for a subclass.
 It imports exactly the one class the user named, which is what the tag is for.
 

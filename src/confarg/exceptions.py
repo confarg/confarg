@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Self
 
+from confarg import _defaults
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -196,7 +198,7 @@ def _no_class_picked(why: str, call: str) -> str:
         docs-dev/architecture/types/construction.md#a-tag-no-variant-takes
     """
     return (
-        f"The 'class' key picks the class to build from the keys beside it, and {why}."
+        f"The {_defaults.CLASS_KEY!r} key picks the class to build from the keys beside it, and {why}."
         f" A '{call}:' spec computes a value the field's type accepts."
     )
 
@@ -1239,6 +1241,74 @@ class TypeCoercionError(ConfargError):
             " name a class that implements it."
         )
         return cls._refusal(message, reason=(path, f"class {name!r} is a Protocol"))
+
+    @classmethod
+    def protocol_demands_tag(cls, protocol: str, path: str, examples: Sequence[str]) -> TypeCoercionError:
+        """Return the error for a Protocol-typed value carrying no class key: only a class it names builds one.
+
+        *examples* are the implementers known by inheritance, offered as examples only: a
+        structural implementer is never listed, and a Protocol nobody inherits lists none.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into
+        """
+        key = f"{path}.{_defaults.CLASS_KEY}" if path else _defaults.CLASS_KEY
+        where = _spelled_where(path)
+        message = f"{protocol} at {where} is a Protocol: name a class implementing it with the class key, {key}"
+        shown = ", ".join(examples[:3]) + (", …" if len(examples) > 3 else "")  # noqa: PLR2004  # a short list of examples
+        message += f" (for example {shown})." if examples else "."
+        return cls._refusal(message, reason=(path, f"{protocol} is a Protocol, and no class key names an implementer"))
+
+    @classmethod
+    def inherits_a_stub_constructor(cls, name: Any, protocol: str, path: str) -> TypeCoercionError:
+        """Return the error for a named class whose constructor is a Protocol's ``__init__`` stub, which sets nothing.
+
+        *name* is the class as the user named it, *protocol* the Protocol class it inherits the stub from.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/class-names-the-type-it-builds.md#a-protocol-class-is-refused-before-it-is-called
+        """
+        reason = f"class {name!r} inherits {protocol}.__init__, which has no body"
+        message = (
+            f"Class {name!r} at {_spelled_where(path)} cannot be built: its constructor is {protocol}.__init__,"
+            " a stub with no body, which would set none of the keys given. Define an __init__ on the class."
+        )
+        return cls._refusal(message, reason=(path, reason))
+
+    @classmethod
+    def tag_does_not_implement(
+        cls,
+        name: Any,
+        protocol: str,
+        reason: str,
+        path: str,
+        *,
+        twin: str | None = None,
+    ) -> TypeCoercionError:
+        """Return the error for a class tag on a Protocol-typed field naming a class that does not implement it.
+
+        *protocol* is the Protocol's dotted name, its arguments spelled where it is parameterized,
+        and *reason* what :func:`~confarg._conformance.class_conforms` answered. *twin* is as for
+        :meth:`not_a_subclass`.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members
+        """
+        message = f"Class {name!r} at {_spelled_where(path)} does not implement {protocol}: {reason}."
+        return cls._refusal(
+            message + _a_copy_of_the_script(name, twin),
+            reason=(path, f"class {name!r} does not implement {protocol}: {reason}"),
+        )
+
+    @classmethod
+    def not_a_type_ref_value(cls, name: Any, reasons: str, path: str, *, twin: str | None = None) -> TypeCoercionError:
+        """Return the error for a class a ``type[X]`` field refuses, *reasons* naming each bound it fails.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-typep-field-takes-a-concrete-class-whose-methods-conform
+        """
+        message = f"Class {name!r} at {_spelled_where(path)} {reasons}."
+        return cls._refusal(message + _a_copy_of_the_script(name, twin), reason=(path, f"class {name!r} {reasons}"))
 
     @classmethod
     def tag_not_a_subclass(

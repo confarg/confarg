@@ -21,13 +21,15 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
 from confarg import _defaults
-from confarg._conformance import call_conforms
+from confarg._conformance import call_conforms, class_satisfies
 from confarg._depth import MAX_DEPTH, Copies, refuse_overflow
 from confarg._import import _import_dotted, dotted_name, has_dotted_name, imports_back
 from confarg._types import (
     _VARIADIC_KINDS,
+    _callback_signature,
     _CallShape,
     _expected_call_signature,
+    _is_callback_protocol,
     _is_struct,
     _KeywordOfAParameterError,
     _PositionalGapError,
@@ -404,14 +406,6 @@ def _resolve_bare_string(path_str: str, path: str, callable_tp: Any = None) -> A
     return _as_callable(_import_target(path_str, path, callable_tp))
 
 
-def _issubclass_safe(cls: type, other: type) -> bool:
-    """Issubclass that returns False instead of raising for non-class operands."""
-    try:
-        return issubclass(cls, other)
-    except TypeError:
-        return False
-
-
 def _unproducible_return(cls: type, callable_tp: Any) -> str | None:
     """Describe the Callable's declared return type when a bare ``cls`` factory can't produce it.
 
@@ -426,19 +420,29 @@ def _unproducible_return(cls: type, callable_tp: Any) -> str | None:
     """
     if callable_tp is None:
         return None
-    _callable_min_args = 2
-    args = get_args(_resolve_type(callable_tp))
-    if len(args) < _callable_min_args:
+    ret = _declared_return(callable_tp)
+    if ret is inspect.Signature.empty:
         return None  # bare Callable: nothing to check against
-    ret = args[1]
     if ret is None:
         return "None"  # Callable[..., None]: a constructed instance is never None
     ret = _resolve_type(ret)
     if not isinstance(ret, type) or ret is type(None):
         return None  # TypeVar / special form: trust the user
-    if _issubclass_safe(cls, ret):
+    if class_satisfies(cls, ret):
         return None  # valid factory
     return ret.__qualname__
+
+
+def _declared_return(callable_tp: Any) -> Any:
+    """Return the return type the Callable *callable_tp* declares, ``inspect.Signature.empty`` when it declares none.
+
+    A callback Protocol declares it on ``__call__``; ``Callable[..., None]`` declares the object ``None``.
+    """
+    if _is_callback_protocol(callable_tp):
+        return _callback_signature(callable_tp).return_annotation
+    _callable_min_args = 2
+    args = get_args(_resolve_type(callable_tp))
+    return args[1] if len(args) >= _callable_min_args else inspect.Signature.empty
 
 
 def _unknown_argument_names(target: Any, names: Iterable[str]) -> tuple[list[str], set[str]]:

@@ -13,12 +13,11 @@ effort: L  # every walk changes its answer through the two union readers, and a 
 risk: high  # a Protocol becomes a union in every channel and front-end at once
 impact: behavior  # a Protocol field FEAT-57 reads as class: only starts taking plain values
 severity: minor  # annotating the concrete scalar type instead works
-blocked_by: [FEAT-57]  # FEAT-57 gives a Protocol its tag half and conformance
 ---
 
 # FEAT-59 — A Protocol that scalars satisfy reads as the union of those scalars
 
-Under FEAT-57 a Protocol field takes `{class: ...}` only, so a Protocol a plain value satisfies cannot be given one: `ratio: SupportsFloat` refuses `--ratio 3.5` and a file's `ratio: 3.5`, and asks for a class tag ([the Protocol plan](../plans/protocol-typed-fields.md#a-protocol-takes-no-plain-value-for-now)); a field defaulting to `1.0` dumps a file that does not load back.
+Under FEAT-57 a Protocol field takes `{class: ...}` only, so a Protocol a plain value satisfies cannot be given one: `ratio: SupportsFloat` refuses `--ratio 3.5` and a file's `ratio: 3.5`, and asks for a class tag ([a Protocol takes no plain value, for now](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-takes-no-plain-value-for-now)); a field defaulting to `1.0` dumps a file that does not load back.
 jsonargparse 4.53 refuses them too: `Expected a dot import path string: 3` under `SupportsInt`, `SupportsFloat` and `SupportsIndex`.
 
 The design is settled in [its plan](../plans/a-protocol-reads-the-scalars-that-satisfy-it.md).

@@ -18,7 +18,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Optional, Protocol, Union
+from typing import Any, Literal, Optional, Union
 
 import pytest
 
@@ -30,7 +30,6 @@ from confarg._callable import (
     _format_constructor_params,
     _import_dotted,
     _instance_method_owner,
-    _issubclass_safe,
     _resolve_bare_string,
     _resolve_bind_kwargs,
     _resolve_call_kwargs,
@@ -1653,15 +1652,3 @@ class TestCallableGaps:
 
         with pytest.raises(confarg.exceptions.TypeCoercionError):
             _resolve_bind_kwargs(fn, {"x": _StrToken("not_an_int")}, _SpecContext(("test",), construct))
-
-    def test_issubclass_safe_type_error(self) -> None:
-        """_issubclass_safe returns False when issubclass raises TypeError."""
-
-        # Non-runtime-checkable Protocol → issubclass raises TypeError
-        class _P(Protocol):
-            def method(self) -> None: ...
-
-        class _A:
-            pass
-
-        assert _issubclass_safe(_A, _P) is False

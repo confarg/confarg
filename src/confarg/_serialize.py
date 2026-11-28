@@ -28,6 +28,7 @@ from confarg._callable import (
     refuse_a_field_spelling_an_object_opener,
 )
 from confarg._cast import cast_name_for_type
+from confarg._conformance import is_protocol
 from confarg._depth import MAX_DEPTH, refuse_overflow
 from confarg._import import dotted_name, imports_back
 from confarg._merge import ListOp, MergeDict, _DeleteSentinel, _key_spelling
@@ -498,15 +499,32 @@ def _serialize_namedtuple(
     return out
 
 
+def _untaggable_implementer(tp: Any, instance: Any) -> bool:
+    """True if *instance* implements the Protocol *tp* without being a struct: a ``str``, a registered leaf.
+
+    No tag reads it back under a Protocol, which reads nothing but a class key, so the struct
+    and a union's struct variant both write it as foreign, as an ``Any`` node writes it.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-conforming-class-that-is-no-struct-is-built-as-under-any
+    """
+    struct_protocol = _type_kind(tp) is _TypeKind.STRUCT and is_protocol(_class_of(tp))
+    return struct_protocol and _type_kind(type(instance)) is not _TypeKind.STRUCT
+
+
 def _serialize_declared_struct(tp: Any, instance: Any, path: FieldPath, opts: _DumpOptions) -> dict[str, Any]:
     """Serialize a struct instance where *tp* is declared: the fields of the class it is written as, and its tag.
 
     It is tagged where reading back needs the tag: an instance of a subclass, and any instance
     of a struct that demands its tag (:func:`_demands_tag`), its own class's included.
 
+    A value no tag reads back (:func:`_untaggable_implementer`) is written as foreign.
+
     Dev Notes:
         docs-dev/architecture/types/serialization.md#serialization
     """
+    if _untaggable_implementer(tp, instance):
+        return _serialize_foreign(tp, instance, path, opts)
     written = _written_struct(tp, instance)
     out = _serialize_struct(written, instance, path, opts)
     if written is not tp or _demands_tag(tp):
@@ -670,7 +688,7 @@ def _serialize_union(
         docs-dev/architecture/types/stealing-rule.md#casting-a-stolen-leaf
     """
     variant_tp = _find_variant_type(tp, instance)
-    if variant_tp is None:
+    if variant_tp is None or _untaggable_implementer(variant_tp, instance):
         return _serialize_foreign(tp, instance, path, opts)
 
     if _is_struct_variant(variant_tp):

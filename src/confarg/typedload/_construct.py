@@ -29,7 +29,7 @@ from confarg._callable import (
     resolve_typed_call,
 )
 from confarg._cast import cast_name_for_type, holds_the_cast, type_for_cast_name
-from confarg._conformance import is_protocol
+from confarg._conformance import class_conforms, instance_conforms, is_protocol, stub_constructor
 from confarg._import import dotted_name, script_twin
 from confarg._merge import (
     MERGE_OP_KEYS,
@@ -87,6 +87,7 @@ from confarg._types import (
     _struct_member_names,
     _struct_omissible,
     _struct_required,
+    _struct_subclasses,
     _tagged_struct,
     _tuple_types,
     _union_args,
@@ -296,6 +297,9 @@ def _construct_struct_dispatch(tp: Any, data: Any, path: FieldPath) -> Any:
         return _take_instance(tp, data, path)
     if _defaults.CLASS_KEY in data:
         return _construct_by_class_path(tp, data, path)
+    if is_protocol(_class_of(tp)):
+        examples = list(dict.fromkeys(dotted_name(_class_of(s)) for s in _struct_subclasses(tp)))
+        raise TypeCoercionError.protocol_demands_tag(dotted_name(_class_of(tp)), _spell_field_path(path), examples)
     if _demands_tag(tp):
         sub_names = ", ".join(dotted_name(_class_of(s)) for s in _direct_struct_subclasses(tp))
         msg = (
@@ -964,7 +968,8 @@ def _construct_named(cls: Any, data: MergeDict, path: FieldPath, naming: _Naming
     """Build exactly the class *cls* a tag or an opener named, from the keys *data* holds beside it.
 
     The one constructor of a named class. A Protocol class is refused before anything is called,
-    since no key can make one buildable (BUG-296). A class that is no struct is built as
+    since no key can make one buildable (BUG-296), and so is a class whose constructor is a
+    Protocol's stub ``__init__``, which type checkers refuse to call. A class that is no struct is built as
     :func:`construct` builds it. A tag key in *data* would name a second class, so it is refused
     as an unknown field, unless *cls* declares a field of that spelling; a tag's own key never
     reaches here, its caller having taken it out. With no key, the class builds from nothing,
@@ -976,6 +981,8 @@ def _construct_named(cls: Any, data: MergeDict, path: FieldPath, naming: _Naming
     """
     if is_protocol(_class_of(cls)):
         raise TypeCoercionError.names_a_protocol(naming.name, _spell_field_path(path))
+    if isinstance(_class_of(cls), type) and (stub := stub_constructor(_class_of(cls))) is not None:
+        raise TypeCoercionError.inherits_a_stub_constructor(naming.name, stub.__qualname__, _spell_field_path(path))
     if not _is_struct(cls):
         return construct(cls, data, path=path)
     flds = _struct_fields(cls)
@@ -1399,6 +1406,8 @@ def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path:
         raise TypeCoercionError.union_takes_no_tag(data, spelled, _spell_field_path(path), _defaults.CALL_KEY)
     tag = data[_defaults.CLASS_KEY]
     cls = _import_class_by_path(tag, _spell_field_path(path))
+    if is_protocol(cls):
+        raise TypeCoercionError.names_a_protocol(tag, _spell_field_path(path))
     # Each variant the tagged class is a subclass of, by its class, with the class bound as it binds it.
     matching = [(_class_of(rv), b) for rv in structs if (b := _tagged_struct(cls, rv)) is not None]
     variant_classes = list(dict.fromkeys(c for c, _ in matching))
@@ -1409,7 +1418,8 @@ def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path:
         )
     if matching:
         cleaned = {k: v2 for k, v2 in data.items() if k != _defaults.CLASS_KEY}
-        return _construct_bound_tag([b for _, b in matching], cleaned, path, _Naming(tag, "class key"))
+        built = _construct_bound_tag([b for _, b in matching], cleaned, path, _Naming(tag, "class key"))
+        return _implementing(variant_classes[0], built, tag, path)
     if reader is not None:
         # A class no variant holds is the spec of the variant that reads one, which builds the class it names.
         return construct(reader, data, path=path)
@@ -1923,6 +1933,9 @@ def _construct_by_class_path(tp: type, data: MergeDict, path: FieldPath) -> Any:
     """Import the class the class key names, validate it is a subclass of tp, and construct it."""
     tag = data[_defaults.CLASS_KEY]
     cls = _import_class_by_path(tag, _spell_field_path(path))
+    if is_protocol(cls):
+        # A sub-Protocol inherits its parent's stubs, so it would read as one that does not implement it.
+        raise TypeCoercionError.names_a_protocol(tag, _spell_field_path(path))
     bound = _tagged_struct(cls, tp)
     if bound is None and _is_typeddict(tp):
         raise TypeCoercionError.tag_names_another_than_the_typeddict(
@@ -1935,9 +1948,30 @@ def _construct_by_class_path(tp: type, data: MergeDict, path: FieldPath) -> Any:
         # A parameterized field names its arguments: the class may subclass its class, but never be one bound so.
         parent = repr(tp) if _generic_origin(tp) is not None else dotted_name(tp)
         twin = script_twin(cls, lambda c: _tagged_struct(c, tp) is not None)
+        target = _class_of(tp)
+        if is_protocol(target) and isinstance(cls, type) and (reason := class_conforms(cls, target)) is not None:
+            protocol = dotted_name(target) if _generic_origin(tp) is None else repr(tp)
+            raise TypeCoercionError.tag_does_not_implement(tag, protocol, reason, _spell_field_path(path), twin=twin)
         raise TypeCoercionError.tag_not_a_subclass(tag, parent, _spell_field_path(path), call, twin=twin)
     cleaned = {k: v for k, v in data.items() if k != _defaults.CLASS_KEY}
-    return _construct_named(bound, cleaned, path, _Naming(tag, "class key"))
+    return _implementing(_class_of(tp), _construct_named(bound, cleaned, path, _Naming(tag, "class key")), tag, path)
+
+
+def _implementing(target: Any, built: Any, tag: Any, path: FieldPath) -> Any:
+    """Return *built*, which a class tag under *target* named; refuse it where it leaves a Protocol's data member out.
+
+    A data member often exists only once the instance is built, so it is checked on the
+    instance, after the methods were checked on the class at the tag.
+
+    Raises:
+        TypeCoercionError: If *target* is a Protocol and *built* lacks one of its data members.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#data-members-are-checked-on-the-built-instance
+    """
+    if is_protocol(target) and (reason := instance_conforms(built, target)) is not None:
+        raise TypeCoercionError.tag_does_not_implement(tag, dotted_name(target), reason, _spell_field_path(path))
+    return built
 
 
 def _construct_bound_tag(bound: list[Any], data: MergeDict, path: FieldPath, naming: _Naming) -> Any:
