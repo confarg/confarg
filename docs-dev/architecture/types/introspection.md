@@ -93,7 +93,7 @@ A union written at the top of an annotation keeps its order, PEP 604's `Paint | 
 Observed on 3.12 to 3.15.
 
 The order is accepted as typing gives it (BUG-355): a union is a set to the type system, which compares it regardless of order, so confarg cannot recover what was written once typing has cached an equal spelling, and reaching the difference takes a tie the rank cannot break and one union spelled both ways in one process.
-Rejected: refusing a tie the rank cannot break instead of reading its order, which reaches every union that relies on declaration order today ([Q-13](../../todo/questions/Q-13-where-should-a-union-stop-picking-a-variant-and-refuse.md) weighs it for the struct variants).
+Rejected: refusing a tie the rank cannot break instead of reading its order, which reaches every union that relies on declaration order today (and for the struct variants the maintainer kept the status quo, [a union offers a mapping to every variant](../design-decisions/a-union-offers-a-mapping-to-every-variant.md#a-union-offers-a-mapping-to-every-variant)).
 Precedents: pydantic and jsonargparse read the same `get_args` order and meet the same cache.
 On the example's `Optional[Union[Paint, Color]]`, pydantic 2.14 (smart and `left_to_right` modes) reads `'red'` and jsonargparse 4.53 reads `--x RED` as `Paint.RED`, and both as `Color.RED` once `Optional[Union[Color, Paint]]` was written first.
 

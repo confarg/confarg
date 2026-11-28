@@ -11,7 +11,6 @@ risk: high
 impact: config  # option B changes what two configurations that build today build
 severity: minor  # capped by reach; the symptom alone is critical: a reference reads a value the built field does not hold, with no error
 exotic: true  # a type or a name chosen to collide: two bindings of one generic in one union
-blocked_by: [Q-13]  # whether two bindings of one generic are refused from any mapping is one of the question's cases
 introduced_by: [FEAT-13]  # the first binding types the keys, "as construction tries it first"
 ---
 

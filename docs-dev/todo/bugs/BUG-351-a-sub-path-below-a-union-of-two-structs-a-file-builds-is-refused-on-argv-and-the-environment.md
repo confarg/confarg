@@ -7,7 +7,6 @@ effort: M  # one predicate, but the answer is read by every channel and the dump
 risk: high  # the structural match is shared by every channel; a mistake is silent in all of them
 impact: behavior  # a refusal becomes a build
 severity: minor  # a loud refusal with a workaround: the `class` key, or `--v.class` beside the flag
-blocked_by: [Q-13]  # options B, C and D refuse the file's spelling too, which would make a fix here the opposite of the answer
 introduced_by: [PR-5]  # the initial version's `_value_matches_type`, whose `str` branch takes any string
 ---
 
@@ -19,9 +18,9 @@ A channel disagreeing with another over the same logical value is what [cross-ch
 The workaround is the class key: `--v.class` naming `Port`, or `class: …` in the environment.
 
 A fix direction under the status quo is to let `_refined` rank a token's matches as [a union ranks every value](../../architecture/design-decisions/a-union-ranks-every-value.md#a-union-ranks-every-value) does, which makes argv and the environment build `Port(value=5)` as the file does *(not prototyped)*.
-That is the opposite of what the decision in [Q-13](../questions/Q-13-where-should-a-union-stop-picking-a-variant-and-refuse.md) may settle: its row 3 is this case, and options B, C and D refuse it on every channel, the file included.
-The ticket waits for the answer, then either fixes the token side or refuses the file side.
-It is nowhere in [limitations.md](../../architecture/limitations.md) nor in the union notes as a recorded decision: Q-13's own text lists it as a bug to file under the status quo.
+The question that held this ticket was answered with the status quo ([a union offers a mapping to every variant](../../architecture/design-decisions/a-union-offers-a-mapping-to-every-variant.md#a-union-offers-a-mapping-to-every-variant)), so the token side is the one to fix.
+
+Two bindings of one generic meet the same refinement: under `box: Box[bool] | Box[int]`, a file's `box: {item: 1}` builds `Box(item=1)`, the integer `1` being no `bool`, while `--box.item 1` and `APP_BOX__ITEM=1` are refused as `AmbiguousUnionError … Box, Box`, the token reading as both (run).
 
 Origin: latent since the initial version (PR-5), whose `_value_matches_type` already answered `str` for any string (`isinstance(value, str)`) and `int` for a token that parses as one, to refine a structural match by value types.
 It was written for files, where a value is typed, and a token (`_StrToken`, a `str`) was handled by the `bool`, `int` and `float` branches only, so a `str` field takes every token.
