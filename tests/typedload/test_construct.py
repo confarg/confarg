@@ -374,6 +374,24 @@ class TestOneValueHoldsEachKeyOnce:
                 "tuple[int, int] at 'd': keys '0' and '-2' both name position 0",
                 id="fixed-tuple-patch",
             ),
+            pytest.param(
+                list[int],
+                {"0": 1, 0: 2},
+                "collection at 'd': keys '0' and 0 both name position 0",
+                id="list",
+            ),
+            pytest.param(
+                list[int],
+                {"1": 1, "01": 2, 0: 3},
+                "collection at 'd': keys '1' and '01' both name position 1",
+                id="list-int-reads-leading-zero",
+            ),
+            pytest.param(
+                set[int],
+                {"0": 1, 0: 2},
+                "collection at 'd': keys '0' and 0 both name position 0",
+                id="set",
+            ),
         ],
     )
     def test_two_spellings_of_one_key_are_refused(self, tp: Any, data: dict[Any, Any], message: str) -> None:
@@ -385,6 +403,10 @@ class TestOneValueHoldsEachKeyOnce:
     def test_distinct_positions_in_two_spellings_build(self) -> None:
         """A name and an index naming two positions are two keys (Q-1)."""
         assert construct(_Bug312Pt, {"0": 1, "y": 2}, path=("d",)) == _Bug312Pt(1, 2)
+
+    def test_distinct_positions_of_a_list_build(self) -> None:
+        """Two keys naming two positions are two elements, whatever their spellings."""
+        assert construct(list[int], {"0": 1, 1: 2}, path=("d",)) == [1, 2]
 
     def test_a_union_tries_the_next_variant(self) -> None:
         """Under ``dict[str, str]`` the two spellings are two keys, so that variant holds them."""
