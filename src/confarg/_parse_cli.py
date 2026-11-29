@@ -1034,6 +1034,20 @@ def _require_value(args: Sequence[str], i: int, token: str, usage: str = "<value
         raise ConfargError.missing_value(token, usage)
 
 
+def _value_run(args: Sequence[str], i: int) -> tuple[list[str], int]:
+    """Return the value run starting at *i* in *args*, and the index after it.
+
+    The run is every token from *i* up to the first one :func:`_looks_like_flag` calls a
+    flag, or to the end of *args*; it may be empty. The index returned is never below *i*,
+    and the scan is bounded by ``len(args)``, so a caller advancing by it always terminates.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
+    """
+    end = next((j for j in range(i, len(args)) if _looks_like_flag(args[j])), max(i, len(args)))
+    return list(args[i:end]), end
+
+
 def _fixed_arity_usage(tp: Any) -> str:
     """Return the usage a fixed-arity flag's missing value spells: one placeholder per position.
 
@@ -1190,10 +1204,8 @@ def _strip_argv_prefix(argv: Sequence[str], cli_prefix: str) -> list[str]:
             i = _skip_flag_values(args, i) if _looks_like_flag(token) else i + 1
             continue
         out.append(f"--{token[2:].removeprefix(dot_pfx)}")
-        i += 1
-        while i < len(args) and not _looks_like_flag(args[i]):
-            out.append(args[i])
-            i += 1
+        run, i = _value_run(args, i + 1)
+        out.extend(run)
     return out
 
 
@@ -1344,11 +1356,8 @@ def _consume_config_paths(args: list[str], i: int, key: str, config_flag: str) -
     i += 1
     if i >= len(args) or _looks_like_flag(args[i]):
         raise ConfargError(_missing_config_path_msg(config_flag))
-    pairs: list[tuple[str, str]] = []
-    while i < len(args) and not _looks_like_flag(args[i]):
-        pairs.append((subpath, args[i]))
-        i += 1
-    return i, pairs
+    paths, i = _value_run(args, i)
+    return i, [(subpath, path) for path in paths]
 
 
 def _parse_flag_mode(key: str) -> tuple[list[str], bool, bool]:
@@ -1501,16 +1510,13 @@ def _collect_append_items(  # the flag's spelling and path name it in a refusal
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#a-json-led-value-is-read-by-its-type
     """
-    if i < len(args) and not _looks_like_flag(args[i]) and args[i].startswith("["):
-        parsed = _try_parse_json_list(args[i], spelling, at)
+    run, end = _value_run(args, i)
+    if run and run[0].startswith("["):
+        parsed = _try_parse_json_list(run[0], spelling, at)
         if parsed is not None:
-            return parsed, i + 1
+            return parsed, i + 1  # the array is the one token: the rest of the run is no item
 
-    items: list[Any] = []
-    while i < len(args) and not _looks_like_flag(args[i]):
-        items.append(_read_item(et, args[i], spelling, (*at, len(items))))
-        i += 1
-    return items, i
+    return [_read_item(et, token, spelling, (*at, n)) for n, token in enumerate(run)], end
 
 
 def _merge_append_ops(existing: Any, append_items: list[Any]) -> MergeDict:
@@ -1809,11 +1815,9 @@ def _consume_multi_tokens(ctx: _ParseCtx, i: int, path: list[str]) -> tuple[list
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
-    args = ctx.argv
     tokens = ctx.multi_tokens.setdefault(tuple(path), [])
-    while i < len(args) and not _looks_like_flag(args[i]):
-        tokens.append(args[i])
-        i += 1
+    run, i = _value_run(ctx.argv, i)
+    tokens.extend(run)
     return tokens, i
 
 
@@ -1830,12 +1834,13 @@ def _consume_collection_or_scalar(
     # a `[`-led token that is no JSON being one only where it stands alone before the next
     # flag. The multi-token families below decide the same thing on their accumulated tokens.
     tt = _fixed_seq_types(ft)
-    if tt is not None and i < len(args) and not _looks_like_flag(args[i]):
+    run = _value_run(args, i)[0] if tt is not None else []
+    if run:
         parsed = None
-        if i + 1 == len(args) or _looks_like_flag(args[i + 1]):
-            parsed = _lone_json_value(ft, [args[i]], token, path)
-        elif args[i].startswith("["):
-            parsed = _try_parse_json_list(args[i], token, path)
+        if len(run) == 1:
+            parsed = _lone_json_value(ft, run, token, path)
+        elif run[0].startswith("["):
+            parsed = _try_parse_json_list(run[0], token, path)
         if parsed is not None:
             ctx.write(path, parsed)
             return i + 1
@@ -2141,11 +2146,8 @@ def _config_pairs_in(
 
 
 def _skip_flag_values(argv: Sequence[str], i: int) -> int:
-    """Advance past a flag token at *i* and any following non-flag value tokens."""
-    i += 1
-    while i < len(argv) and not _looks_like_flag(argv[i]):
-        i += 1
-    return i
+    """Advance past a flag token at *i* and its value run (:func:`_value_run`)."""
+    return _value_run(argv, i + 1)[1]
 
 
 def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse loop, vanilla's and the adapters'
