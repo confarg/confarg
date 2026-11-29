@@ -273,6 +273,21 @@ class _CastStructUnionCfg:
 
 
 @dataclass
+class _CastIntMember:
+    """A struct variant whose member is spelled like the ``int`` cast."""
+
+    int: str = ""  # spelled like a cast on purpose
+
+
+@dataclass
+class _CastMemberUnionCfg:
+    """Unions whose struct or taggable-leaf variant holds a member named ``int`` beside the ``int`` variant."""
+
+    u: int | _CastIntMember = 0
+    v: int | UUID = 0
+
+
+@dataclass
 class _CastHolderBase:
     """A base whose subclass declares the struct union as a field of its own (BUG-299, BUG-113)."""
 
@@ -2297,6 +2312,17 @@ class TestCastAdmissionContract:
         flags = populating_loader.registered_flags(_CastHolderCfg, argv=["--item.class", f"{__name__}._CastHolderSub"])
         assert flags is not None
         assert {"item.u.int", "item.u.float"} <= flags
+
+    @pytest.mark.parametrize("field", ["u", "v"])
+    def test_a_cast_word_a_variant_holds_as_a_member_is_described_as_the_member(self, field: str) -> None:
+        """``--u.int`` is the variant's member on every channel, so its help is the member's (BUG-342)."""
+        spec = {s.name: s for s in build_static_flags(_CastMemberUnionCfg)}[f"{field}.int"]
+        assert "Force" not in spec.note
+
+    def test_a_cast_word_a_variant_holds_as_a_member_builds_the_member(self, loader: ConfargLoader) -> None:
+        """What the help describes: the member, the variant tagged."""
+        argv = ["--u.class", f"{__name__}._CastIntMember", "--u.int", "5"]
+        assert loader.load(_CastMemberUnionCfg, argv=argv, env={}).u == _CastIntMember(int="5")
 
     def test_union_refuses_a_cast_beyond_its_own_scalars(self, loader: ConfargLoader) -> None:
         """--b.float 1.5 at str | bool is refused in every front-end (BUG-94)."""
