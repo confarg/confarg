@@ -116,6 +116,11 @@ class _BindConsumer:
         return _SGD()
 
 
+def _produce_opt_class() -> type[_ProduceOpt]:
+    """Return the class itself, for a ``call:`` whose value is a class (FEAT-61)."""
+    return _ProduceOpt
+
+
 def _identity(x: int) -> int:
     """A function importable by its dotted path, to bind arguments to."""
     return x
@@ -240,6 +245,20 @@ class TestFactoryFromDict:
                 _WithAbstractOpt,
                 {"optimizer": f"{_MOD}._ProduceOpt"},
             )
+
+    def test_a_class_object_meets_the_guard_its_path_meets(self):
+        """A class as an object, or returned by a ``call:``, is refused as its path is (BUG-334)."""
+        by_path = f"{_MOD}._ProduceOpt"
+        with pytest.raises(TypeCoercionError) as expected:
+            confarg.build(_WithAbstractOpt, {"optimizer": by_path})
+        for spec in (_ProduceOpt, {"call": f"{_MOD}._produce_opt_class"}):
+            with pytest.raises(TypeCoercionError) as exc_info:
+                confarg.build(_WithAbstractOpt, {"optimizer": spec})
+            assert str(exc_info.value) == str(expected.value)
+
+    def test_a_class_object_that_produces_the_return_type_is_taken(self):
+        """A class object the Callable can use as a factory is taken as it is."""
+        assert confarg.build(_WithConcreteOpt, {"optimizer": _SGD}).optimizer is _SGD
 
     def test_class_key_callable_object_mode(self):
         """The 'class:' dict form instantiates a callable-object and uses the instance."""

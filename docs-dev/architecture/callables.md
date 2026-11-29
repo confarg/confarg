@@ -73,6 +73,7 @@ When the `Callable` declares a concrete return type that the class cannot produc
 A bare `Callable`, `Callable[..., TypeVar]` or special form has nothing to check, so the user is trusted.
 `get_args(Callable[..., None])` reports the return as the object `None` (not `NoneType`), which is why `_unproducible_return` reads the raw args.
 A class named by `bind:` is the same factory with arguments applied, so the same check holds for it.
+A class handed as an object, in `build()` data or as the value of a `call:`, is the same factory, so it meets the same check (`_refuse_unproducible_class`, one site for the path and the object, BUG-334); its name in the message is `module.qualname`, the spelling a path would have had.
 
 ### Call computes a value
 
