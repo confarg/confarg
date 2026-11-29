@@ -1351,11 +1351,21 @@ def _consume_config_paths(args: list[str], i: int, key: str, config_flag: str) -
     Returns (new_i, [(subpath, mount value)]); the value is the raw token -- a local path, a
     URL, or a JSON fragment -- read as an ``__include__`` value by the pipeline
     (docs-dev/architecture/config-files/mounting.md#mounting).
+
+    Raises:
+        ConfargError: When no path follows the flag, or the flag is a ``+`` naming no field
+            (``--config.+``, ``--config.db.+``), refused in the spelling typed: the scan
+            holds *key*, where the mount subpath cannot tell ``--config+`` from ``--config.+``.
     """
     subpath = _config_subpath(key, config_flag)
     i += 1
     if i >= len(args) or _looks_like_flag(args[i]):
         raise ConfargError(_missing_config_path_msg(config_flag))
+    field = subpath.removesuffix(APPEND_SUFFIX)
+    if field != subpath and (not field or field.endswith(".")):
+        typed = f"--{key}"
+        remedy = f"--{config_flag}.fieldname{APPEND_SUFFIX} /path/to/file"
+        raise ConfargError.append_names_no_field(typed, remedy)
     paths, i = _value_run(args, i)
     return i, [(subpath, path) for path in paths]
 

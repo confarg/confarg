@@ -22,7 +22,6 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 | [BUG-176 — A bare optional fixed-arity flag gets a one-value usage line](BUG-176-a-bare-optional-fixed-arity-flag-gets-a-one-value-usage.md) | minor |  | S | low | behavior | PR-77 |
 | [BUG-281 — A method a module publishes off its own instance does not dump as its path](BUG-281-a-method-a-module-publishes-off-its-own-instance-does-not-dump-as-its-path.md) | minor |  | S | medium | behavior | PR-5 |
 | [BUG-287 — An append at the top of a root file for a list-or-struct union crashes](BUG-287-an-append-at-the-top-of-a-root-file-for-a-list-or-struct-union-crashes.md) | minor |  | S | medium | behavior | PR-458 |
-| [BUG-328 — The append mount naming no field echoes `--config.+` as `--config+`](BUG-328-the-append-mount-naming-no-field-echoes-config-dot-plus-as-config-plus.md) | minor |  | S | low | behavior | PR-209 |
 | [BUG-334 — A class object under a Callable skips the factory check its path meets](BUG-334-a-class-object-under-a-callable-skips-the-factory-check-its-path-meets.md) | minor |  | S | low | behavior | PR-93 |
 | [BUG-338 — A list keeps the last of two spellings of one index](BUG-338-a-list-keeps-the-last-of-two-spellings-of-one-index.md) | minor |  | S | low | behavior | PR-5 |
 | [BUG-344 — A cast word a dict variant holds as a key is described as a cast](BUG-344-a-cast-word-a-dict-variant-holds-as-a-key-is-described-as-a-cast.md) | minor |  | S | low | behavior | PR-91, BUG-94 |
