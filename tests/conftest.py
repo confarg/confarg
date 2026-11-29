@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from tests._loaders import ConfargLoader
 
 import pytest
+from hypothesis import settings
 from hypothesis import strategies as st
 
 from confarg._sources import _SCHEME_READERS
@@ -35,6 +36,11 @@ from tests._loaders import (
     SPACE_SEP_LOADERS,
     WHOLE_VALUE_ARITY_LOADERS,
 )
+
+# Hypothesis's default 200 ms per-example deadline is a library default, not a budget any test here states: a
+# loaded machine or `--cov` pushes round trips through files past it and fails them as flaky (REF-119).
+settings.register_profile("confarg", deadline=None)
+settings.load_profile("confarg")
 
 # ---------------------------------------------------------------------------
 # Dynamic single-field dataclass factory

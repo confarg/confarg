@@ -13,7 +13,6 @@ import os
 import re
 import sys
 import threading
-import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import date
@@ -62,6 +61,7 @@ from confarg.exceptions import (
     MissingReferenceError,
     UnsafeExpressionError,
 )
+from tests._work import count_calls
 from tests.conftest import (
     WithDefaults,
 )
@@ -2663,29 +2663,28 @@ class TestResolutionScalesLinearly:
     """Telling a node of pending list ops costs the same whatever the node holds (BUG-264)."""
 
     @staticmethod
-    def _build_time(n: int) -> float:
-        """Return the fastest of three builds of *n* references sitting beside the value they read."""
+    def _build_calls(n: int) -> int:
+        """Return how many Python functions building *n* references sitting beside the value they read starts."""
 
         @dataclass
         class Config:
             d: Any = None
 
         data = {"d": {"host": "h", **{f"r{i}": "${d.host}" for i in range(n)}}}
-        times = []
-        for _ in range(3):
-            start = time.perf_counter()
-            confarg.build(Config, data)
-            times.append(time.perf_counter() - start)
-        return min(times)
+        calls, raised = count_calls(lambda: confarg.build(Config, data))
+        assert raised is None
+        return calls
 
     def test_sibling_references_resolve_in_linear_time(self) -> None:
-        """Eight times the references take about eight times as long, not sixty-four.
+        """Eight times the references take about eight times as many calls, not sixty-four.
+
+        Calls are counted, not timed, so a loaded machine or ``--cov`` does not fail it (REF-119).
 
         Each reference's path crosses the dict holding all of them, which a scan of every key
         made quadratic: the ratio was about 47; linear, it is about 8.
         """
-        ratio = self._build_time(3200) / self._build_time(400)
-        assert ratio < 20, f"3200 references took {ratio:.0f} times as long as 400"
+        ratio = self._build_calls(3200) / self._build_calls(400)
+        assert ratio < 20, f"3200 references took {ratio:.0f} times as many calls as 400"
 
 
 class TestResolutionCopiesOnlyWhatItWrites:
