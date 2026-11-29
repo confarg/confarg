@@ -41,7 +41,7 @@ from confarg._merge import (
     _peek_nested,
     _set_nested,
 )
-from confarg._naming import MergedNaming, named_member_names
+from confarg._naming import MergedNaming
 from confarg._parse_cli import (
     NamingView,
     _appended_element_type,
@@ -52,8 +52,8 @@ from confarg._parse_cli import (
     _field_types,
     _locals_keys,
     _locals_segment_index,
-    _member_names,
     _merge_suffix_on_root,
+    _names_at,
     _open_callable_shorthand,
     _path_unknown,
     _read_json,
@@ -133,17 +133,15 @@ def _env_spelling(target: Any, prefix: list[str], part: str, named: NamingView |
     tag by its own spelling, which the walk downstream compares exactly (BUG-101); else
     the segment lowercased, a dict key or an index the walk reads as it is. A member
     always wins over the tag, as the walk's tag is its fallback. Below a node naming a
-    class, that class's members count (:func:`~confarg._naming.named_member_names`).
+    class, that class's members count (:func:`~confarg._parse_cli._names_at`).
 
     Raises:
         ConfargError: If the segment matches several member spellings, which no
             environment variable can tell apart.
     """
     reached = _field_types(target, prefix, named=named)
-    names = {n for tp in reached for n in _member_names(tp)}
     naming = None if named is None else named(tuple(prefix))
-    if naming is not None:
-        names |= {n for tp in reached for n in named_member_names(tp, naming)}
+    names = set(_names_at(reached, naming))
     matches = sorted(n for n in names if n.lower() == part.lower())
     if len(matches) > 1:
         where = ".".join(prefix) or "the root"

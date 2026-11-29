@@ -65,6 +65,7 @@ from confarg._naming import (
     Named,
     is_arguments,
     named_child,
+    named_member_names,
     named_variant,
     names_something,
     node_at,
@@ -733,20 +734,36 @@ def _member_names(pt: Any) -> list[str]:
             return []
 
 
-def _segment_names_real_field(pt: Any, seg: str) -> bool:
-    """Return True if ``seg`` names a real member of container type ``pt``.
+def _names_at(types: Iterable[Any], naming: Any = None) -> list[str]:
+    """Return the names a node that may be any of *types*, holding *naming*, reads as its members.
+
+    The :func:`_member_names` each type declares, then, where the node names a class, the
+    members of that class (:func:`~confarg._naming.named_member_names`): below a Callable or
+    an ``Any`` its opener's class, whose keys the walk types by its parameters.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key
+    """
+    types = list(types)
+    declared = [n for tp in types for n in _member_names(tp)]
+    named = [] if naming is None else [n for tp in types for n in named_member_names(tp, naming)]
+    return list(dict.fromkeys([*declared, *named]))
+
+
+def _segment_names_real_field(pt: Any, seg: str, naming: Any = None) -> bool:
+    """Return True if ``seg`` names a real member of container type ``pt``, holding *naming*.
 
     Decides "field or reserved word?" for force casts and the locals namespace: a real
-    field of that name always wins. A name :func:`_member_names` lists is one, and every
+    field of that name always wins. A name :func:`_names_at` lists is one, and every
     segment is a real key of a dict, or of a union holding one; lists, sets, tuples,
-    callables, and scalars have no named members (False).
+    callables, and scalars have no named members (False) unless they name a class that has.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#real-field-wins
     """
     if any(_type_kind(branch) is _TypeKind.DICT for branch in _union_branches(pt)):
         return True
-    return seg in _member_names(pt)
+    return seg in _names_at([pt], naming)
 
 
 def _locals_keys(target: Any) -> tuple[str, ...]:
@@ -888,12 +905,14 @@ def detect_force_cast(
         # Root-level cast: only `--json` is meaningful (inject the whole config as a
         # JSON object); scalar casts have no struct to attach to. A real root field
         # named `json` still wins, mirroring the nested rule below.
-        if path[-1] == JSON_CAST_NAME and not _segment_names_real_field(target, path[-1]):
+        root_naming = None if named is None else named(())
+        if path[-1] == JSON_CAST_NAME and not _segment_names_real_field(target, path[-1], root_naming):
             return [], path[-1]
         return path, None
     branch_types = _field_types(target, parent, named=named)
     parent_type = _common_type(branch_types)
-    if parent_type is None or _segment_names_real_field(parent_type, path[-1]):
+    naming = None if named is None else named(tuple(parent))
+    if parent_type is None or _segment_names_real_field(parent_type, path[-1], naming):
         return path, None
     # Each branch is asked what it holds, never the fold: branches that disagree fold to
     # `str`, which holds no other cast, where the variant construction picks may (BUG-214).
@@ -1983,6 +2002,8 @@ def _argv_named_nodes(  # noqa: C901  # one lexical scan of argv, per spelling o
     argv: Sequence[str],
     cli_prefix: str,
     config_flag: str,
+    target: Any,
+    below: MergeDict,
 ) -> frozenset[tuple[str, ...]]:
     """Return the path of every node argv names, deletes or writes a value at, read as written.
 
@@ -1995,13 +2016,19 @@ def _argv_named_nodes(  # noqa: C901  # one lexical scan of argv, per spelling o
     below a node argv writes anyway. A flag outside *cli_prefix* is the host's, or refused
     by the loop: it marks nothing. A value is decoded as the loop decodes it
     (:func:`~confarg._cast.decode_json`); one it would refuse marks its node alone, the
-    refusal being the loop's (BUG-262).
+    refusal being the loop's (BUG-262). A trailing cast word writes its node whole only where
+    :func:`detect_force_cast` reads it as a cast at *target*, typed by what *below* names:
+    a member of the class a lower layer names there is a key below the node (BUG-340).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key
     """
     words = OPENERS
     found: set[tuple[str, ...]] = set()
+
+    def named_below(prefix: tuple[str, ...]) -> Any:
+        node = node_at(below, prefix)
+        return node if names_something(node) else None
 
     def nested(prefix: tuple[str, ...], value: Any) -> None:
         if isinstance(value, list):
@@ -2036,7 +2063,7 @@ def _argv_named_nodes(  # noqa: C901  # one lexical scan of argv, per spelling o
             continue
         if value is None:
             continue
-        cast = path[-1] if path and path[-1] in FORCE_CAST_NAMES else None
+        cast = detect_force_cast(path, target, named_below)[1] if path and path[-1] in FORCE_CAST_NAMES else None
         written = tuple(path[:-1] if cast else path)
         if value.startswith(("{", "[")) or cast == JSON_CAST_NAME:
             try:
@@ -2180,7 +2207,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         at=merge_root(walk_target),
         root_at=merge_root(target),
         below=below or {},
-        argv_named=_argv_named_nodes(argv, cli_prefix, config_flag),
+        argv_named=_argv_named_nodes(argv, cli_prefix, config_flag, walk_target, below or {}),
     )
     config_files: list[tuple[str, str]] = []
     root_json = ctx.root_json  # objects from root `--json`, folded in below fields

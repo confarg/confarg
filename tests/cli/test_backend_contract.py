@@ -9004,6 +9004,75 @@ class TestEnvCastContract:
             loader.load(Nested, argv=[], env={"MYAPP_JSON": "{bad"}, env_prefix="MYAPP_")
 
 
+class _CastNamedParams:
+    """A class whose constructor's parameters are spelled like cast words."""
+
+    def __init__(self, int: str = "", json: dict[str, int] | None = None) -> None:  # noqa: A002  # spelled like a cast on purpose
+        self.int = int
+        self.json = json
+
+    def __call__(self) -> None:
+        """Make an instance a Callable's value."""
+
+
+@dataclass
+class _CastBelowANamingNode:
+    """Nodes reading a spec, whose class key names ``_CastNamedParams``."""
+
+    x: Any = None
+    f: Callable[..., Any] | None = None
+
+
+_CAST_NAMED = f"{__name__}._CastNamedParams"
+
+
+class TestACastWordNamingAMemberOfTheNamedClass:
+    """Below a node naming a class, a member spelled like a cast is the member, as the file reads it (BUG-340)."""
+
+    @pytest.mark.parametrize(
+        ("field", "key", "value", "expected"),
+        [
+            pytest.param("x", "int", "5", {"int": "5", "json": None}, id="int-below-any"),
+            pytest.param("x", "json", '{"k": 1}', {"int": "", "json": {"k": 1}}, id="json-below-any"),
+            pytest.param("f", "json", '{"k": 1}', {"int": "", "json": {"k": 1}}, id="json-below-callable"),
+        ],
+    )
+    @pytest.mark.parametrize("channel", ["argv", "env", "file-named"])
+    def test_the_member_wins(  # noqa: PLR0913, PLR0917  # the cases' four columns, the channel and the loader
+        self,
+        loader: ConfargLoader,
+        tmp_json,
+        channel: str,
+        field: str,
+        key: str,
+        value: str,
+        expected: dict[str, Any],
+    ) -> None:
+        """``--x.class C --x.int 5`` builds ``C(int='5')``, as ``{x: {class: C, int: '5'}}`` does."""
+        if channel == "argv":
+            argv, env, files = [f"--{field}.class", _CAST_NAMED, f"--{field}.{key}", value], {}, []
+        elif channel == "env":
+            argv, env, files = (
+                [],
+                {f"APP_{field.upper()}__CLASS": _CAST_NAMED, f"APP_{field.upper()}__{key.upper()}": value},
+                [],
+            )
+        else:
+            argv, env, files = [f"--{field}.{key}", value], {}, [tmp_json(json.dumps({field: {"class": _CAST_NAMED}}))]
+        built = loader.load(_CastBelowANamingNode, argv=argv, env=env, env_prefix="APP_", files=files)
+        assert type(getattr(built, field)) is _CastNamedParams
+        assert vars(getattr(built, field)) == expected
+
+    def test_the_file_spelling_is_the_reference(self, loader: ConfargLoader, tmp_json) -> None:
+        """No cast word in a file: the key is the member."""
+        path = tmp_json(json.dumps({"x": {"class": _CAST_NAMED, "int": "5"}}))
+        assert vars(loader.load(_CastBelowANamingNode, argv=[], env={}, files=[path]).x) == {"int": "5", "json": None}
+
+    def test_a_cast_below_an_any_naming_nothing_stays_a_cast(self, loader: ConfargLoader) -> None:
+        """``--x.int 5`` on a bare ``Any`` still pins the int (BUG-324)."""
+        assert loader.load(_CastBelowANamingNode, argv=["--x.int", "5"], env={}).x == 5
+
+
 # ---------------------------------------------------------------------------
 # Whole-value flags (a bare ``--<field> '{...}'`` assigning an object in one token)
 # ---------------------------------------------------------------------------
