@@ -722,38 +722,31 @@ def _member_names(pt: Any) -> list[str]:
     here -- a namedtuple index, a sequence index, a dict key -- and neither does a
     callable's sub-key, for none of those is a declared name.
     """
-    pt = _resolve_type(pt)
-    if _is_union(pt):
-        return list(dict.fromkeys(n for v in _union_args_no_none(pt) for n in _member_names(v)))
-    if _is_namedtuple(pt):
-        return list(_namedtuple_fields(pt))
-    if _is_struct(pt):
-        return _struct_member_names(pt)
-    return []
+    match _type_kind(pt):
+        case _TypeKind.UNION:
+            return list(dict.fromkeys(n for v in _union_branches(pt) for n in _member_names(v)))
+        case _TypeKind.NAMEDTUPLE:
+            return list(_namedtuple_fields(_resolve_type(pt)))
+        case _TypeKind.STRUCT | _TypeKind.TAGGABLE_LEAF:
+            return _struct_member_names(_resolve_type(pt))
+        case _:
+            return []
 
 
 def _segment_names_real_field(pt: Any, seg: str) -> bool:
     """Return True if ``seg`` names a real member of container type ``pt``.
 
     Decides "field or reserved word?" for force casts and the locals namespace: a real
-    field of that name always wins.  Structs, namedtuples, and (recursively) union
-    variants are checked for a matching field; for dicts every segment is a real key;
-    lists, sets, tuples, callables, and scalars have no named members (False).
+    field of that name always wins. A name :func:`_member_names` lists is one, and every
+    segment is a real key of a dict, or of a union holding one; lists, sets, tuples,
+    callables, and scalars have no named members (False).
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#real-field-wins
     """
-    if seg == _defaults.CLASS_KEY:
+    if any(_type_kind(branch) is _TypeKind.DICT for branch in _union_branches(pt)):
         return True
-    pt = _resolve_type(pt)
-    if _is_union(pt):
-        return any(_segment_names_real_field(_resolve_type(v), seg) for v in _union_args_no_none(pt))
-    if _is_struct(pt):
-        return _struct_member_type(pt, seg) is not None
-    if _is_namedtuple(pt):
-        return seg in _namedtuple_fields(pt)
-    # dicts accept any key (real member); lists/sets/tuples/callables/scalars do not.
-    return bool(_is_dict(pt))
+    return seg in _member_names(pt)
 
 
 def _locals_keys(target: Any) -> tuple[str, ...]:
@@ -772,11 +765,7 @@ def _locals_keys(target: Any) -> tuple[str, ...]:
     """
     tp = _resolve_type(target)
     beside = [b for b in _union_branches(tp) if _is_struct(b)] if _root_kind(tp).sets_whole else [tp]
-    return tuple(
-        key
-        for key in _defaults.LOCALS_KEYS
-        if key != _defaults.CLASS_KEY and not any(_segment_names_real_field(b, key) for b in beside)
-    )
+    return tuple(key for key in _defaults.LOCALS_KEYS if not any(_segment_names_real_field(b, key) for b in beside))
 
 
 def _locals_keys_nested(*types: Any) -> tuple[str, ...]:

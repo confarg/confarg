@@ -32,7 +32,7 @@
 ## Real field wins
 
 A reserved word never shadows a real member: a field named `json` beats the `.json` cast, a field named `locals` beats the locals namespace.
-One predicate decides it everywhere, `_segment_names_real_field`: the class key, structs (a subclass-only field included), namedtuples and (recursively) union variants are checked for the name; dicts accept any key so the name is always real there; lists, sets, tuples, callables and scalars have no named members, so the word is reserved.
+One predicate decides it everywhere, `_segment_names_real_field`, over the one listing of a node's declared names, `_member_names`, which dispatches on `_type_kind` (REF-71): structs (a subclass-only field included, as `_struct_member_type` answers it), taggable leaves, namedtuples and (recursively) union variants list their names; dicts accept any key so the name is always real there, in a union holding one too; lists, sets, tuples, callables and scalars have no named members, so the word is reserved.
 The CLI asks it of the walk target, so a dict *root*, whose keys no flag addresses, leaves `json` to the root cast ([cli_prefix](cli-prefix.md#a-non-struct-root-is-set-whole)).
 The environment, which cannot tell spellings apart by case, asks it of the member the segment names case-insensitively, so a field `Json` wins over `APP_N__JSON`'s cast, as a member wins over the class key there ([environment parsing](../environment-parsing.md#a-variable-spells-every-cast-its-flag-spells)).
 
@@ -42,7 +42,7 @@ The class key needs no such rule: `class` is a Python keyword, so no member can 
 When the key's spelling was configurable, a member spelled like a custom one won over it (BUG-102, BUG-103), a shadowed tag warned on use, and `dump()` wrote no tag over the member's value (BUG-302, BUG-303).
 The walk asks "member first, class key fallback" (`_walk_path` advances before it falls back to the class key, and every question about a path, `_resolve_field_type`, `_addresses_callable_key` and `_is_collection_patch_path` alike, reads that one walk).
 The union's structural check reads a variant's keys through one helper, `typedload._construct._field_keys`, at the variant and at a nested struct value alike (BUG-107).
-The class key counts as a member for the casts and the locals (`_segment_names_real_field` answers it so).
+The predicate is asked only of cast words and the locals names, none of which is spelled `class`, so it answers nothing about the class key: until REF-71 it counted the key as a member everywhere, a branch no caller reached.
 
 ### Every class a node may build counts
 
