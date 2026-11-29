@@ -637,6 +637,86 @@ class TestLocalsInAnAppendedItem:
             confarg.load(Items, argv=["--config.items+", str(rows)], env={})
 
 
+@dataclass
+class Pair:
+    """A block whose ``v`` reads a local the block declares."""
+
+    v: int = 0
+    w: int = 0
+
+
+@dataclass
+class Holder:
+    """A list element holding the block one level down."""
+
+    sub: Pair = dc_field(default_factory=Pair)
+
+
+@dataclass
+class Holders:
+    """Root holding the list."""
+
+    items: list[Holder] = dc_field(default_factory=list)
+
+
+#: One layer appending an item that declares a local, and refining the block holding it.
+_APPEND_AND_PATCH = "items:\n  __append__:\n    - sub: {locals: {n: 1}, v: '${.locals.n}'}\n  '0': {sub: {w: 2}}\n"
+_DECLARED_ITEM = "items:\n  - sub: {locals: {n: 1}, v: '${.locals.n * 2}'}\n"
+
+
+class TestAPatchBesideTheItemItRefines:
+    """An index patch meets the item its own layer's op holds as the merge combines them (BUG-339)."""
+
+    def test_a_local_the_file_declares_beside_its_patch_is_overridden(self, tmp_path: Path) -> None:
+        """The patch refines ``sub``; the namespace below it stays the file's declaration."""
+        cfg = write(tmp_path, "c.yaml", _APPEND_AND_PATCH)
+        result = confarg.load(Holders, argv=["--items.0.sub.locals.n", "5"], env={}, files=[cfg])
+        assert result.items == [Holder(Pair(v=5, w=2))]
+
+    def test_the_environment_overrides_it_alike(self, tmp_path: Path) -> None:
+        """The same override spelled by a variable."""
+        cfg = write(tmp_path, "c.yaml", _APPEND_AND_PATCH)
+        env = {"APP_ITEMS__0__SUB__LOCALS__N": "5"}
+        result = confarg.load(Holders, argv=[], env=env, env_prefix="APP_", files=[cfg])
+        assert result.items == [Holder(Pair(v=5, w=2))]
+
+    def test_an_append_and_a_patch_mounted_from_argv_are_one_layer(self, tmp_path: Path) -> None:
+        """``--config.items+`` and ``--config.items.0`` merge into the one config layer."""
+        frag = write(tmp_path, "frag.yaml", "sub: {locals: {n: 1}, v: '${.locals.n}'}\n")
+        patch = write(tmp_path, "patch.yaml", "sub: {w: 2}\n")
+        argv = ["--config.items+", str(frag), "--config.items.0", str(patch), "--items.0.sub.locals.n", "5"]
+        assert confarg.load(Holders, argv=argv, env={}).items == [Holder(Pair(v=5, w=2))]
+
+    def test_an_item_a_channel_appends_declares_nothing_beside_a_patch(self) -> None:
+        """A patch beside the appended item does not hide its namespace from the check."""
+        blob = '{"sub": {"locals": {"n": 1}, "v": "${.locals.n}"}}'
+        with pytest.raises(LocalsError, match=r"items\.0\.sub\.locals\.n.*declared by no configuration file"):
+            confarg.load(Holders, argv=["--items+", blob, "--items.0.sub.w", "2"], env={})
+
+    def test_an_undeclared_local_beside_a_patched_one_is_refused(self, tmp_path: Path) -> None:
+        """The item's own keys are checked where the patch writes the same namespace."""
+        cfg = write(tmp_path, "c.yaml", _DECLARED_ITEM)
+        items = '[{"sub": {"locals": {"n": 3, "zz": 1}, "v": "${.locals.n * 2}"}}]'
+        with pytest.raises(LocalsError, match=r"items\.0\.sub\.locals\.zz"):
+            confarg.load(Holders, argv=["--items", items, "--items.0.sub.locals.n", "5"], env={}, files=[cfg])
+
+    @pytest.mark.parametrize("channel", ["argv", "env"])
+    def test_an_override_the_item_and_the_patch_both_write_is_coerced_where_the_merge_reads_it(
+        self,
+        tmp_path: Path,
+        channel: str,
+    ) -> None:
+        """``5`` is the declared int, so ``n * 2`` multiplies rather than repeats the string."""
+        cfg = write(tmp_path, "c.yaml", _DECLARED_ITEM)
+        items = '[{"sub": {"locals": {"n": 3}, "v": "${.locals.n * 2}"}}]'
+        if channel == "argv":
+            result = confarg.load(Holders, argv=["--items", items, "--items.0.sub.locals.n", "5"], env={}, files=[cfg])
+        else:
+            env = {"APP_ITEMS": items, "APP_ITEMS__0__SUB__LOCALS__N": "5"}
+            result = confarg.load(Holders, argv=[], env=env, env_prefix="APP_", files=[cfg])
+        assert result.items == [Holder(Pair(v=10))]
+
+
 class TestALocalsOpReadsAsItsList:
     """A list op a file leaves pending inside a namespace is the list it makes."""
 

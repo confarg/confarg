@@ -9896,6 +9896,40 @@ n: ${locals.k * 2}
         result = loader.load(_LocalsInAUnion, argv=["--item.class", tag, "--item.locals", "7"], env={})
         assert result.item == _LocalsOwningVariant(locals=7)
 
+    def test_a_local_beside_a_patch_of_its_own_layer_is_overridden_everywhere(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+    ) -> None:
+        """A file appending an item and refining it keeps the item's namespace declared (BUG-339)."""
+        cfg = tmp_yaml(
+            "items:\n  __append__:\n    - sub: {locals: {n: 1}, v: '${.locals.n}'}\n  '0': {sub: {w: 2}}\n",
+        )
+        result = loader.load(_LocalsHolders, argv=["--config", str(cfg), "--items.0.sub.locals.n", "5"], env={})
+        assert result.items == [_LocalsHolder(_LocalsPair(v=5, w=2))]
+
+
+@dataclass
+class _LocalsPair:
+    """A block whose ``v`` reads a local the block declares."""
+
+    v: int = 0
+    w: int = 0
+
+
+@dataclass
+class _LocalsHolder:
+    """A list element holding the block one level down."""
+
+    sub: _LocalsPair = dataclasses_field(default_factory=_LocalsPair)
+
+
+@dataclass
+class _LocalsHolders:
+    """Root holding the list."""
+
+    items: list[_LocalsHolder] = dataclasses_field(default_factory=list)
+
 
 # ---------------------------------------------------------------------------
 # Questions about a path, asked across a union's branches

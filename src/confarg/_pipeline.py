@@ -39,6 +39,7 @@ from confarg._merge import (
     _DeleteSentinel,
     _drop_deleted_bases,
     _holds_list_ops,
+    _merge_existing_value,
     _resolve_index,
     _to_append_list,
 )
@@ -310,18 +311,66 @@ class _LayerReading:
     ) -> None:
         """Lay each index patch *node* holds over the item of *working* it reaches, in place.
 
+        The patch refines the item as the merge refines it, through
+        :func:`~confarg._merge._merge_existing_value`; a placeholder for a lower layer's item
+        takes the patch as it is. Over a layer that only overrides, each namespace the patch
+        holds is then put back as its very dict (:meth:`_keep_namespaces`), since the combined
+        value is a copy the checks would coerce in vain.
+
         Raises:
             ConfargError: If an index reaches no item.
             ValueError: If a key spells no index.
+
+        Dev Notes:
+            docs-dev/architecture/locals.md#a-namespace-in-an-item-a-list-op-holds
         """
         spelled = ".".join(path)
         for k, v in node.items():
             if isinstance(k, ListOp):
                 continue
             index = _resolve_index(int(k), len(working), spelled, "patch")
-            patch = self.read(v, None, [*path, str(index)], self._step(states, path, str(index)))
+            at = [*path, str(index)]
+            reached = self._step(states, path, str(index))
+            patch = self.read(v, None, at, reached)
             item = working[index]
-            working[index] = {**item, **patch} if isinstance(item, dict) and isinstance(patch, dict) else patch
+            if item is _BELOW:
+                working[index] = patch
+                continue
+            combined = _merge_existing_value(item, patch, spelled, _SHAPE)
+            working[index] = combined if self.declaring else self._keep_namespaces(combined, patch, at, reached)
+
+    def _keep_namespaces(self, combined: Any, patch: Any, path: list[str], states: list[_WalkState]) -> Any:
+        """Return *combined*, at *path*, holding each namespace *patch* holds as *patch*'s very dict.
+
+        Where the item below the patch held the namespace too, the keys only the item wrote are
+        laid into the patch's dict first, so they are checked and coerced with the rest; the
+        merge, which combines the two, reads the same values from it.
+        """
+        if combined is patch or not (isinstance(combined, dict) and isinstance(patch, dict)):
+            return combined
+        keys = _locals_keys_reached(states, self.target, depth=len(path))
+        naming = combined if names_something(combined) else None
+        for k, v in patch.items():
+            if isinstance(k, ListOp) or k not in combined:
+                continue
+            if k in keys:
+                _lay_missing_keys(v, combined[k])
+                combined[k] = v
+            else:
+                below = self._step(states, path, str(k), naming)
+                combined[k] = self._keep_namespaces(combined[k], v, [*path, str(k)], below)
+        return combined
+
+
+def _lay_missing_keys(into: Any, source: Any) -> None:
+    """Write into the dict *into*, at every depth, each key of the dict *source* it does not hold."""
+    if not (isinstance(into, dict) and isinstance(source, dict)) or into is source:
+        return
+    for key, value in source.items():
+        if key not in into:
+            into[key] = value
+        else:
+            _lay_missing_keys(into[key], value)
 
 
 def _below_at(below: Any, key: Any) -> Any:
