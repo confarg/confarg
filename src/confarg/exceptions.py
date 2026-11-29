@@ -208,6 +208,20 @@ def _field_not_found(path: str) -> str:
     return f"field '{path}' not found"
 
 
+def _help_hint(token: str) -> str:
+    """Return a sentence pointing at the CLI adapters when the refused *token* asks for help, else ``""``.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/front-ends-converge-in-three-layers.md#front-ends-converge-in-three-layers
+    """
+    if token not in ("--help", "-h"):
+        return ""
+    return (
+        " Vanilla load() has no --help: a CLI adapter (confarg.cli.argparse, confarg.cli.click, confarg.cli.typer"
+        " or confarg.cli.cyclopts) registers the flags with your parser, which provides help and completion."
+    )
+
+
 def _keyed_by_classes(dict_path: str, whole: str) -> str:
     """Return why a segment below the dict keyed by classes at *dict_path* names no key, and how to set it, as a clause.
 
@@ -1502,7 +1516,9 @@ class UnknownArgumentError(ConfargError):
     @classmethod
     def no_such_field(cls, token: str, path: Sequence[str]) -> UnknownArgumentError:
         """Return an error for a flag whose dotted path names no field of the target."""
-        return cls(f"Unknown argument: {token!r} ({_field_not_found('.'.join(path))})")
+        message = f"Unknown argument: {token!r} ({_field_not_found('.'.join(path))})"
+        hint = _help_hint(token)
+        return cls(f"{message}.{hint}" if hint else message)
 
     @classmethod
     def missing_field_name(cls, after: str) -> UnknownArgumentError:
@@ -1527,7 +1543,7 @@ class UnknownArgumentError(ConfargError):
     @classmethod
     def wrong_prefix(cls, token: str, cli_prefix: str) -> UnknownArgumentError:
         """Return an error for a flag that does not carry the required ``cli_prefix``."""
-        return cls(f"Unknown argument: {token!r}. Expected arguments to start with --{cli_prefix}.")
+        return cls(f"Unknown argument: {token!r}. Expected arguments to start with --{cli_prefix}.{_help_hint(token)}")
 
     @classmethod
     def bare_prefix_on_struct_root(cls, token: str, cli_prefix: str) -> UnknownArgumentError:
@@ -1573,7 +1589,8 @@ class UnknownArgumentError(ConfargError):
         tokens than its arity takes -- the same surplus, named the same way.
         """
         return cls(
-            f"Unexpected positional argument: {token!r}. All arguments must be named flags (e.g. --fieldname value).",
+            f"Unexpected positional argument: {token!r}. All arguments must be named flags (e.g. --fieldname value)."
+            f"{_help_hint(token)}",
         )
 
 

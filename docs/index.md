@@ -90,3 +90,6 @@ It can handle, among other things:
 
 `confarg` relies on command-line arguments to assign values to the configuration.
 However, there are already a rich offer of great CLI libraries out there, and `confarg` takes the approach of integrating with them, including providing tab-completion when possible.
+
+Plain `confarg.load()` reads every flag but lists none, so `--help` is refused.
+`--help` and shell completion come from your CLI library: an adapter for `argparse`, `click`, `typer` or `cyclopts` registers the configuration's flags with it.

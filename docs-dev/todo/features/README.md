@@ -18,7 +18,6 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 | [FEAT-5 — Optional structural validation right after `merge()`](FEAT-5-structural-validation-after-merge.md) | minor |  | S | low | behavior |
 | [FEAT-26 — The expression whitelist is not documented for users](FEAT-26-the-expression-whitelist-is-not-documented-for-users.md) | minor |  | S | low | none |
 | [FEAT-70 — An application cannot have confarg read its flags and hand back the rest](FEAT-70-an-application-cannot-have-confarg-read-its-flags-and-hand-back-the-rest.md) | minor |  | S | low | none |
-| [FEAT-76 — The user docs never say vanilla `load()` has no `--help`](FEAT-76-the-user-docs-never-say-vanilla-load-has-no-help.md) | minor |  | S | low | behavior |
 | [FEAT-7 — Lazy resolution between `merge` and `build`](FEAT-7-lazy-resolution-merge-to-build.md) | minor |  | M | high | behavior |
 | [FEAT-8 — Value provenance](FEAT-8-value-provenance.md) | minor |  | M | high | behavior |
 | [FEAT-15 — No way to inspect the flags of a class the tag has not named yet](FEAT-15-inspect-flags-of-unnamed-class.md) | minor |  | M | low | behavior |

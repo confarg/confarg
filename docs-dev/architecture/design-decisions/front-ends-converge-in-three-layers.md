@@ -17,6 +17,10 @@ The layers describe the adapters, which serve a **foreground** configuration: on
 A **background** configuration, always loaded and the same across an application's commands, needs neither.
 It is better read off argv ahead of the host's parser, by vanilla's grammar and with no registration, the rest handed to the host; that entry is not built, and is on the [features board](../../todo/features/README.md).
 
+Vanilla `load()` has no help of its own: help and completion are the host's, so they come with an adapter.
+A `--help` or `-h` it refuses, naming no field, therefore names the adapters in its message (`exceptions._help_hint`, on the three refusals such a token meets), rather than leaving a newcomer with a missing field `help`; a field named `help` keeps the flag.
+Precedent: git and pip name the alternative in their unknown-option errors.
+
 ## Capability
 
 The list is closed, so that it is read neither wider nor narrower than it is:
