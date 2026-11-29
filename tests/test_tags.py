@@ -182,6 +182,15 @@ class _SelfHolder:
     node: _SelfNode = field(default_factory=_SelfNode)
 
 
+@dataclass
+class _SpecHolder:
+    """Fields whose class key opens a callable spec, beside one holding it as data."""
+
+    tool: Callable[..., Any] | None = None
+    anything: Any = None
+    labels: dict[str, str] = field(default_factory=dict)
+
+
 class TestTagsFromConfig:
     """Tests for _tags_from_config."""
 
@@ -209,6 +218,19 @@ class TestTagsFromConfig:
         """Test that an empty merged config yields an empty tags dict."""
         tags = _tags_from_config({}, _AppConfig, prefix="")
         assert tags == {}
+
+    def test_a_spec_s_class_key_is_collected(self) -> None:
+        """A Callable's and an ``Any``'s class key name the class construction builds, as argv's do (BUG-341).
+
+        The scan collected the key on a struct and a union of several variants only, so the
+        module a spec in a lower layer names stayed unloaded until construction.
+        """
+        merged: MergeDict = {
+            "tool": {"class": "pkg.Tool"},
+            "anything": {"class": "pkg.Thing"},
+            "labels": {"class": "pkg.Entry"},
+        }
+        assert _tags_from_config(merged, _SpecHolder, prefix="") == {"tool": "pkg.Tool", "anything": "pkg.Thing"}
 
     def test_uses_given_prefix(self) -> None:
         """Test that a non-empty prefix is applied when resolving tags."""

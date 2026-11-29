@@ -10298,6 +10298,49 @@ class TestUnimportedSubclassContract:
         assert flags is not None
         assert {"handler.class", "handler.path"} <= flags
 
+    @pytest.mark.parametrize("spec_field", ["tool", "anything"])
+    def test_a_spec_a_file_names_imports_its_module_before_registration(
+        self,
+        populating_loader: ConfargLoader,
+        spec_field: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A Callable's or an ``Any``'s class key in a --config file is imported as argv's is (BUG-341).
+
+        The file scan collected a class key only on a struct or a union of several variants, so
+        the module a spec's class lives in stayed unloaded, and a subclass it declares had no
+        flags, where the same key on argv registers them.
+        """
+        base, plug = f"_bug341_base_{spec_field}", f"_bug341_plug_{spec_field}"
+        (tmp_path / f"{base}.py").write_text(
+            "from collections.abc import Callable\nfrom dataclasses import dataclass, field\n"
+            "from typing import Any\n\n\n"
+            "@dataclass\nclass Handler:\n    name: str = 'base'\n\n\n"
+            "@dataclass\nclass Config:\n    handler: Handler = field(default_factory=Handler)\n"
+            "    tool: Callable[..., Any] | None = None\n    anything: Any = None\n",
+            newline="\n",
+        )
+        (tmp_path / f"{plug}.py").write_text(
+            f"from dataclasses import dataclass\nfrom {base} import Handler\n\n\n"
+            "@dataclass\nclass FileHandler(Handler):\n    path: str = '/var/log/a'\n\n\n"
+            "class Tool:\n    def __init__(self, k: int = 0) -> None:\n        self.k = k\n",
+            newline="\n",
+        )
+        monkeypatch.syspath_prepend(str(tmp_path))
+        for name in (base, plug):
+            monkeypatch.delitem(sys.modules, name, raising=False)
+        config = __import__(base).Config
+        cfg = tmp_path / "app.json"
+        cfg.write_text(json.dumps({spec_field: {"class": f"{plug}.Tool"}}), newline="\n")
+        try:
+            flags = populating_loader.registered_flags(config, argv=["--config", str(cfg)])
+        finally:
+            for name in (base, plug):
+                sys.modules.pop(name, None)
+        assert flags is not None
+        assert "handler.path" in flags
+
     def test_root_level_tag(self, loader: ConfargLoader, plugin_pair: Any) -> None:
         """A bare --class selects an unimported subclass for a root target too."""
         base, plug = plugin_pair(4)
