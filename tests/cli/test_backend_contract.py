@@ -390,6 +390,23 @@ class _WithOptionalIntPair:
 
 
 @dataclass
+class _ShapeInner:
+    a: int = 0
+
+
+@dataclass
+class _WithManyShapes:
+    """Unions with a sequence variant and no varlen one, whose bare flag spells every shape it takes (BUG-176)."""
+
+    two_or_three: tuple[int, int] | tuple[int, int, int] = (0, 0)
+    pair_or_int: tuple[int, int] | int = 0
+    pair_or_inner: tuple[int, int] | _ShapeInner | None = None
+    pair_or_map: tuple[int, int] | dict[str, int] | None = None
+    pair_or_fn: tuple[str, str] | Callable[[], int] | None = None
+    same_twice: tuple[int, int] | tuple[str, str] = (0, 0)
+
+
+@dataclass
 class _WithPointMap:
     """Fixed-arity values under dict keys, set through a subkey flag."""
 
@@ -1178,22 +1195,52 @@ class TestFixedSequenceContract:
         cfg = loader.load(_WithOptionalPoint, argv=["--pair", '{"x": 13, "y": 42}'], env={})
         assert cfg.pair == _Point(x=13, y=42)
 
-    def test_optional_tuple_bare_flag_is_a_missing_value(self, loader: ConfargLoader) -> None:
-        """A bare --pair on tuple[int, int] | None is the union's missing value (BUG-61).
+    @pytest.mark.parametrize(
+        ("target", "usage"),
+        [
+            (_WithOptionalIntPair, "--pair <value> <value>"),
+            (_WithOptionalPoint, "--pair <x> <y>"),
+        ],
+        ids=["tuple", "namedtuple"],
+    )
+    def test_optional_fixed_arity_bare_flag_usage_spells_every_position(
+        self,
+        loader: ConfargLoader,
+        target: type,
+        usage: str,
+    ) -> None:
+        """A bare optional fixed-arity flag is a missing value whose usage names its positions.
 
-        To the vanilla parser the field is a union with a sequence variant and no
-        varlen one, so the empty token run can build nothing. The adapters' collector
-        routes the optional field through the same shaper instead of storing ``[]``,
-        and the bare occurrence now stands bare, so the clicklike parsers drop it for
-        the collector to refuse rather than exiting with their own error (BUG-79).
+        To the vanilla parser the field is a union with a sequence variant and no varlen
+        one, so the empty token run can build nothing (BUG-61). The adapters' parse routes
+        the optional field through the same shaper instead of storing ``[]``, and the bare
+        occurrence stands bare, so the clicklike parsers leave it for confarg to refuse
+        rather than exiting with their own error (BUG-79). The usage line spells every
+        position, as the plain spelling's does (BUG-176).
         """
-        with pytest.raises(ConfargError, match=re.escape("Missing value for '--pair'")):
-            loader.merge(_WithOptionalIntPair, argv=["--pair"], env={})
+        with pytest.raises(ConfargError) as excinfo:
+            loader.merge(target, argv=["--pair"], env={})
+        assert str(excinfo.value) == f"Missing value for '--pair'. Usage: {usage}"
 
-    def test_optional_namedtuple_bare_flag_is_a_missing_value(self, loader: ConfargLoader) -> None:
-        """A bare --pair on _Point | None is refused the same way (BUG-61)."""
-        with pytest.raises(ConfargError, match=re.escape("Missing value for '--pair'")):
-            loader.merge(_WithOptionalPoint, argv=["--pair"], env={})
+    @pytest.mark.parametrize(
+        ("flag", "usage"),
+        [
+            ("two_or_three", "<value> <value> | --two_or_three <value> <value> <value>"),
+            ("pair_or_int", "<value> <value> | --pair_or_int <value>"),
+            ("pair_or_inner", "<value> <value> | --pair_or_inner <json>"),
+            ("pair_or_map", "<value> <value> | --pair_or_map <json>"),
+            ("pair_or_fn", "<value> <value> | --pair_or_fn <value>"),
+            ("same_twice", "<value> <value>"),
+        ],
+    )
+    def test_union_bare_flag_usage_spells_every_shape(self, loader: ConfargLoader, flag: str, usage: str) -> None:
+        """A bare union flag lists each shape its variants take, in their order, once each (BUG-176).
+
+        A fixed arity spells its positions, an object-only variant ``<json>``, any other one ``<value>``.
+        """
+        with pytest.raises(ConfargError) as excinfo:
+            loader.merge(_WithManyShapes, argv=[f"--{flag}"], env={})
+        assert str(excinfo.value) == f"Missing value for '--{flag}'. Usage: --{flag} {usage}"
 
     def test_optional_tuple_token_run_is_stored_raw(self, space_sep_loader: ConfargLoader) -> None:
         """The union branch stores the run as raw tokens; build() judges the arity (BUG-61)."""

@@ -366,18 +366,20 @@ class ConfargError(Exception):
         )
 
     @classmethod
-    def missing_value(cls, token: str, usage: str = "<value>") -> ConfargError:
+    def missing_value(cls, token: str, usage: tuple[str, ...] = (_defaults.VALUE_PLACEHOLDER,)) -> ConfargError:
         """Return the error for a value-taking flag that argv left without its value.
 
-        The one spelling of the message, for the six sites that raise it: every
+        The one spelling of the message, for every site that raises it: every
         value-consuming branch of the vanilla parser, and the adapters' own check for a
-        multi-token flag the framework never saw. *usage* names the shape the flag wants
-        when it is not a plain value -- ``'<json>'`` for a JSON cast.
+        multi-token flag the framework never saw. *usage* holds the shapes the flag takes,
+        as ``_parse_cli._usage_shapes`` spells them; each is laid out as a whole invocation,
+        the alternatives ``|``-separated (``--x <value> <value> | --x <json>``).
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-whole-value-flag-needs-its-value.md#a-whole-value-flag-needs-its-value
         """
-        return cls(f"Missing value for {token!r}. Usage: {token} {usage}")
+        spelled = " | ".join(f"{token} {shape}" for shape in usage)
+        return cls(f"Missing value for {token!r}. Usage: {spelled}")
 
     @classmethod
     def unresolved_expression(cls, path: FieldPath, expression: str) -> ConfargError:
@@ -710,7 +712,7 @@ class MissingFieldError(ConfargError):
             segments = (JSON_CAST_NAME,) if self._in_root_value else self._path
             flag = ".".join(str(segment) for segment in segments)
             flag = f"{self._cli_prefix}.{flag}" if self._cli_prefix else flag
-            usage = f"--{flag} <json>" if self._in_root_value else f"--{flag}"
+            usage = f"--{flag} {_defaults.JSON_PLACEHOLDER}" if self._in_root_value else f"--{flag}"
             message = (
                 f"Missing required field '{_spell_field_path(self._path)}' of type {self._field_type}. "
                 f"Set it via CLI ({usage}), environment variable, or config file."
@@ -722,7 +724,11 @@ class MissingFieldError(ConfargError):
                     " from __get__ when its instance is None, or raise AttributeError there."
                 )
         else:
-            usage = f"--{self._cli_prefix} <value>" if self._cli_prefix else f"--{JSON_CAST_NAME} <json>"
+            usage = (
+                f"--{self._cli_prefix} {_defaults.VALUE_PLACEHOLDER}"
+                if self._cli_prefix
+                else f"--{JSON_CAST_NAME} {_defaults.JSON_PLACEHOLDER}"
+            )
             message = (
                 f"No value provided for target type {self._field_type}."
                 f" Provide a value via CLI flag ({usage}), environment variable, or config file."
@@ -1576,7 +1582,7 @@ class UnknownArgumentError(ConfargError):
             deletes=deletes,
             kind=kind,
             field=f"--{cli_prefix}.<field>",
-            whole=f"--{cli_prefix}.{cast_name} <json>",
+            whole=f"--{cli_prefix}.{cast_name} {_defaults.JSON_PLACEHOLDER}",
         )
         return cls(f"Unknown argument: {token!r}. {_capitalized(reason)}.")
 
