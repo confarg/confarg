@@ -1020,7 +1020,84 @@ def _whole_value_spec(
     )
 
 
-def _specs_for_field(  # noqa: C901, PLR0911, PLR0913, PLR0917  # one branch per type case
+def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
+    flag: str,
+    resolved: Any,
+    help_text: HelpParts,
+    group: str | None,
+    group_description: str,
+    descent: _Descent,
+) -> list[FlagSpec]:
+    """Return FlagSpecs for a field holding a union of two variants or more, its openers included."""
+    openers = _opener_specs(flag, resolved, group, group_description)
+    concrete = [v for v in _union_branches(resolved) if _type_kind(v) in _STRUCT_KINDS]
+    if concrete:
+        # The bare flag first: a whole variant object carries its own discriminator.
+        # A sequence variant beside the structs makes it take a run, which vanilla's
+        # loop consumes for any union with one.
+        # The cast flags of the scalars the union holds, as the other union branches
+        # register them: vanilla's detect_force_cast takes them here too (BUG-299).
+        whole = _shaped(_whole_value_spec(flag, resolved, help_text, group, group_description), resolved)
+        tag = _build_class_key_spec(
+            flag,
+            concrete,
+            group,
+            group_description,
+            callable_class=_holds_a_callable(resolved),
+        )
+        casts = _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description)
+        specs = [whole, tag, *openers, *casts]
+        by_name: dict[str, FlagSpec] = {s.name: s for s in specs}
+        below = descent.into(flag, [resolved])
+        for variant in concrete if below is not None else []:
+            for spec in _collect_struct_specs(
+                variant,
+                flag,
+                group=variant.__name__,
+                group_description=_struct_doc(variant),
+                descent=below,
+            ):
+                _merge_or_append_spec(specs, by_name, spec)
+        return specs
+    # Union with a sequence variant (str | tuple[...], str | list[str]) →
+    # a multi-token flag, which vanilla consumes greedily.
+    if _union_has_seq_variant(resolved):
+        seq_spec = FlagSpec(
+            name=flag,
+            metavar="VALUE",
+            help=help_text.prose,
+            note=help_text.note,
+            group=group,
+            group_description=group_description,
+        )
+        seq_specs: list[FlagSpec] = [_shaped(seq_spec, resolved)]
+        seq_specs.extend(
+            _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description),
+        )
+        return [*seq_specs, *openers]
+    # Any other multi-variant leaf union (str | type, int | float, str | Path, …)
+    # is a single scalar flag. Register it unconditionally so the field is
+    # accepted; add the force-cast escape hatches for the union's own scalars,
+    # which the one admission rule lets through (BUG-94).
+    return [
+        FlagSpec(
+            name=flag,
+            metavar="VALUE",
+            help=help_text.prose,
+            note=help_text.note,
+            group=group,
+            group_description=group_description,
+        ),
+        *_union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description),
+        *openers,
+    ]
+
+
+#: The kinds a union's variant registers the fields of: a taggable leaf too, which a tag opens.
+_STRUCT_KINDS = frozenset({_TypeKind.STRUCT, _TypeKind.TAGGABLE_LEAF})
+
+
+def _specs_for_field(  # noqa: PLR0911, PLR0913, PLR0917  # one return per kind, and a field's context
     flag: str,
     name: str,
     raw_type: Any,
@@ -1035,107 +1112,42 @@ def _specs_for_field(  # noqa: C901, PLR0911, PLR0913, PLR0917  # one branch per
 ) -> list[FlagSpec]:
     """Return FlagSpecs for one field of a struct type, or of a namedtuple at *position*.
 
-    A node already on *descent*'s path registers its own flags and none of its members'.
+    Dispatches on :func:`~confarg.typedload._coerce._type_kind` of the field's type, an
+    ``Optional`` unwrapped, as every walk over a type tree does. A node already on
+    *descent*'s path registers its own flags and none of its members'.
 
     Dev Notes:
-        docs-dev/architecture/design-decisions/a-node-already-on-the-path-is-not-entered.md#a-node-already-on-the-path-is-not-entered
+        docs-dev/architecture/types/introspection.md#shape-dispatch
     """
     help_text = _build_help(name, raw_type, docstrings, defaults, flag=flag, position=position)
     core = _unwrap_optional(resolved)
-    if core is None:
-        openers = _opener_specs(flag, resolved, group, group_description)
-        non_none = _union_args_no_none(resolved)
-        concrete = [_resolve_type(v) for v in non_none if _is_struct(_resolve_type(v))]
-        if concrete:
-            # The bare flag first: a whole variant object carries its own discriminator.
-            # A sequence variant beside the structs makes it take a run, which vanilla's
-            # loop consumes for any union with one.
-            # The cast flags of the scalars the union holds, as the other union branches
-            # register them: vanilla's detect_force_cast takes them here too (BUG-299).
-            whole = _shaped(_whole_value_spec(flag, resolved, help_text, group, group_description), resolved)
-            tag = _build_class_key_spec(
-                flag,
-                concrete,
-                group,
-                group_description,
-                callable_class=_holds_a_callable(resolved),
-            )
-            casts = _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description)
-            specs = [whole, tag, *openers, *casts]
-            by_name: dict[str, FlagSpec] = {s.name: s for s in specs}
+    if core is None:  # the kind UNION: two variants or more, a None aside
+        return _union_field_specs(flag, resolved, help_text, group, group_description, descent)
+    match _type_kind(core):
+        case _TypeKind.CALLABLE:
+            return [
+                _build_leaf_spec(flag, raw_type, core, help_text, group, group_description),
+                *_opener_specs(flag, resolved, group, group_description),
+            ]
+        case _TypeKind.NAMEDTUPLE:
+            return _collect_namedtuple_specs(core, resolved, flag, group, group_description, help_text, descent)
+        case _TypeKind.STRUCT:
+            whole = _whole_value_spec(flag, resolved, help_text, group, group_description)
             below = descent.into(flag, [resolved])
-            for variant in concrete if below is not None else []:
-                for spec in _collect_struct_specs(
-                    variant,
-                    flag,
-                    group=variant.__name__,
-                    group_description=_struct_doc(variant),
-                    descent=below,
-                ):
-                    _merge_or_append_spec(specs, by_name, spec)
-            return specs
-        # Union with a sequence variant (str | tuple[...], str | list[str]) →
-        # a multi-token flag, which vanilla consumes greedily.
-        if _union_has_seq_variant(resolved):
-            seq_spec = FlagSpec(
-                name=flag,
-                metavar="VALUE",
-                help=help_text.prose,
-                note=help_text.note,
-                group=group,
-                group_description=group_description,
-            )
-            seq_specs: list[FlagSpec] = [_shaped(seq_spec, resolved)]
-            seq_specs.extend(
-                _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description),
-            )
-            return [*seq_specs, *openers]
-        # Any other multi-variant leaf union (str | type, int | float, str | Path, …)
-        # is a single scalar flag. Register it unconditionally so the field is
-        # accepted; add the force-cast escape hatches for the union's own scalars,
-        # which the one admission rule lets through (BUG-94).
-        return [
-            FlagSpec(
-                name=flag,
-                metavar="VALUE",
-                help=help_text.prose,
-                note=help_text.note,
-                group=group,
-                group_description=group_description,
-            ),
-            *_union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description),
-            *openers,
-        ]
-
-    if _is_callable(core):
-        return [
-            _build_leaf_spec(flag, raw_type, core, help_text, group, group_description),
-            *_opener_specs(flag, resolved, group, group_description),
-        ]
-
-    if _is_namedtuple(core):
-        return _collect_namedtuple_specs(core, resolved, flag, group, group_description, help_text, descent)
-
-    if _is_registered_leaf(core):
-        return [_build_leaf_spec(flag, raw_type, core, help_text, group, group_description)]
-
-    if _is_struct(core):
-        whole = _whole_value_spec(flag, resolved, help_text, group, group_description)
-        below = descent.into(flag, [resolved])
-        if below is None:
-            return [whole]
-        return [whole, *_collect_struct_specs(core, flag, flag, _struct_doc(core), descent=below)]
-
-    if _is_dict(core):
-        # A dict has no statically known keys, so the bare flag is its only static form;
-        # each --<flag>.<key> found in argv is registered dynamically alongside it.
-        return [_whole_value_spec(flag, resolved, help_text, group, group_description)]
-
-    # `tuple[X, Y] | None` is a union with a sequence variant as resolved, so its flag
-    # takes the run that union's own flag takes, its arity deferred to build() as
-    # vanilla's `_union_seq_value` defers it (BUG-79); a plain `tuple[X, Y]` refuses its
-    # bare occurrence.
-    return [_build_leaf_spec(flag, raw_type, core, help_text, group, group_description)]
+            if below is None:
+                return [whole]
+            return [whole, *_collect_struct_specs(core, flag, flag, _struct_doc(core), descent=below)]
+        case _TypeKind.DICT:
+            # A dict has no statically known keys, so the bare flag is its only static form;
+            # each --<flag>.<key> found in argv is registered dynamically alongside it.
+            return [_whole_value_spec(flag, resolved, help_text, group, group_description)]
+        case _:
+            # A taggable leaf registers as the leaf it is until a tag opens it, which the
+            # dynamic flags follow. `tuple[X, Y] | None` is a union with a sequence variant
+            # as resolved, so its flag takes the run that union's own flag takes, its arity
+            # deferred to build() as vanilla's `_union_seq_value` defers it (BUG-79); a plain
+            # `tuple[X, Y]` refuses its bare occurrence.
+            return [_build_leaf_spec(flag, raw_type, core, help_text, group, group_description)]
 
 
 def _collect_union_root_specs(
