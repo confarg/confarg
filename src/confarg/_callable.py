@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 from confarg import _defaults
 from confarg._conformance import call_conforms
+from confarg._depth import MAX_DEPTH, Copies, refuse_overflow
 from confarg._import import _import_dotted, dotted_name, has_dotted_name, imports_back
 from confarg._types import (
     _expected_call_signature,
@@ -743,7 +744,6 @@ def _call_value(spec: dict, tp: Any, ctx: _SpecContext) -> Any:
     Dev Notes:
         docs-dev/architecture/design-decisions/a-configuration-nests-at-most-64-levels.md#a-chain-of-calls-is-bounded-on-its-own
     """
-    from confarg._depth import MAX_DEPTH, Copies, refuse_overflow  # noqa: PLC0415  # import cycle, through _types
     from confarg.typedload._construct import is_a_call_at  # noqa: PLC0415  # import cycle
 
     action = f"read the value of the call at {_spelled_where(ctx.where)}"

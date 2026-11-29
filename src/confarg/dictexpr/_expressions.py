@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 from confarg import _defaults
 from confarg._depth import Copies, positions_below
-from confarg._merge import ListOp, MergeDict, _holds_list_ops
+from confarg._listops import ListOp, MergeDict, _holds_list_ops, _list_index
 from confarg.exceptions import (
     CircularReferenceError,
     ConfargError,
@@ -1532,29 +1532,6 @@ def _get_nested(data: MergeDict, parts: Sequence[Hashable]) -> Any:
     for part in parts:
         _, current = _step(current, part, parts)
     return current
-
-
-def _list_index(segment: Hashable) -> int | None:
-    """Return the list index *segment* spells, or ``None`` when it spells none.
-
-    Only the spelling ``str()`` gives an integer is an index — ``0``, ``1``, ``-1`` — so a
-    string subscript ``['1']`` reads what the integer subscript ``[1]`` does, and nothing
-    else :func:`int` happens to parse does: ``+1``, `` 1``, ``1_0``, ``01``, ``-0`` or a
-    non-ASCII digit spell no index. Only text spells one: a pending list op names no element,
-    and a dict key the data holds as no text (``0``, a date) is named as itself. The one answer
-    for the walk (:func:`_step`) and for the spelling of a path (:func:`_segment_link`), which
-    writes an index as the integer.
-
-    Dev Notes:
-        docs-dev/architecture/expressions/values-and-references.md#spelling-a-path
-    """
-    if not isinstance(segment, str):
-        return None
-    try:
-        index = int(segment)
-    except ValueError:
-        return None
-    return index if str(index) == segment else None
 
 
 def _step(node: Any, part: Hashable, path: Sequence[Hashable], *, spelled: bool = False) -> tuple[Hashable, Any]:

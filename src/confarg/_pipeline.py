@@ -28,17 +28,15 @@ if TYPE_CHECKING:
     from confarg._defaults import _Options
 
 from confarg._files import Reads, _load_mount, _load_subpath_files
+from confarg._listops import ListOp, MergeDict, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
     APPEND_SUFFIX,
-    ListOp,
     MergeAt,
-    MergeDict,
     _apply_list_ops,
     _deep_merge,
     _DeleteSentinel,
     _drop_deleted_bases,
-    _holds_list_ops,
     _merge_existing_value,
     _resolve_index,
     _to_append_list,
