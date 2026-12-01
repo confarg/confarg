@@ -1,7 +1,7 @@
 # Merge build contract
 
 `merge()` returns an **unvalidated** dict: it is not guaranteed to be constructible into the target.
-Convertibility is decided only in `build()`/`construct()`, which raise `TypeCoercionError`/`MissingFieldError`.
+Convertibility is decided only in `build()`/`construct()`, which raise `TypeCoercionError`/`MissingFieldError`, every one `build()` finds at once in a `ConfargErrorGroup`; `check()` decides it without building ([design decisions](../design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
 
 - Parsers reject only what they can **prove wrong at parse time** (a flag missing its value, an empty `--flag` for a union whose only sequence variant is a fixed tuple, invalid JSON after an explicit `.json` cast, or in a `{`- or `[`-led value whose type reads nothing but the object or the list it opens).
   A config file or env var carrying `"abc"` for an `int` merges cleanly and fails in `build()`.

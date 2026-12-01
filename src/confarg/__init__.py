@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 from confarg import exceptions
-from confarg._api import build, dump, dump_file, from_dict, load, merge, resolve
+from confarg._api import build, check, dump, dump_file, from_dict, load, merge, resolve
 from confarg._defaults import MergeOptions
 from confarg._files import JSON_NATIVE_TYPES, TOML_NATIVE_TYPES, YAML_NATIVE_TYPES
 from confarg._listops import ListOp
@@ -153,6 +153,7 @@ __all__ = [  # noqa: RUF022
     # Two-step API
     "merge",
     "build",
+    "check",
     # Three-step API (dict-centric)
     "resolve",
     "from_dict",

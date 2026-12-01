@@ -1248,6 +1248,18 @@ class TypeCoercionError(ConfargError):
         )
 
     @classmethod
+    def refused_its_arguments(cls, subject: str, path: FieldPath, reason: str) -> TypeCoercionError:
+        """Return the error for a constructor or a ``call:`` target raising ``TypeError`` at *path*.
+
+        *subject* names what was called: ``_Base``, or ``call 'pkg.make'``. Its cause is chained
+        by the caller, *reason* its text.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/no-constructor-runs-before-every-error-is-found.md#a-constructors-typeerror-is-a-refusal
+        """
+        return cls(f"{subject} at {_spelled_where(path)} refused its arguments: {reason}")
+
+    @classmethod
     def names_a_protocol(cls, name: Any, path: str) -> TypeCoercionError:
         """Return the error for a class a tag or an opener named, which is a Protocol: no key makes one buildable.
 
@@ -1659,6 +1671,43 @@ class LocalsError(ConfargError):
 
 class AmbiguousUnionError(ConfargError):
     """Raised when a Union cannot be disambiguated by structure and no tag is provided."""
+
+
+class ConfargErrorGroup(ExceptionGroup, ConfargError):
+    """Raised when construction finds several errors in one configuration: each is one of its exceptions.
+
+    Its message says how many there are and what was being built, which a traceback follows
+    with each one's; ``str()`` lists them under it, one a line, as each reads when it is shown.
+    ``except*`` splits it by type, each part counting its own.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/no-constructor-runs-before-every-error-is-found.md#several-errors-raise-together
+    """
+
+    _what: str
+
+    def __new__(cls, what: str, exceptions: Sequence[ConfargError]) -> Self:
+        """Return the group of *exceptions*, found building *what*: a type as messages spell it."""
+        count = f"{len(exceptions)} error" + ("s" if len(exceptions) != 1 else "")
+        group = super().__new__(cls, f"{count} building {what}", exceptions)
+        group._what = what
+        return group
+
+    def __init__(self, what: str, exceptions: Sequence[ConfargError]) -> None:  # noqa: ARG002  # __new__ read it
+        """Initialize the group :meth:`__new__` made, its message in place of *what*."""
+        super().__init__(self.message, exceptions)
+
+    def __str__(self) -> str:
+        """Return the message, then each error's own, indented, one a line."""
+        return "\n".join([f"{self.message}:", *("  " + str(e).replace("\n", "\n  ") for e in self.exceptions)])
+
+    def derive(self, excs: Sequence[ConfargError]) -> ConfargErrorGroup:
+        """Return a group of this type holding *excs*, which ``except*`` splits it into."""
+        return ConfargErrorGroup(self._what, excs)
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Return how :mod:`pickle` and :mod:`copy` rebuild the group: from *what*, never from its message."""
+        return (type(self), (self._what, list(self.exceptions)), self.__dict__)
 
 
 class CircularReferenceError(ConfargError):

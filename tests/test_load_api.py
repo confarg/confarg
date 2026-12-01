@@ -24,7 +24,7 @@ import confarg.cli.cyclopts as confargcyclopts
 import confarg.cli.typer as confargtyper
 from confarg import _defaults
 from confarg._merge import DICT_DELETE, ListOp, MergeDict, _deep_merge
-from confarg.exceptions import ConfargError, ConfargWarning
+from confarg.exceptions import ConfargError, ConfargErrorGroup, ConfargWarning
 from tests.conftest import (
     AppConfig,
     CacheConfig,
@@ -1263,3 +1263,59 @@ class TestBuildKeepsTheObjectsItIsHanded:
         resolved = confarg.resolve(_Bug284, data)
         assert resolved["client"] is data["client"]
         assert resolved is not data
+
+
+# ---------------------------------------------------------------------------
+# check()
+# ---------------------------------------------------------------------------
+
+#: The classes whose constructor ran.
+_CHECK_CALLS: list[str] = []
+
+
+@dataclasses.dataclass
+class _CheckDb:
+    host: str
+    port: int
+
+    def __post_init__(self) -> None:
+        _CHECK_CALLS.append("Db")
+
+
+@dataclasses.dataclass
+class _CheckApp:
+    db: _CheckDb
+    epochs: int = 1
+
+
+@dataclasses.dataclass
+class _Validated:
+    b: int
+
+    def __post_init__(self) -> None:
+        if self.b < 0:
+            msg = "b must be >= 0"
+            raise ValueError(msg)
+
+
+class TestCheck:
+    """``check()`` finds what ``build()`` would refuse before a constructor runs, building nothing."""
+
+    def test_a_valid_configuration_builds_nothing(self) -> None:
+        """No constructor runs, and nothing is returned."""
+        _CHECK_CALLS.clear()
+        assert confarg.check(_CheckApp, {"db": {"host": "h", "port": 1}}) is None
+        assert _CHECK_CALLS == []
+
+    def test_it_raises_what_build_raises(self) -> None:
+        """Every error, grouped as ``build()`` groups them."""
+        data = {"db": {"host": "h"}, "epochs": "y"}
+        with pytest.raises(ConfargErrorGroup) as checked:
+            confarg.check(_CheckApp, data)
+        with pytest.raises(ConfargErrorGroup) as built:
+            confarg.build(_CheckApp, data)
+        assert str(checked.value) == str(built.value)
+
+    def test_a_constructors_refusal_is_beyond_it(self) -> None:
+        """``check()`` accepts what only a constructor refuses: no constructor runs."""
+        assert confarg.check(_Validated, {"b": -1}) is None

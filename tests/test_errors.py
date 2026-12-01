@@ -116,9 +116,12 @@ class TestMissingFields:
     """Errors when required fields are not provided."""
 
     def test_missing_all_required(self, loader: ConfargLoader) -> None:
-        """Flat has no defaults; omitting all fields raises MissingFieldError."""
-        with pytest.raises(confarg.exceptions.MissingFieldError):
+        """Flat has no defaults; omitting all fields raises one MissingFieldError per field, in a group (FEAT-5)."""
+        with pytest.raises(confarg.exceptions.ConfargErrorGroup) as caught:
             loader.load(Flat, argv=[], env={})
+        missing = caught.value.exceptions
+        assert all(isinstance(e, confarg.exceptions.MissingFieldError) for e in missing)
+        assert [e.args[0] for e in missing] == [("name",), ("count",), ("rate",), ("verbose",)]
 
     def test_missing_one_required(self, loader: ConfargLoader) -> None:
         """Omitting one required field raises MissingFieldError."""
@@ -159,7 +162,7 @@ class TestMissingFields:
             pytest.param(
                 dict[str, Flat],
                 {"x": {"name": "a"}},
-                confarg.exceptions.MissingFieldError,
+                confarg.exceptions.ConfargErrorGroup,  # count, rate and verbose
                 "x.count",
                 id="dict",
             ),
@@ -175,8 +178,9 @@ class TestMissingFields:
         path: str,
     ) -> None:
         """A field below a dict or namedtuple target is named by its own path, as one below a dataclass is."""
-        with pytest.raises(error, match=f"'{path}'"):
+        with pytest.raises(error) as caught:
             confarg.build(target, {"__root__": data})
+        assert f"'{path}'" in str(caught.value)  # a group's own message is its count alone
 
 
 # ---------------------------------------------------------------------------

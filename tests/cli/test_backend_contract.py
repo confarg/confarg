@@ -68,6 +68,7 @@ from confarg.cli._build import _whole_root_spec, build_dynamic_flags, build_stat
 from confarg.cli.argparse import make_parser
 from confarg.exceptions import (
     ConfargError,
+    ConfargErrorGroup,
     ConfargWarning,
     InvalidConfigFileError,
     MissingFieldError,
@@ -749,9 +750,10 @@ class TestLoadContract:
         assert cfg.debug is True
 
     def test_missing_required_raises(self, loader: ConfargLoader) -> None:
-        """A required field absent from all sources raises MissingFieldError."""
-        with pytest.raises(MissingFieldError):
+        """Each required field absent from all sources raises a MissingFieldError, together in a group (FEAT-5)."""
+        with pytest.raises(ConfargErrorGroup) as caught:
             loader.load(DbConfig, argv=[], env={})
+        assert [type(e) for e in caught.value.exceptions] == [MissingFieldError] * 3
 
     def test_optional_field_absent(self, loader: ConfargLoader) -> None:
         """Optional fields default to None when absent."""

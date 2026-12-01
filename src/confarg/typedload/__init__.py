@@ -32,13 +32,46 @@ Dev Notes:
     docs-dev/architecture/types/README.md
 """
 
+from typing import Any
+
+from confarg._types import _spell_type
 from confarg.exceptions import (
     AmbiguousUnionError,
+    FieldPath,
     MissingFieldError,
     TypeCoercionError,
 )
 from confarg.typedload._coerce import _coerce_leaf as coerce
-from confarg.typedload._construct import construct
+from confarg.typedload._construct import construct as _construct
+from confarg.typedload._phase import two_phase
+
+
+def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
+    """Construct a typed value from raw data, as :func:`confarg.build` constructs one.
+
+    In two passes: the first calls no constructor and finds every error, the second builds.
+
+    Args:
+        tp: The target type to construct.
+        data: The raw data to construct from.
+        path: Where *data* sits below the target, one segment per step, which error messages
+            name; ``()`` is the target itself.
+
+    Returns:
+        The constructed value matching the target type.
+
+    Raises:
+        MissingFieldError: If a required dataclass field is missing.
+        TypeCoercionError: If a value cannot be coerced to the target type, or a constructor
+            refuses its arguments with a ``TypeError``.
+        ConfargErrorGroup: Every error found, where there are several.
+        Exception: What a constructor raised other than a ``TypeError``, a note naming where.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found
+    """
+    return two_phase(lambda: _construct(tp, data, path=path), _spell_type(tp))
+
 
 __all__ = [
     "AmbiguousUnionError",

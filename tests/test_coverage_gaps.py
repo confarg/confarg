@@ -1564,13 +1564,14 @@ class TestCallableGaps:
         assert result == {"x": 1}
 
     def test_resolve_call_spec_raises_on_call_failure(self) -> None:
-        """_resolve_call_spec raises TypeCoercionError when the called function raises."""
-        with pytest.raises(confarg.exceptions.TypeCoercionError, match="Failed to call"):
+        """_resolve_call_spec raises what the called function raises, a note naming the call (BUG-269)."""
+        with pytest.raises(RuntimeError, match="deliberate error") as caught:
             _resolve_call_spec(
                 {"call": f"{_COV_MOD}._cov_raise_fn", "args": {"x": 1}},
                 Callable,
                 _SpecContext(("test",), construct),
             )
+        assert caught.value.__notes__ == [f"while calling '{_COV_MOD}._cov_raise_fn' at 'test'"]
 
     def test_resolve_bind_kwargs_string_values(self) -> None:
         """_resolve_bind_kwargs coerces _StrToken bind values to annotated parameter types."""

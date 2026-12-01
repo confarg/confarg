@@ -106,8 +106,10 @@ A reason is relative to the position too: `_refusal` takes it with the path the 
 So `list[Color] | int` handed `["red", "purple"]` says `list[Color]: cannot coerce str 'purple' to Color at 'u[1]'. Valid members: …`; its line used to be the members alone, naming neither the value nor where it stands (BUG-329).
 A missing field's reason names its own path, so it is given at any depth.
 
+A variant on trial stops at its first error, which is the one its line gives, even where construction collects every error elsewhere ([several errors raise together](../design-decisions/no-constructor-runs-before-every-error-is-found.md#several-errors-raise-together)); no constructor runs while the walk tries a variant, so a constructor's exception never decides which one is built.
+
 Two refusals are no union's, deliberately.
-A struct the keys select alone (structural matching) fails as itself, its field named, since the keys chose it, as the tag would have.
+A struct the keys select alone (structural matching) fails as itself, its field named, since the keys chose it, as the tag would have: it collects every error of its fields.
 A dict carrying a merge base (`__base__`) that no variant takes fails as the sequence variant it patches ([below](#an-optional-field-fails-as-its-variant), BUG-200), since the union's line would print the merge's internal key.
 
 Where no line is left, the refusal is the one line it was; with lines, the none-word remedy closes them on one of its own.
@@ -186,7 +188,9 @@ The other caller, `_types._subclass_field_type`, only reduces the list to a comm
   Every missing field raises the one `MissingFieldError(path, type)`, so its type never changes the message ([invariants](../invariants.md#delegate-to-the-canonical-function)).
 - The root takes the same rule (BUG-184): `build()` builds a struct root from the empty merged dict when no channel supplied anything, and a `TypeError` out of that call is the missing root — `MissingFieldError((), target)`, the error a scalar root nothing supplied raises, whose remedy is the root's own ([above](#a-missing-fields-remedy-is-spelled-as-the-cli-spells-it)).
   The catch sits in `build()` rather than at `_construct_struct`'s final `tp(**kwargs)`, because a tag or an opener reaches that call with an empty dict too (`--field.class x.S` and nothing else), and there the value *was* supplied, so "missing" would be wrong — that route refuses as a coercion instead ([below](#a-class-built-from-nothing)).
-  And it is gated on nothing having been supplied at all, so a constructor's own `TypeError` about data a channel did supply still escapes as its own.
+  And it is gated on nothing having been supplied at all, so a constructor's own `TypeError` about data a channel did supply is a refusal naming its class and path, as any constructor's is ([a constructor's `TypeError` is a refusal](../design-decisions/no-constructor-runs-before-every-error-is-found.md#a-constructors-typeerror-is-a-refusal), BUG-269).
+- Construction runs in two passes, no constructor called while the dry one finds an error, and every error it finds raised at once ([no constructor runs before every error is found](../design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
+  So an empty call that refuses is met in the real pass, which reads it as above.
 - A field default is the base a patch applies over, for every type: `build()` lays it under the data before construction, as a lower file holding it would be ([design decisions](../design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)).
   A base the merge carried (`__base__`) replaces it, as it replaces a lower file's list.
 - An append on a fixed tuple or a namedtuple applies over the `__base__` it carries, and the list it leaves is checked against the arity; with no base it is refused naming the op, as on a dict (BUG-221).
