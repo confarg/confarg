@@ -48,6 +48,7 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 | [FEAT-47 — A confarg object holding the target and its sources](FEAT-47-a-confarg-object-holding-the-target-and-its-sources.md) | minor |  | L | low | behavior |
 | [FEAT-59 — A Protocol that scalars satisfy reads as the union of those scalars](FEAT-59-a-protocol-scalars-satisfy-reads-as-their-union.md) | minor |  | L | high | behavior |
 | [FEAT-62 — A cast selects a collection variant of a union](FEAT-62-a-cast-selects-a-collection-variant-of-a-union.md) | minor |  | L | medium | behavior |
+| [FEAT-77 — The object dump is forensic, with no read-back promise](FEAT-77-the-object-dump-is-forensic-with-no-read-back-promise.md) | minor |  | L | medium | api |
 | [FEAT-23 — A post-resolve transform layer](FEAT-23-post-resolve-transform-layer.md) | minor |  | XL | high | config |
 | [FEAT-20 — Derived values that cannot be made inconsistent](FEAT-20-enforced-derived-values.md) | minor | FEAT-19 | M | medium | behavior |
 | [FEAT-39 — A struct instance default is no base layer](FEAT-39-a-struct-instance-default-is-no-base.md) | minor | FEAT-38 | M | medium | none |

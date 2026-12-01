@@ -34,6 +34,7 @@ Ten `with warnings.catch_warnings():` blocks sit in library paths, most of them 
 3. `_serialize.py::_serialize_held_object` and `_reading_tag` record with `catch_warnings(record=True)` and replay what was kept with `warn_explicit`, original filename and line included.
 
 Only `ConfargWarning` is silenced by 2, not everything.
+[FEAT-77](../features/FEAT-77-the-object-dump-is-forensic-with-no-read-back-promise.md) removes the dump's read-backs, and with them `_read_quietly`, `_same_value`'s block and the whole of group 3.
 
 ## What closing it changes for a user
 

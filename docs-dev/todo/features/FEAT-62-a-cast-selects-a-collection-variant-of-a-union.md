@@ -4,19 +4,18 @@ where:
   - src/confarg/_cast.py
   - src/confarg/typedload/_construct.py::_try_pinned_dict
   - src/confarg/_parse_cli.py
-  - src/confarg/_serialize.py::_serialize_union
 effort: L
 needs_design: true  # what a cast may name, and how a flag and a variable spell it
 risk: medium  # the cast reads every channel; a collection cast is new only where the name is a collection
-impact: behavior  # a value no spelling reached builds, and dump() writes it with its cast
+impact: behavior  # a value no spelling reached builds
 severity: minor  # a value is refused or warned about, and reordering the union or tagging the items is the workaround
 ---
 
 # FEAT-62 — A cast selects a collection variant of a union
 
 No spelling selects a collection variant of a union, so a value an earlier variant finds ambiguous cannot reach it: `list[Cat | Dog] | list[dict[str, str]]` refuses a list of dicts ([an ambiguity met inside a variant ends the walk](../../architecture/types/construction.md#an-ambiguity-met-inside-a-variant-ends-the-walk), [limitations](../../architecture/limitations.md#subclasses)).
-A cast is the escape hatch for the same problem on a leaf, and a cast naming the collection, `{__cast__: "list[dict[str, str]]", __value__: […]}`, would do it, on all three channels as a cast does today, with `dump()` writing it where the bare value would not read back.
-That also answers the case `dump()` can only warn about today, a collection variant another variant takes back ([a stolen leaf dumps with its cast](../../architecture/design-decisions/a-stolen-leaf-dumps-with-its-cast.md#a-stolen-leaf-dumps-with-its-cast)).
+A cast is the escape hatch for the same problem on a leaf, and a cast naming the collection, `{__cast__: "list[dict[str, str]]", __value__: […]}`, would do it, on all three channels as a cast does today.
+The object dump does not write it: since [FEAT-77](FEAT-77-the-object-dump-is-forensic-with-no-read-back-promise.md) it writes a union leaf bare and promises no read-back.
 
 What the design pass has to settle:
 
