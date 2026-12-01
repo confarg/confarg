@@ -9,6 +9,7 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact | Introduced by |
 |---|---|---|---|---|---|---|
+| [BUG-358 — A tag naming the base itself recurses in flag registration](BUG-358-a-tag-naming-the-base-itself-recurses-in-flag-registration.md) | major |  | S | medium | behavior | FEAT-57, FEAT-2 |
 | [BUG-287 — An append at the top of a root file for a list-or-struct union crashes](BUG-287-an-append-at-the-top-of-a-root-file-for-a-list-or-struct-union-crashes.md) | minor, exotic |  | S | medium | behavior | PR-458 |
 | [BUG-344 — A cast word a dict variant holds as a key is described as a cast](BUG-344-a-cast-word-a-dict-variant-holds-as-a-key-is-described-as-a-cast.md) | minor, exotic |  | S | low | behavior | PR-91, BUG-94 |
 | [BUG-356 — A `*args` annotated with an unpacked tuple is read as a list of it](BUG-356-a-var-positional-annotated-with-an-unpacked-tuple-is-read-as-a-list-of-it.md) | minor, exotic |  | S | low | behavior | PR-5 |
