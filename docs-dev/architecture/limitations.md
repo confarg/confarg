@@ -224,6 +224,12 @@ These bound [no constructor runs before every error is found](design-decisions/n
 - A builtin's subclass holding a struct (`class Plugins(list[Plugin])`) is called by `build()` alone, since `check()` builds none of its items; one holding no object, as a registered coercer, runs in the first pass, before every error is found.
 - Expressions resolve before construction and stop at their first error: an expression that does not resolve hides the errors in the rest of the configuration.
 
+## Untyped documents
+
+- **An override needs a target.**
+  `merge(dict, files=[...])` composes files with no type, but an argv path over a bare `dict` root is refused and a variable below it ignored with a warning; below an `Any` field a leaf is read as text and a misspelled path adds a key ([design decisions](design-decisions/no-untyped-rewriter.md#no-untyped-rewriter)).
+- **`dump_file()` keeps no comment or quoting of the files it was composed from**, and writes YAML keys sorted.
+
 ## Remote sources
 
 - **Nothing is cached across configurations.**
