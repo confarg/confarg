@@ -25,7 +25,7 @@ A fixed tuple has no answer of its own, so its position is `None` or missing; re
 ## How each stage carries it
 
 - **Argv and the environment** write a key delete at the key as spelled (`{"0": DICT_DELETE}`, `{x: DICT_DELETE}`): `_parse_cli._delete_index` counts a fixed-length node among the keyed kinds.
-  A union takes the key delete only where every branch is a dict, a struct or fixed-length; a list, set or variadic tuple branch keeps the index delete, which the content below cannot be asked about yet ([Q-8](../../todo/questions/Q-8-should-a-delete-on-an-untyped-node-be-read-by-its-content.md)).
+  A union takes the key delete only where every branch is a dict, a struct or fixed-length; a list, set or variadic tuple branch keeps the index delete, the content below not being asked ([an argv delete is shaped by the type](an-argv-delete-is-shaped-by-the-type.md#what-it-costs)).
 - **The merge** keys a base list once a delete unsets one of its positions (`_merge._unset_positions`): a list holds no hole, so the base becomes the dict construction already reads for a fixed-length type, a namedtuple's by field name, a fixed tuple's by index, and the delete stays at the position it unset: `pt: {x: DICT_DELETE, y: 8}`, which `dump_file` writes as `x: {__unset__: true}` and reads back.
   At a fixed-length node `_deep_merge` keeps every delete where it stands, where elsewhere it spends it on the base and drops it, and `_spent_if_met` never spends one: the field default below still holds the position, and only the delete keeps it from showing through.
   A later write at the position, in any spelling ([which keys are one key](../pipeline/deep-merge.md#which-keys-are-one-key)), replaces it.

@@ -23,8 +23,9 @@ Until BUG-349 the parser walked the data by exact key, found no append there, an
 ## What it costs
 
 - A parser must tell a list from a dict without the data, so on a node no type describes, an `Any`, a callable's spec, a union whose list and dict variants both take the segment, the spelling decides.
-  `--a.1-` deletes index 1 of an `Any` holding a list, and is refused on one holding a dict with the key `1`, which argv and the environment then cannot delete ([Q-8](../../todo/questions/Q-8-should-a-delete-on-an-untyped-node-be-read-by-its-content.md)).
-  A file can: `a: {"1": {__unset__: true}}`.
+  `--a.1-` deletes index 1 of an `Any` holding a list, and is refused on one holding a dict with the key `1`, which argv and the environment then cannot delete.
+  A file can: `a: {"1": {__unset__: true}}`; argv can delete the whole value and restate it (`--a- --a.0 cat`), and a `dict[str, Any]` annotation makes its own keys keys.
+  Accepted (Q-8): the delete is refused, never read as another one.
 - `__delete__` is a key of the node above the one it deletes, unlike every other op, which is why a file spells an index delete there and not at the index ([a file spells an op in its value](a-file-spells-an-op-in-its-value.md#where-a-delete-has-no-meaning)).
 
 ## Rejected
@@ -39,10 +40,15 @@ Until BUG-349 the parser walked the data by exact key, found no append there, an
   It is the "delete spelled from the parent" FEAT-43 rejected.
 - **A third, deferred shape** where no type decides, resolved by the merge against what lies below, as a value patch on an `Any` already is (`--a.1 99` patches index 1 of a list and the key `1` of a dict).
   It needs a marker every reader of ops must know, and `dump_file` has no file spelling for "an index or a key, whichever fits" to write one a merge left pending.
-  Q-8 keeps the question open for the untyped node alone.
+  Q-8 asked it for the untyped node alone, and kept it rejected: the gap is refused with an error and has a file spelling.
+- **The list op read as key deletes over an untyped dict** (Q-8): the merge meeting `{__delete__: [1]}` over `{'0': cat, '1': dog}` deletes the key `1`.
+  It needs no third shape, and `dump_file` already spells it.
+  But a dict below may be an index patch awaiting its list, so a prototype built `{}` from a file's `a: {0: Z}` under `--a.0-`, dropping the patch in silence, and `--a.1 fox --a.1-` kept `fox`, where a typed dict honors the later delete: an error would become a wrong result.
+  A file's `__delete__` would also start deleting dict keys.
 
 ## Precedents
 
-- **RFC 6902 (JSON Patch)** and OmegaConf delete by content, against a document already composed: a path segment names an array index or an object member according to what the document holds. confarg parses a channel before the layers below it are merged, so it has the type to go by and not yet the content.
+- **RFC 6902 (JSON Patch)** deletes by content, against a document already composed: a path segment names an array index or an object member according to what the document holds. confarg parses a channel before the layers below it are merged, so it has the type to go by and not yet the content.
+- **Hydra**'s `~a.1` deletes a key only: run on a composed config it removes the string key `1` of a dict, says the integer key `1` "does not exist", and fails on a list with a `TypeError`.
 - **MongoDB** keeps the two apart: `$unset` removes a field, `$pull` removes array elements.
 - **Kubernetes' strategic merge patch** has both: a per-node `$patch: delete` and parent-level directive lists (`$deleteFromPrimitiveList/<field>`, `$retainKeys`).
