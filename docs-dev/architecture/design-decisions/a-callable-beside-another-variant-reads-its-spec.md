@@ -27,6 +27,19 @@ It matched the existing `Any | dict` behavior, but a `dict[str, str]` variant wo
 Opener-first is also what the merge already assumed: `reads_as_new_value` read an opener in such a union as replacing what lies below, which construction then read as data.
 The two now ask one function, `spec_reading_variant`.
 
+## A struct owning the opener's key is tried first, not alone
+
+On `Callable | Hook`, where `Hook` has a field `bind`, `{bind: pkg.add}` is a `Hook`, and `{bind: pkg.add, args: {y: 3}}`, which `Hook` refuses for its unknown field `args`, is the Callable's `partial(add, y=3)`, from a file, from argv or assembled across layers (Q-9).
+Owning the key settles the order the variants are tried in, as it does wherever a union holds several; it does not close the dict to the next variant.
+A partial needs this: `dump()` writes it as `{bind: …, args: …}`, which reads back through the fall-through.
+
+Rejected: **the owned key is the struct's whatever lies beside it**.
+A `Hook` missing a field is then refused rather than read as a spec, but the partial loses its spelling, so `dump()` warns that its value will not read back, and this union alone stops at a variant's refusal.
+
+Rejected: **an opener beside an `args` the struct does not own is the spec's**, for construction and the merge alike.
+The two then agree on the whole dict, but a second rule decides who owns a key, a dict variant loses `{bind: …, args: …}` to the Callable, and a later layer's `{bind: pkg.double}` alone still reads as `Hook`'s data.
+The input is rare, a field named as an opener beside a Callable, and the rule buys one spelling there.
+
 ## A `call:` is the union's to take
 
 A `call:` runs once, and its value is read by construction as the union, as a typed call's is on any field ([a call's value is read by construction](a-calls-value-is-read-by-construction.md#a-calls-value-is-read-by-construction)): a callable by the Callable variant, an instance by the struct variant holding it, a dict built as any union builds one.
@@ -44,9 +57,12 @@ A module that exists and fails while importing stops the union, as on a lone fie
 ## What it costs
 
 - A typo'd path in `Callable | str` silently becomes text; in `Callable | Opts` the refusal names the import that failed on the Callable's line ([a union refusal names each variant's reason](../types/construction.md#a-union-refusal-names-each-variants-reason)).
+- A struct variant owning `bind` and missing another required field reads `{bind: pkg.add}` as the function, since the struct refuses it.
+- Beside a struct owning `bind`, the merge and registration take the key as the struct's, whatever lies beside it: a layer restating `bind` over a spec keeps the spec's `args`, and `--help` lists no `--h.args.<p>`.
 - `Any | dict` reads an opener-keyed dict as a spec, where it used to be the dict variant's data.
 
 ## Precedents
 
 jsonargparse resolves a `class_path` dict in a union by trying each member in order, and accepts a callable's dotted path wherever a `Callable` member is; pydantic's `ImportString` imports a path wherever it is declared, and in a union smart mode prefers an exact `str` match.
 Hydra reads `_target_` before anything else in the node, whatever the annotation, which is the opener-first order without the struct-owns-the-key exception.
+pydantic 2.14, given `Hook | Spec` forbidding extra keys, builds `Hook` from `{bind}` and `Spec` from `{bind, args}`, the fall-through; jsonargparse 4.53 reads `class_path` as the spec in `Hook | Callable` though `Hook` has that field.

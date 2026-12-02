@@ -158,7 +158,8 @@ The rules are maintainer's choices; [a Callable beside another variant reads its
 Three of them reach past the Callable:
 
 - **An `Any` variant reads an opener first too**, a Callable variant first when the union has both: `Any | dict[str, str]` reads `{bind: pkg.f}` as the function, where it used to try the dict variant first, so both kinds of spec reader agree.
-- **A struct variant owning an opener's key keeps it as data**, as a member owning a reserved word's spelling does ([real field wins](cli-parsing/casts-and-reserved-words.md#real-field-wins)): `Callable | Hook`, where `Hook` has a field `bind`, reads `{bind: x}` as a `Hook`.
+- **A struct variant owning an opener's key is tried on it first**, as a member owning a reserved word's spelling does ([real field wins](cli-parsing/casts-and-reserved-words.md#real-field-wins)): `Callable | Hook`, where `Hook` has a field `bind`, reads `{bind: x}` as a `Hook`.
+  A struct that refuses the dict lets the Callable read it, as any union's next variant does: `{bind: pkg.add, args: {y: 3}}` is the partial, since `Hook` has no field `args` ([design decision](design-decisions/a-callable-beside-another-variant-reads-its-spec.md#a-struct-owning-the-openers-key-is-tried-first-not-alone)).
   The merge asks the same `spec_reading_variant`, so a later `{bind: y}` refines the `Hook` rather than replacing it ([the type decides](design-decisions/the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines)).
 - **A module that fails while importing stops the union**, while a path naming nothing lets the next variant read the string ([dotted imports](types/dotted-imports.md#a-path-names-nothing-or-a-module-fails)).
 
