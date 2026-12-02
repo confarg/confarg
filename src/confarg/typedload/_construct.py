@@ -116,7 +116,9 @@ from confarg.typedload._coerce import (
     _TRUTHY,
     _coerce_leaf,
     _coerce_type_ref,
+    _float_from_text,
     _held_by_any,
+    _int_from_text,
     _is_coercible_leaf,
     _is_struct_variant,
     _is_taggable_leaf,
@@ -1862,31 +1864,17 @@ def _bool_matches_value(value: Any) -> bool:
 
 
 def _int_matches_value(value: Any) -> bool:
-    """Check if value is compatible with int."""
+    """Check if value is compatible with int: a native int, or a token the int coercion reads, ``0x10``, not ``017``."""
     if isinstance(value, int) and not isinstance(value, bool):
         return True
-    if isinstance(value, _StrToken):
-        try:
-            int(value)
-        except ValueError:
-            return False
-        else:
-            return True
-    return False
+    return isinstance(value, _StrToken) and _int_from_text(value) is not None
 
 
 def _float_matches_value(value: Any) -> bool:
-    """Check if value is compatible with float."""
+    """Check if value is compatible with float: a native float, or a token the float coercion reads (``0x10`` too)."""
     if isinstance(value, float) and not isinstance(value, bool):
         return True
-    if isinstance(value, _StrToken):
-        try:
-            float(value)
-        except ValueError:
-            return False
-        else:
-            return True
-    return False
+    return isinstance(value, _StrToken) and _float_from_text(value) is not None
 
 
 def _literal_matches_value(tp: Any, value: Any) -> bool:

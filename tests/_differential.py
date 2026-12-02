@@ -12,7 +12,8 @@ A target is a dataclass whose fields are drawn from :data:`KINDS`, the one table
 generator knows. Each row says how a kind is annotated, which kinds it holds and how its values are
 drawn; how a value is *spelled* is decided by the row's :class:`Shape` alone, so a kind whose shape
 is already spelled is switched on by adding (or enabling) its row. A leaf with several spellings draws
-one as part of its value: an enum member is spelled by its value or wrapped in :class:`ByName`, and a class
+one as part of its value: an enum member is spelled by its value or wrapped in :class:`ByName`, a whole
+number may be wrapped in :class:`ByRadix`, and a class
 is always wrapped in :class:`ByPath`, spelled by one of the paths that import it, which ``build()`` may be
 handed as that path or as the class itself.
 
@@ -100,6 +101,30 @@ class Color(enum.Enum):
     GREEN = "green"
     BLUE = "blue"
     CRIMSON = "red"  # noqa: PIE796  # an alias, which every channel reads as RED
+
+
+@dataclass(frozen=True)
+class ByRadix:
+    """A number leaf of the logical value spelled in hex, octal or binary by a token: it stands for *number*.
+
+    A file holds the number itself, since JSON and TOML spell none of them as YAML does
+    (docs-dev/architecture/design-decisions/a-resolved-number-has-its-fields-type.md).
+    """
+
+    number: int | float
+    spelling: str
+
+
+def _radix_spelled(numbers: st.SearchStrategy[Any]) -> st.SearchStrategy[Any]:
+    """A number leaf's logical values: a number, or a whole one at most 2**53 spelled in hex, octal or binary."""
+
+    def by_radix(number: float) -> st.SearchStrategy[Any]:
+        if number != int(number) or not 0 <= number <= 2**53 or str(number).startswith("-"):
+            return st.just(number)  # a sign would make the token dash-led, an option to a front-end
+        spellings = st.sampled_from([hex, oct, bin]).map(lambda spell: ByRadix(number, spell(int(number))))
+        return st.one_of(st.just(number), spellings)
+
+    return numbers.flatmap(by_radix)
 
 
 class Perm(enum.Flag):
@@ -280,16 +305,17 @@ _LEAVES = (
 # A row whose `enabled` is False is out of the generated space; the kinds no row holds
 # yet (Any, Callable, plain classes, generics, struct unions) need a shape of their own first.
 KINDS: dict[str, Kind] = {
-    "int": _leaf(int, _INTS),
-    "float": _leaf(float, _FLOATS),
+    "int": _leaf(int, _radix_spelled(_INTS)),
+    "float": _leaf(float, _radix_spelled(_FLOATS)),
     "bool": _leaf(bool, st.booleans()),
     "str": _leaf(str, TEXT),
     "enum": _leaf(Color, _spelled(st.sampled_from(list(Color)))),
     "flag": _leaf(Perm, _spelled(st.integers(min_value=0, max_value=7).map(Perm))),
     "literal": _leaf(Level, st.sampled_from(["debug", "info", "warning"])),
     "literal_int": _leaf(Workers, st.sampled_from([1, 2, 4])),
-    "int_or_str": _leaf(int | str, st.one_of(_INTS, TEXT)),
-    "int_or_float": _leaf(int | float, st.one_of(_INTS, _FLOATS)),
+    "int_or_str": _leaf(int | str, st.one_of(_radix_spelled(_INTS), TEXT)),
+    # A whole float spelled in hex is an int's token, which `int` ranks first to build.
+    "int_or_float": _leaf(int | float, st.one_of(_radix_spelled(_INTS), _FLOATS)),
     "type_ref": _leaf(type[Exception], CLASS_REFS),
     # A class implementing a Protocol, by its shape or by inheritance (FEAT-57).
     "protocol_ref": _leaf(type[Greets], GREETER_REFS),
@@ -516,6 +542,8 @@ def _leaf_object(value: Any) -> Any:
     """The object a leaf or a dict key stands for: an enum spelled by name its member, a class spelled by path it."""
     if isinstance(value, ByName):
         return value.member
+    if isinstance(value, ByRadix):
+        return value.number
     return value.cls if isinstance(value, ByPath) else value
 
 
@@ -546,8 +574,8 @@ def text(value: Any) -> str:
 
     A class is spelled by its path.
     """
-    if isinstance(value, (ByName, ByPath)):
-        return native(value)  # its name or its path
+    if isinstance(value, (ByName, ByPath, ByRadix)):
+        return value.spelling if isinstance(value, ByRadix) else native(value)  # its name or its path
     if value is None:
         return "none"
     if isinstance(value, bool):
@@ -594,6 +622,7 @@ def as_given(value: Any) -> Any:
 
     A class leaf or key is handed as the path it is spelled by, or as the class itself.
     """
+    value = value.number if isinstance(value, ByRadix) else value
     if isinstance(value, ByName):
         return value.name
     if isinstance(value, ByPath):
@@ -612,6 +641,7 @@ def native(value: Any) -> Any:
 
     A sequence is held as a list, a set's items sorted.
     """
+    value = value.number if isinstance(value, ByRadix) else value
     if isinstance(value, ByName):
         return value.name
     if isinstance(value, ByPath):

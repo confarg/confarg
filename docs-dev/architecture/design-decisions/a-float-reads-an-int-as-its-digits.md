@@ -16,6 +16,13 @@ An untouched default is never built ([a field default is the base layer](a-field
 
 An expression reads the value construction builds ([a reference reads the built value](an-expression-reads-a-typed-leaf-as-its-object.md#how-each-stage-carries-it)), so a file's `timeout: 1` reads `1.0` in `${str(timeout)}`, as the token does.
 
+A token reads the int spellings `float()` does not, `0x10`, `0o7` and `0b1` (`_coerce._float_from_text`), as a YAML or TOML file's `0x10` already did: `--f 0x10` is `16.0` (maintainer's choice, 2026-12-03).
+`float()` is asked first, so `017` is `17.0`.
+So `float | str` reads the token `0x10` as `16.0`, and `0b1` as `1.0`, as `int | str` reads `16` and `1` (maintainer's choice, with the hex reading).
+
+Rejected: keeping `0x10` text at a `float`, as pydantic and cyclopts do, which jsonargparse reads as `16.0`; a file's `0x10` builds `16.0` there, so argv and the environment would refuse a number a file spells.
+Rejected: keeping `0x10` text at `float | str` alone, by ranking `str` above a `float` reading a non-decimal spelling: `int | str` reads it as a number, and the same spelling would read apart beside `int` and beside `float`.
+
 Precision is not checked: `9007199254740993` reads as `9007199254740992.0`, as the same digits do on the CLI, and as every precedent below reads it.
 
 ## A number too large for a float reads as infinity

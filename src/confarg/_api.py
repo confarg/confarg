@@ -37,7 +37,7 @@ from confarg._serialize import (
     left_form,
     written_form,
 )
-from confarg._typed_read import TypedReading
+from confarg._typed_read import TypedReading, type_numbers
 from confarg._types import _MISSING, TagPolicy, _resolve_type, _root_kind, _spell_type
 from confarg.dictexpr import resolve_expressions
 from confarg.dictexpr._expressions import escape_data, unescape_data
@@ -331,6 +331,12 @@ def resolve(
     applied over the default. A default nothing touched is not in the result; construction
     applies it.
 
+    A number has its field's type, whichever source wrote it: a file's ``1`` at a ``float`` is
+    ``1.0``, and ``--x 1e3`` at ``int | float`` is ``1000.0``. A value its field refuses is
+    returned as it was written: construction refuses it, or ``check()`` does. So is a number
+    no one type is known for, such as one under a dict key a union's variants read apart, or
+    inside a tuple the caller handed in.
+
     The result is a configuration, as *data* is: text that spells ``${...}`` once resolved,
     such as what the escape ``$${x}`` stands for, is written escaped again, ``"$${x}"``, so
     ``from_dict()``, ``build()`` and a file ``dump_file()`` writes of it all read it back as
@@ -341,9 +347,9 @@ def resolve(
         data: A plain config dict, e.g. the output of ``merge()``.
 
     Returns:
-        A dict with all ``${...}`` expression strings replaced by their values, which shares
-        with *data* every part nothing is written in, and may be *data* itself: inspect or
-        dump it, do not edit it in place.
+        A dict with all ``${...}`` expression strings replaced by their values and each number
+        of its field's type, which shares with *data* every part nothing is written in, and may
+        be *data* itself: inspect or dump it, do not edit it in place.
 
     Raises:
         ConfargError: If a patch the merge left pending does not apply over a default.
@@ -359,10 +365,12 @@ def resolve(
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer
         docs-dev/architecture/design-decisions/a-configuration-dict-is-spelled-for-resolution.md#a-configuration-dict-is-spelled-for-resolution
+        docs-dev/architecture/design-decisions/a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type
     """
     copies = Copies()
     refuse_overflow(data, f"resolve {_spell_type(target)}", copies=copies)
-    return escape_data(_resolve_over_defaults(_resolve_type(target), data, copies))
+    target_r = _resolve_type(target)
+    return escape_data(type_numbers(target_r, _resolve_over_defaults(target_r, data, copies)))
 
 
 @overload

@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 import inspect
+import sys
 import threading
 import warnings
 from collections.abc import Callable  # noqa: TC003  # a dataclass annotation confarg resolves at runtime
@@ -427,6 +428,251 @@ class TestAResolvedDictIsSpelledForResolution:
         inner = {"a": "plain"}
         data = {"inner": inner, "f": "${x}"}
         assert confarg.resolve(_Bug326, data)["inner"] is inner
+
+
+class _NumPort(int):
+    """A subclass the merged dict holds as its builtin."""
+
+
+class _NumColour(enum.Enum):
+    RED = "red"
+
+
+@dataclasses.dataclass
+class _NumInner:
+    rate: float = 0.5
+
+
+@dataclasses.dataclass
+class _NumSub(_NumInner):
+    extra: float = 0.0
+
+
+def _num_callee(x: float | str) -> str:
+    return repr(x)
+
+
+@dataclasses.dataclass
+class _Numbers:
+    i: int = 0
+    f: float = 0.0
+    opt: float | None = None
+    u: int | float = 0
+    us: int | str = 0
+    fs: float | str = 0.0
+    ub: bool | str = False
+    enum_or_int: _NumColour | int = 0
+    port: _NumPort | None = None
+    xs: list[float] = dataclasses.field(default_factory=list)
+    us_list: list[int | str] = dataclasses.field(default_factory=list)
+    d: dict[str, float] = dataclasses.field(default_factory=dict)
+    t: tuple[int, float] = (0, 0.0)
+    inner: _NumInner = dataclasses.field(default_factory=_NumInner)
+    colour: _NumColour = _NumColour.RED
+    path: Path = Path()
+    anything: Any = None
+
+
+@dataclasses.dataclass
+class _NumCallUnion:
+    run: Any = None
+
+
+class TestAResolvedNumberHasItsFieldsType:
+    """``resolve()`` gives each number the type its field builds, whichever source wrote it.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type
+    """
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            ({"f": 1}, {"f": 1.0}),
+            ({"opt": 1}, {"opt": 1.0}),
+            ({"f": "${i}", "i": 16}, {"f": 16.0, "i": 16}),
+            ({"xs": [1, 2.5]}, {"xs": [1.0, 2.5]}),
+            ({"d": {"a": 1}}, {"d": {"a": 1.0}}),
+            ({"t": [1, 2]}, {"t": [1, 2.0]}),
+            ({"inner": {"rate": 1}}, {"inner": {"rate": 1.0}}),
+            (
+                {"inner": {"class": "tests.test_load_api._NumSub", "extra": 1}},
+                {"inner": {"class": "tests.test_load_api._NumSub", "extra": 1.0}},
+            ),
+            ({"fs": 1}, {"fs": 1.0}),
+            ({"f": True}, {"f": True}),
+            ({"i": 1.0}, {"i": 1.0}),
+            ({"f": "1e12"}, {"f": "1e12"}),
+            ({"anything": 1, "colour": "RED", "path": "/a"}, {"anything": 1, "colour": "RED", "path": "/a"}),
+            ({"locals": {"a": 1}}, {"locals": {"a": 1}}),
+        ],
+        ids=repr,
+    )
+    def test_a_files_value(self, data: MergeDict, expected: MergeDict) -> None:
+        """A number its field takes is typed; what it refuses, and every other leaf, is as written."""
+        assert repr(confarg.resolve(_Numbers, data)) == repr(expected)
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            (["--u", "1e12"], {"u": 1e12}),
+            (["--u", "0x10"], {"u": 16}),
+            (["--us", "0x10"], {"us": 16}),
+            (["--us", "1e3"], {"us": "1e3"}),
+            (["--fs", "0x10"], {"fs": 16.0}),
+            (["--fs", "abc"], {"fs": "abc"}),
+            (["--us_list", "1", "a"], {"us_list": [1, "a"]}),
+            (["--port", "0x10"], {"port": 16}),
+            (["--f", "0x10"], {"f": 16.0}),
+            (["--ub", "yes"], {"ub": "yes"}),
+            (["--enum_or_int", "RED"], {"enum_or_int": "RED"}),
+            (["--i", "1e12"], {"i": "1e12"}),
+        ],
+        ids=repr,
+    )
+    def test_a_token(self, argv: list[str], expected: MergeDict) -> None:
+        """A union's token is the number construction builds; text, a bool word and a refused token stay."""
+        merged = confarg.merge(_Numbers, argv=argv, env={})
+        resolved = confarg.resolve(_Numbers, merged)
+        assert resolved == expected
+        for key, value in expected.items():
+            assert isinstance(resolved[key], type(value))
+
+    @pytest.mark.parametrize(
+        ("argv", "data"),
+        [
+            (["--u", "1e12", "--us", "0x10", "--fs", "0x10", "--port", "5", "--enum_or_int", "7"], {}),
+            (["--us_list", "1", "a", "--ub", "yes", "--opt", "1e3"], {}),
+            (["--fs.str", "0x10", "--us.str", "5"], {}),
+            ([], {"f": "${i}", "i": 3, "xs": [1], "d": {"a": 2}, "t": [1, 2]}),
+            ([], {"inner": {"class": "tests.test_load_api._NumSub", "rate": 1}}),
+        ],
+    )
+    def test_every_reader_builds_what_build_builds(self, argv: list[str], data: MergeDict) -> None:
+        """The typed dict builds what the merge builds, and resolving it again changes nothing."""
+        merged = {**data, **confarg.merge(_Numbers, argv=argv, env={})}
+        resolved = confarg.resolve(_Numbers, merged)
+        built = confarg.build(_Numbers, merged)
+        assert repr(confarg.from_dict(_Numbers, resolved)) == repr(built)
+        assert repr(confarg.build(_Numbers, resolved)) == repr(built)
+        assert repr(confarg.resolve(_Numbers, resolved)) == repr(resolved)
+
+    def test_a_cast_stays_a_cast(self) -> None:
+        """A cast pins its value at construction, so the dict keeps it as written."""
+        merged = confarg.merge(_Numbers, argv=["--fs.str", "5"], env={})
+        assert confarg.resolve(_Numbers, merged) == merged
+
+    def test_a_calls_argument_is_typed_by_its_parameter(self) -> None:
+        """A ``call:`` argument is a position like another."""
+        spec = {"call": "tests.test_load_api._num_callee", "args": {"x": 1}}
+        resolved = confarg.resolve(_NumCallUnion, {"run": spec})
+        assert repr(resolved["run"]["args"]) == repr({"x": 1.0})
+        assert confarg.build(_NumCallUnion, resolved).run == "1.0"
+
+    def test_a_number_too_large_for_a_float_warns_once_naming_its_path(self) -> None:
+        """``resolve()`` holds the infinity and warns; building its result is then silent."""
+        with pytest.warns(confarg.exceptions.FloatOverflowWarning, match=r"at 'xs\[1\]'") as caught:
+            resolved = confarg.resolve(_Numbers, {"xs": [1, 10**400]})
+        assert len(caught) == 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert confarg.from_dict(_Numbers, resolved).xs == [1.0, float("inf")]
+
+    def test_resolve_shares_what_holds_no_number_to_type(self) -> None:
+        """A part whose numbers already have their type is the caller's own."""
+        data = {"inner": {"rate": 1.5}, "f": 1}
+        assert confarg.resolve(_Numbers, data)["inner"] is data["inner"]
+
+    @pytest.mark.parametrize("field", ["meters", "meters_or_text"])
+    def test_a_subclass_holds_its_builtin_alone_or_in_a_union(self, field: str) -> None:
+        """A ``float`` subclass picked in a union holds the ``float``, as the subclass alone does."""
+        assert repr(confarg.resolve(_NumSubclasses, {field: 1})) == repr({field: 1.0})
+
+    def test_a_subclass_checks_the_value_as_its_builtin_only(self) -> None:
+        """A value its constructor refuses is typed all the same, for construction to refuse."""
+        assert repr(confarg.resolve(_NumSubclasses, {"capped": 2})) == repr({"capped": 2.0})
+        with pytest.raises(ConfargError):
+            confarg.build(_NumSubclasses, {"capped": 2})
+
+    def test_an_overflow_a_union_picks_a_subclass_for_warns_once(self) -> None:
+        """The pick is silent: the one warning is the coercion's, naming the path, and building is then silent."""
+        with pytest.warns(confarg.exceptions.FloatOverflowWarning, match=r"at 'meters_or_text'") as caught:
+            resolved = confarg.resolve(_NumSubclasses, {"meters_or_text": 10**400})
+        assert len(caught) == 1
+        assert resolved == {"meters_or_text": float("inf")}
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            confarg.from_dict(_NumSubclasses, resolved)
+
+
+class _NumMeters(float):
+    """A ``float`` subclass, read as its builtin."""
+
+
+class _NumCapped(float):
+    """A ``float`` subclass whose constructor refuses a value above 1."""
+
+    def __new__(cls, value: float) -> _NumCapped:
+        if value > 1:
+            msg = f"{value} is above 1"
+            raise ValueError(msg)
+        return super().__new__(cls, value)
+
+
+class _NumBoom(float):
+    """A ``float`` subclass whose constructor raises what no coercion expects."""
+
+    def __new__(cls, value: float) -> _NumBoom:
+        msg = f"no {value}"
+        raise RuntimeError(msg)
+
+
+class _NumRegistered:
+    """A registered leaf whose coercer raises what no coercion expects."""
+
+
+def _num_refuse(value: object) -> _NumRegistered:
+    msg = f"no {value!r}"
+    raise RuntimeError(msg)
+
+
+@dataclasses.dataclass
+class _NumSubclasses:
+    meters: _NumMeters | None = None
+    meters_or_text: _NumMeters | str = "a"
+    capped: _NumCapped | None = None
+    boom_or_text: _NumBoom | str = "a"
+    registered_or_int: _NumRegistered | int = 0
+    class_or_int: type | int = 0
+    class_or_text: type | str = "a"
+
+
+class TestResolveTypesOnlyANumber:
+    """``resolve()`` hands a variant's coercer, constructor or import only a value that spells a number.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type
+    """
+
+    def test_a_class_path_imports_nothing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The path is text, so its module is not imported, and a module that fails to import raises nothing."""
+        (tmp_path / "_num_side_effect.py").write_text("class K: ...\n", encoding="utf-8")
+        (tmp_path / "_num_broken.py").write_text("raise RuntimeError('broken')\n", encoding="utf-8")
+        monkeypatch.syspath_prepend(str(tmp_path))
+        data = {"class_or_int": "_num_side_effect.K", "class_or_text": "_num_broken.K"}
+        assert confarg.resolve(_NumSubclasses, data) == data
+        assert "_num_side_effect" not in sys.modules
+
+    @pytest.mark.usefixtures("leaf_registry")
+    @pytest.mark.parametrize(
+        "data",
+        [{"registered_or_int": "x"}, {"registered_or_int": 5}, {"boom_or_text": 1}],
+        ids=repr,
+    )
+    def test_a_variant_that_raises_leaves_the_value_as_written(self, data: MergeDict) -> None:
+        """A coercer or a constructor raising anything leaves the value for construction to report."""
+        confarg.register_leaf_type(_NumRegistered, _num_refuse)
+        assert repr(confarg.resolve(_NumSubclasses, data)) == repr(data)
 
 
 class TestFromDictReadsAnEscape:

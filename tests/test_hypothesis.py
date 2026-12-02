@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import keyword
+import warnings
 
 import pytest
 from hypothesis import HealthCheck, example, given, settings
@@ -15,6 +17,7 @@ from hypothesis import strategies as st
 
 import confarg
 from confarg.dictexpr import escape_expressions
+from confarg.exceptions import ConfargError, ConfargWarning
 from tests.conftest import (
     Color,
     WithDefaults,
@@ -87,6 +90,25 @@ class TestRoundTripCoercion:
         assert confarg.from_dict(WithDefaults, resolved).name == value
         assert confarg.build(WithDefaults, resolved).name == value
         assert confarg.resolve(WithDefaults, resolved) == resolved
+
+    @example("0x10")
+    @example("1e400")
+    @example("nan")
+    @given(text=st.from_regex(r"\A[-+]?(0[xob])?[0-9a-f_.]{1,6}(e[-+]?[0-9]{1,3})?\Z"))
+    def test_number_resolve_round_trip(self, text: str) -> None:
+        """A number's text reads back from the resolved dict as ``build()`` reads it, at every type that takes it."""
+        for tp in (int | float, int | str, float | str, bool | float | str):
+            target = dataclasses.make_dataclass("Target", [("x", tp)])
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", ConfargWarning)
+                merged = confarg.merge(target, argv=[f"--x={text}"], env={})
+                try:
+                    built = confarg.build(target, merged)
+                except ConfargError:
+                    continue
+                resolved = confarg.resolve(target, merged)
+                assert repr(confarg.from_dict(target, resolved)) == repr(built)
+                assert repr(confarg.resolve(target, resolved)) == repr(resolved)
 
     @given(value=leaf_ints)
     def test_int_round_trip_env(self, value: int) -> None:

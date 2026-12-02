@@ -18,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NewType, get_origin
+from typing import TYPE_CHECKING, Any, NewType, cast, get_origin
 from uuid import UUID
 
 if TYPE_CHECKING:
@@ -420,6 +420,23 @@ def _int_from_text(text: str) -> int | None:
         return None
 
 
+def _float_from_text(text: str) -> float | None:
+    """Return the float *text* spells, an int's spelling ``float()`` does not read included (``0x10``); None if none.
+
+    The one reading of a float's text. One too large for a float is the infinity of its sign.
+    """
+    try:
+        return float(text)
+    except ValueError:
+        number = _int_from_text(text)
+    if number is None:
+        return None
+    try:
+        return float(number)
+    except OverflowError:
+        return math.inf if number > 0 else -math.inf
+
+
 def _coerce_int_value(value: Any, path: str) -> int:
     """Coerce a raw value to int."""
     if isinstance(value, int) and not isinstance(value, bool):
@@ -432,6 +449,7 @@ def _coerce_int_value(value: Any, path: str) -> int:
 def _coerce_float_value(value: Any, path: str) -> float:
     """Coerce a raw value to float: a native float as it is, a native int and a token as their digits read.
 
+    A token reads as an ``int`` token's does where ``float()`` reads none (``0x10``, ``0b1``).
     A finite spelling too large for a float reads as the infinity of its sign, as ``float()``
     reads the text, and emits a :class:`~confarg.exceptions.FloatOverflowWarning`; an infinity
     word (``inf``, ``-Infinity``) is meant, and does not. A bool is never a number.
@@ -448,11 +466,7 @@ def _coerce_float_value(value: Any, path: str) -> float:
             return float(value)
         except OverflowError:
             return _overflowed(_int_text(value), math.inf if value > 0 else -math.inf, path)
-    if isinstance(value, _StrToken):
-        try:
-            result = float(str(value))
-        except (ValueError, TypeError):
-            raise TypeCoercionError.cannot_coerce(_src_type(value), value, "float", path) from None
+    if isinstance(value, _StrToken) and (result := _float_from_text(str(value))) is not None:
         if math.isinf(result) and str(value).strip().lstrip("+-").lower() not in _INFINITY_WORDS:
             return _overflowed(str(value).strip(), result, path)
         return result
@@ -1148,6 +1162,6 @@ def _try_coerce(ft: Any, token: _StrToken, spelling: str) -> Any:
     except TypeCoercionError:
         return token
     except FloatOverflowWarning:
-        infinity = float(token)
+        infinity = cast("float", _float_from_text(token))  # the coercion read it, as a number too large for a float
         warnings.warn(FloatOverflowWarning.for_spelling(token.strip(), infinity, spelling), stacklevel=3)
         return infinity
