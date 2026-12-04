@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from confarg import _defaults
 from confarg._files import Reads, _load_file
 from confarg._import import _import_dotted, ignoring_failures
-from confarg._merge import MergeDict, _deep_merge
+from confarg._merge import MergeDict, _deep_merge, _set_nested
 from confarg._types import (
     _is_struct,
     _resolve_type,
@@ -29,6 +29,7 @@ from confarg._types import (
     _unwrap_optional,
 )
 from confarg.dictexpr import contains_expression
+from confarg.exceptions import ConfargError
 from confarg.typedload._construct import _is_typed_call, tag_selects_a_class
 
 
@@ -102,13 +103,13 @@ def _tag_prefix(flag: str) -> str | None:
     return flag[: -len(suffix)] if flag.endswith(suffix) else None
 
 
-def _tags_from_argv(argv: Sequence[str]) -> dict[str, str]:
-    """Scan argv for ``--<path>.class VALUE`` and the bare root ``--class VALUE``.
+def argv_key_values(argv: Sequence[str]) -> Iterator[tuple[str, str]]:
+    """Yield ``(key, value)`` for each ``--<key> <value>`` and ``--<key>=<value>`` of argv, *key* undashed.
 
-    Returns ``{field_path: class_path_string}``, the root keyed by ``""``.  A flag with no
-    value after it (the trailing word of a partial command line) is skipped.
+    The one lexical split of argv's flags the scans ahead of vanilla's loop share. A flag
+    with no value after it (the last word of a partial command line, or one another flag
+    follows) yields nothing.
     """
-    tags: dict[str, str] = {}
     i = 0
     while i < len(argv):
         tok = argv[i]
@@ -116,17 +117,56 @@ def _tags_from_argv(argv: Sequence[str]) -> dict[str, str]:
             i += 1
             continue
         if "=" in tok:
-            flag, _, val = tok.partition("=")
-            prefix = _tag_prefix(flag[2:])
-            if prefix is not None:
-                tags[prefix] = val
+            key, _, val = tok[2:].partition("=")
+            i += 1
+        elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+            key, val = tok[2:], argv[i + 1]
+            i += 2
         else:
-            prefix = _tag_prefix(tok[2:])
-            if prefix is not None and i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                tags[prefix] = argv[i + 1]
-                i += 2
-                continue
-        i += 1
+            i += 1
+            continue
+        yield key, val
+
+
+def argv_values(argv: Sequence[str], target: Any) -> Iterator[tuple[list[str], MergeDict | str]]:
+    """Yield ``(path, value)`` for each value argv writes at a dotted path, as a config file would hold it.
+
+    A ``{``-led value is decoded where the walk of *target*'s declared types finds a field
+    that reads it whole (:func:`~confarg._parse_cli._takes_whole_value`), as vanilla's loop
+    decodes it (:func:`~confarg._cast.decode_json`); elsewhere it is text, and skipped. A
+    value the decoder refuses, or that decodes to no mapping, is skipped too: the parse
+    raises the error. Any other value is yielded as its text.
+    """
+    # Imported here: _parse_cli imports this module.
+    from confarg._cast import decode_json  # noqa: PLC0415  # import cycle: _cast's imports reach this module
+    from confarg._parse_cli import _resolve_field_type, _takes_whole_value  # noqa: PLC0415  # import cycle
+
+    for key, val in argv_key_values(argv):
+        parts = key.split(".")
+        if not val.startswith("{"):
+            yield parts, val
+            continue
+        if not _takes_whole_value(_resolve_field_type(target, parts), val):
+            continue
+        try:
+            decoded = decode_json(val, f"--{key}", parts)
+        except (ValueError, ConfargError):
+            continue
+        if isinstance(decoded, dict):
+            yield parts, decoded
+
+
+def _tags_from_argv(argv: Sequence[str]) -> dict[str, list[str]]:
+    """Scan argv for ``--<path>.class VALUE`` and the bare root ``--class VALUE``.
+
+    Returns ``{field_path: [class_path_string, ...]}``, the root keyed by ``""``, each value
+    argv writes at a path: argv restating a tag types the flags between by each.
+    """
+    tags: dict[str, list[str]] = {}
+    for key, val in argv_key_values(argv):
+        prefix = _tag_prefix(key)
+        if prefix is not None:
+            tags.setdefault(prefix, []).append(val)
     return tags
 
 
@@ -173,8 +213,8 @@ def _tags_from_config(
     merged: MergeDict,
     target: Any,
     prefix: str,
-) -> dict[str, str]:
-    """Return ``{field_path: class_path}`` for the class keys *merged* holds where *target* reads them as one.
+) -> dict[str, list[str]]:
+    """Return ``{field_path: [class_path]}`` for the class keys *merged* holds where *target* reads them as one.
 
     At each position :func:`config_positions` walks, where the key selects a class, as
     construction reads it there (:func:`tag_selects_a_class`): a struct's, the root's
@@ -182,7 +222,7 @@ def _tags_from_config(
     one. Elsewhere it is a dict's or a sequence's data, or a tag refused unimported.
     """
     return {
-        path: tag
+        path: [tag]
         for path, tp, value in config_positions(merged, target, prefix)
         if isinstance(value, dict)
         and isinstance(tag := value.get(_defaults.CLASS_KEY), str)
@@ -197,10 +237,11 @@ def collect_tags(
     config_flag: str,
     below: MergeDict | None = None,
     cli_prefix: str = "",
-) -> dict[str, str]:
-    """Return ``{field_path: class_path}`` for every class key argv names, directly or in a file.
+) -> dict[str, list[str]]:
+    """Return ``{field_path: [class_path, ...]}`` for every class key argv names, directly or in a file.
 
-    argv wins over a config file for the same field path, as everywhere else. *below*, what
+    argv wins over a config file for the same field path, as everywhere else, and lists every
+    class it names there, by a ``--<path>.class`` or inside a whole value: any may type a flag. *below*, what
     the layers below argv hold, stands for its ``--config`` files when given: it holds them.
     argv's flags are read below *cli_prefix*, which is stripped first; a flag outside it is
     the host's, and names nothing.
@@ -209,7 +250,7 @@ def collect_tags(
     from confarg._parse_cli import _strip_argv_prefix  # noqa: PLC0415  # import cycle: _parse_cli imports this module
 
     argv = _strip_argv_prefix(argv, cli_prefix)
-    config_tags: dict[str, str] = {}
+    config_tags: dict[str, list[str]] = {}
     if below is not None:
         config_tags = _tags_from_config(below, target, "")
     elif config_flag:
@@ -217,11 +258,30 @@ def collect_tags(
         if config_dict:
             config_tags = _tags_from_config(config_dict, target, "")
     argv_tags = {
-        field_path: class_path
-        for field_path, class_path in _tags_from_argv(argv).items()
+        field_path: class_paths
+        for field_path, class_paths in _tags_from_argv(argv).items()
         if _argv_tag_may_select_a_class(target, field_path)
     }
+    for field_path, class_paths in _tags_from_argv_values(argv, target).items():
+        argv_tags.setdefault(field_path, []).extend(class_paths)
     return {**config_tags, **argv_tags}
+
+
+def _tags_from_argv_values(argv: Sequence[str], target: Any) -> dict[str, list[str]]:
+    """Return ``{field_path: [class_path, ...]}`` for the class keys argv's whole ``{…}`` values hold.
+
+    Each value :func:`argv_values` decodes is read apart, at the positions a file's class
+    keys are read (:func:`_tags_from_config`): a value restating a tag argv's
+    ``--<path>.class`` gave names a class as that flag does.
+    """
+    tags: dict[str, list[str]] = {}
+    for parts, value in argv_values(argv, target):
+        if isinstance(value, dict):
+            doc: MergeDict = {}
+            _set_nested(doc, parts, value)
+            for field_path, class_paths in _tags_from_config(doc, target, "").items():
+                tags.setdefault(field_path, []).extend(class_paths)
+    return tags
 
 
 def _argv_tag_may_select_a_class(target: Any, field_path: str) -> bool:
@@ -249,7 +309,7 @@ def import_tagged_classes(
     config_flag: str,
     below: MergeDict | None = None,
     cli_prefix: str = "",
-) -> dict[str, str]:
+) -> dict[str, list[str]]:
     """Import every class the configuration names by its class key, ignoring failures, and return the tags.
 
     Call before anything reads ``__subclasses__()``: a subclass is invisible to the type walk
@@ -263,7 +323,7 @@ def import_tagged_classes(
         docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration
     """
     tags = collect_tags(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)
-    for class_path in tags.values():
+    for class_path in (path for paths in tags.values() for path in paths):
         # Importing an arbitrary module runs its top level, which can raise anything at all.
         with ignoring_failures():
             _import_dotted(class_path)

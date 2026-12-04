@@ -8,7 +8,6 @@ impact: behavior
 severity: minor
 exotic: true  # a type or a name chosen to collide: two subclasses typing one field differently, and a path below it
 introduced_by: [PR-38]  # fix: Fix inheritance-based dispatch in CLI integrations
-blocked_by: [BUG-360]  # without it the filter hides the fields of a class a tag names
 ---
 
 # BUG-113 — A path below a field the subclasses type differently is refused by vanilla and accepted by the adapters

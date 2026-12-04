@@ -2012,7 +2012,7 @@ def _takes_whole_value(ft: Any | None, value: str) -> bool:
     """Return whether the token *value*, typed after a flag whose field is *ft*, is decoded as a whole ``{...}`` value.
 
     The one answer for the loop that decodes it and for the scan that reads argv ahead of
-    it, the adapters' argument flags (``cli._build._blob_document_from_argv``). A
+    it, the adapters' whole-value scan (``_tags.argv_values``). A
     ``{``-led value at a field :func:`_accepts_object_value` refuses is text, as the loop
     stores it, so it opens nothing (BUG-216). *ft* is None at a path no branch accepts.
 

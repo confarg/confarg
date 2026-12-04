@@ -20,11 +20,11 @@ It closes the CLI half and nothing else: vanilla still cannot resolve `--handler
 - Cost: a subclass that nobody imported *and* nobody names is still absent from `--help` ([limitations](../limitations.md)).
 
 A class implementing a Protocol by its shape alone inherits nothing, so no `__subclasses__()` scan ever lists it, imported or not ([a class conforms to a Protocol by its members](a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into)).
-So the import returns the classes it named, by path, and registration lists, beside a field's subclasses, the class named at that field when the field's type takes its tag (`cli._build._tag_registered_classes`, asking `_types._tagged_struct`, the one predicate construction asks).
+So the import returns the classes it named, every one argv names at a path, and registration lists the class named at that field when the field's type takes its tag (`cli._build._tag_registered_classes`, asking `_naming.tag_named_class`, which binds it by `_types._tagged_struct`, the one predicate construction asks), in place of the field's subclasses ([a named node registers its class alone](a-named-node-registers-its-class-alone.md#what-a-tag-names)).
 Without it, `--g.class pkg.Structural --help` listed no `--g.name` on argparse, click, typer and cyclopts, though vanilla built the value through its dynamic pass.
-A tag naming the field's own class adds nothing, since that class's flags are the ones being registered: listed beside the subclasses, `--task.class pkg.Task` registered `Task` again below itself, without end, and every adapter raised `RecursionError` (BUG-358).
+A tag naming the field's own class registers no class below it, since that class's flags are the ones being registered: listed beside the subclasses, `--task.class pkg.Task` registered `Task` again below itself, without end, and every adapter raised `RecursionError` (BUG-358).
 It is compared by equality, never identity: a generic base `Box` named at a `Box[int]` field binds to a fresh `Box[int]`.
-Leaving it out is the only stop needed: a subclass is never its base, and the class hierarchy below a named class ends, so the subclass walk returns to a struct it is registering only through the named class.
+Leaving it out is the only stop needed: a subclass is never its base, and the class hierarchy below a named class ends, so the subclass walk returns to a struct it is registering only through the named class; a named class is walked with the tags naming it alone, which name it itself there, so no class below it registers.
 Rejected: a guard in `_collect_struct_specs` returning nothing for a struct it is already registering at the same place.
 It stops no cycle that exists, and it would turn one a later change opens into flags silently missing, where the `RecursionError` names it.
 
