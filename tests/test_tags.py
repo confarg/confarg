@@ -18,15 +18,17 @@ from uuid import UUID
 
 import pytest
 
+from confarg import _tags
 from confarg._tags import (
     _partial_config_from_argv,
     _tags_from_argv,
     _tags_from_config,
+    class_named,
     collect_tags,
     config_positions,
     import_tagged_classes,
 )
-from tests.conftest import make_target
+from tests.conftest import make_target, raiser
 
 if TYPE_CHECKING:
     from confarg._merge import MergeDict
@@ -430,3 +432,37 @@ class TestImportTaggedClasses:
     def test_no_tags_is_a_no_op(self) -> None:
         """Argv naming no class imports nothing."""
         import_tagged_classes(["--host", "localhost"], _AppConfig, config_flag="config")
+
+
+@pytest.mark.parametrize("error", [RecursionError, MemoryError])
+class TestATagReaderLetsAnExhaustedStackThrough:
+    """A ``RecursionError`` or a ``MemoryError`` passes through a tag reader, as it does out of the import.
+
+    Swallowed, it read as a path naming no class or a file that does not load, which hid
+    the unbounded recursion of a tag naming the base itself in every run but a covered one
+    (BUG-358).
+    """
+
+    def test_class_named(self, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]) -> None:
+        """The reader registration asks which class a tag names."""
+        monkeypatch.setattr(_tags, "_import_dotted", raiser(error))
+        with pytest.raises(error):
+            class_named("wave.Wave_read")
+
+    def test_import_tagged_classes(self, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]) -> None:
+        """The import of every class the configuration names."""
+        monkeypatch.setattr(_tags, "_import_dotted", raiser(error))
+        with pytest.raises(error):
+            import_tagged_classes(["--db.class", "wave.Wave_read"], _AppConfig, config_flag="")
+
+    @pytest.mark.parametrize("argv", [["--config", "a.toml"], ["--config=a.toml"]])
+    def test_partial_config_from_argv(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        error: type[BaseException],
+        argv: list[str],
+    ) -> None:
+        """The read of the ``--config`` files argv names, in either spelling of the flag."""
+        monkeypatch.setattr(_tags, "_load_file", raiser(error))
+        with pytest.raises(error):
+            _partial_config_from_argv(argv, "config")

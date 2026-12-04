@@ -11,6 +11,7 @@ It closes the CLI half and nothing else: vanilla still cannot resolve `--handler
 
 - Cost: a `populate_*` call imports modules the command line names, so a class path is side-effecting at registration time and not only at construction time. confarg already imported `--<field>.class` targets there for callables, so the exposure is not new.
   A failed import is swallowed — it is a visibility hint, not a decision point, and `construct` raises the authoritative `SymbolImportError` naming the path a moment later.
+  A `RecursionError` or a `MemoryError` is not, as it is not out of the import itself ([dotted imports](../types/dotted-imports.md#a-path-names-nothing-or-a-module-fails)): swallowed by `_tags.class_named`, it could hide the unbounded recursion of BUG-358 wherever the stack ran out inside the import, and did in a plain run of the suite, a covered one's deeper stack running out elsewhere (`_import.ignoring_failures`, which the reads of the `--config` files argv names and `_naming`'s readers of what an opener names share).
   It imports only a tag construction imports, one where the type at its path reads it as selecting a class (`typedload._construct.tag_selects_a_class`): a struct, a registered leaf a tag opens, a Callable or an `Any`, or a union holding one; a dict's `class` entry, a dict variant's included, is data, and a leaf's tag, or a tag no variant is selected by, is refused unimported ([types](../types/construction.md#where-no-tag-selects-a-variant-that-reads-a-dict-holds-the-key-as-data)).
   A layer below argv is read at the positions `_tags.config_positions` walks in step with the target, each asked that one question of its own type, so a Callable's or an `Any`'s spec a file or the environment names imports its class as the same spec on argv does (BUG-341).
   The argv scan is lexical, so it asks the type walk of each flag's path (`_tags._argv_tag_may_select_a_class`), below the `cli_prefix`, which it strips first.
@@ -21,6 +22,11 @@ It closes the CLI half and nothing else: vanilla still cannot resolve `--handler
 A class implementing a Protocol by its shape alone inherits nothing, so no `__subclasses__()` scan ever lists it, imported or not ([a class conforms to a Protocol by its members](a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into)).
 So the import returns the classes it named, by path, and registration lists, beside a field's subclasses, the class named at that field when the field's type takes its tag (`cli._build._tag_registered_classes`, asking `_types._tagged_struct`, the one predicate construction asks).
 Without it, `--g.class pkg.Structural --help` listed no `--g.name` on argparse, click, typer and cyclopts, though vanilla built the value through its dynamic pass.
+A tag naming the field's own class adds nothing, since that class's flags are the ones being registered: listed beside the subclasses, `--task.class pkg.Task` registered `Task` again below itself, without end, and every adapter raised `RecursionError` (BUG-358).
+It is compared by equality, never identity: a generic base `Box` named at a `Box[int]` field binds to a fresh `Box[int]`.
+Leaving it out is the only stop needed: a subclass is never its base, and the class hierarchy below a named class ends, so the subclass walk returns to a struct it is registering only through the named class.
+Rejected: a guard in `_collect_struct_specs` returning nothing for a struct it is already registering at the same place.
+It stops no cycle that exists, and it would turn one a later change opens into flags silently missing, where the `RecursionError` names it.
 
 This completes [no implicit subclass inference](no-implicit-subclass-inference.md#no-implicit-subclass-inference) rather than reopening it: confarg still never *searches* for a subclass.
 It imports exactly the one class the user named, which is what the tag is for.

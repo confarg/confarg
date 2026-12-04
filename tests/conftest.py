@@ -71,6 +71,15 @@ def make_target(
     return cast("type[Any]", make_dataclass("Target", fields))
 
 
+def raiser(error: type[BaseException]) -> Callable[..., Any]:
+    """Return a stand-in that raises *error*, whatever it is called with, for ``monkeypatch.setattr``."""
+
+    def raise_(*_args: object, **_kwargs: object) -> Any:
+        raise error
+
+    return raise_
+
+
 class OneOf:
     """A plain class defaulting every constructor parameter that still refuses an empty call."""
 

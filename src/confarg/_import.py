@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import builtins
+import contextlib
 import functools
 import importlib
 import inspect
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from confarg.exceptions import SymbolImportError, SymbolNotFoundError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator
     from types import ModuleType
 
 _NOT_FOUND = object()
@@ -219,6 +220,26 @@ def imports_back(path: str, obj: Any) -> bool:
     except SymbolImportError:
         return False
     return bool(named is obj or named == obj)
+
+
+@contextlib.contextmanager
+def ignoring_failures() -> Generator[None]:
+    """Swallow any failure of the block but a ``RecursionError`` or a ``MemoryError``.
+
+    For a reader that runs before the pipeline and answers "names nothing" for a path whose
+    import, or a file, fails, which the pipeline then reports. A stack or a heap running out
+    says nothing about the path, and passes through as it does out of :func:`_import_dotted`:
+    swallowed, it hid an unbounded recursion of registration (BUG-358).
+
+    Dev Notes:
+        docs-dev/architecture/types/dotted-imports.md#a-path-names-nothing-or-a-module-fails
+    """
+    try:
+        yield
+    except (RecursionError, MemoryError):
+        raise
+    except Exception:  # noqa: BLE001  # a module's top level or a file may raise anything; the pipeline reports it
+        return
 
 
 def _import_dotted(path: str) -> Any:

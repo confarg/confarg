@@ -13,7 +13,6 @@ Dev Notes:
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -21,7 +20,7 @@ if TYPE_CHECKING:
 
 from confarg import _defaults
 from confarg._files import Reads, _load_file
-from confarg._import import _import_dotted
+from confarg._import import _import_dotted, ignoring_failures
 from confarg._merge import MergeDict, _deep_merge
 from confarg._types import (
     _is_struct,
@@ -47,10 +46,9 @@ def class_named(path: Any) -> type | None:
     """
     if not isinstance(path, str) or contains_expression(path):
         return None
-    try:
+    cls = None
+    with ignoring_failures():
         cls = _import_dotted(path)
-    except Exception:  # noqa: BLE001  # a module's top level may raise anything; construction reports it
-        return None
     return cls if isinstance(cls, type) else None
 
 
@@ -78,14 +76,14 @@ def _partial_config_from_argv(argv: Sequence[str], config_flag: str) -> MergeDic
             # Space-separated form: --config file1 file2 ...
             i += 1
             while i < len(argv) and not argv[i].startswith("--"):
-                with contextlib.suppress(Exception):
+                with ignoring_failures():
                     merged = _deep_merge(merged, _load_file(argv[i], reads=reads))
                 i += 1
         elif tok.startswith(f"{flag_prefix}="):
             # Equals form: --config=file
             path_str = tok.removeprefix(f"{flag_prefix}=")
             if path_str:
-                with contextlib.suppress(Exception):
+                with ignoring_failures():
                     merged = _deep_merge(merged, _load_file(path_str, reads=reads))
             i += 1
         else:
@@ -267,6 +265,6 @@ def import_tagged_classes(
     tags = collect_tags(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)
     for class_path in tags.values():
         # Importing an arbitrary module runs its top level, which can raise anything at all.
-        with contextlib.suppress(Exception):
+        with ignoring_failures():
             _import_dotted(class_path)
     return tags

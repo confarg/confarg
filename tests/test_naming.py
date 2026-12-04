@@ -13,7 +13,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import pytest
+
+from confarg import _defaults, _naming
 from confarg._naming import Named, named_child, named_member_names
+from tests.conftest import raiser
 
 if TYPE_CHECKING:
     from confarg._merge import MergeDict
@@ -64,3 +68,24 @@ class TestNamedMemberNamesListsWhatNamedChildTypes:
         node: MergeDict = {"call": "builtins.dict", "class": _SUB}
         assert named_child(_Base, "camelCase", node) is int
         assert "camelCase" in named_member_names(_Base, node)
+
+
+@pytest.mark.parametrize("error", [RecursionError, MemoryError])
+class TestAnOpenerReaderLetsAnExhaustedStackThrough:
+    """A ``RecursionError`` or a ``MemoryError`` passes through a reader of what an opener names, as out of a tag's.
+
+    Swallowed, it read as a spec naming nothing, where the class key's reader lets it out
+    (BUG-358).
+    """
+
+    def test_a_classfn_owner(self, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]) -> None:
+        """The owner of the method a ``classfn:`` spec names, whose fields the spec holds."""
+        monkeypatch.setattr(_naming, "_instance_method_owner", raiser(error))
+        with pytest.raises(error):
+            _naming._object_class(_defaults.CLASSFN_KEY, "wave.Wave_read.getnframes")
+
+    def test_the_arguments_of_a_target(self, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]) -> None:
+        """The parameters of the target a ``call:`` or ``bind:`` spec names, which type its ``args``."""
+        monkeypatch.setattr(_naming, "_import_dotted", raiser(error))
+        with pytest.raises(error):
+            _naming.arguments_of("wave.open")

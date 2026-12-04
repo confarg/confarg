@@ -8374,6 +8374,47 @@ class TestARestatedOpenerStartsAfreshContract:
 
 
 @dataclass
+class _SelfNamedBox[T]:
+    """A generic struct with a subclass, so it demands its tag."""
+
+    v: int = 0
+
+
+@dataclass
+class _SelfNamedSubBox[T](_SelfNamedBox[T]):
+    """The subclass that makes its base demand the tag."""
+
+    w: int = 0
+
+
+@dataclass
+class _SelfNamed:
+    """A field typed by a base with subclasses, and one by a parameterized generic base."""
+
+    task: _RestatedTask = dataclasses_field(default_factory=_RestatedTask)
+    box: _SelfNamedBox[int] = dataclasses_field(default_factory=_SelfNamedBox)
+
+
+class TestATagNamingTheBaseItselfContract:
+    """A tag naming the class its field declares builds that class from its own flags (BUG-358).
+
+    Registration listed the named class beside the base's subclasses, so a struct naming
+    itself registered its own flags again, without end, and every adapter raised
+    ``RecursionError``.
+    """
+
+    def test_a_base_named_by_its_tag(self, loader: ConfargLoader) -> None:
+        """The base, which has a subclass, is the class the tag names."""
+        argv = ["--task.class", f"{__name__}._RestatedTask", "--task.retries", "3"]
+        assert loader.load(_SelfNamed, argv=argv, env={}).task == _RestatedTask(retries=3)
+
+    def test_a_generic_base_named_by_its_tag(self, loader: ConfargLoader) -> None:
+        """The tag binds ``_SelfNamedBox[int]``, equal to the field's type though not the same object."""
+        argv = ["--box.class", f"{__name__}._SelfNamedBox", "--box.v", "3"]
+        assert loader.load(_SelfNamed, argv=argv, env={}).box == _SelfNamedBox(v=3)
+
+
+@dataclass
 class _LayeredTypes:
     """A field of each type whose keys the merge reads differently."""
 

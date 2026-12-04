@@ -1292,6 +1292,9 @@ def _tag_registered_classes(tp: Any, prefix: str, named_tags: Mapping[str, str])
     Its direct subclasses, then the class the configuration's tag names there (*named_tags*,
     by field path) when no subclass is it: a structural implementer of a Protocol inherits
     nothing, so no scan of subclasses finds it, and only the tag says which class it is.
+    A tag naming *tp* itself adds nothing, since *tp*'s own flags are the ones registered:
+    listed, it registered them again without end (BUG-358). It is compared by equality, as
+    a generic base binds afresh to a type equal to *tp*.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration
@@ -1301,7 +1304,7 @@ def _tag_registered_classes(tp: Any, prefix: str, named_tags: Mapping[str, str])
     if named is None or not _is_struct(named) or is_protocol(named):
         return subs
     bound = _tagged_struct(named, tp)
-    return subs if bound is None or bound in subs else [*subs, bound]
+    return subs if bound is None or bound in (tp, *subs) else [*subs, bound]
 
 
 def _copied_specs(specs: list[FlagSpec]) -> list[FlagSpec]:
