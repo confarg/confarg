@@ -6,7 +6,7 @@
 
 Hypothesis draws a typed target and a logical value for it together (``tests/_differential.py``), spells
 the value on argv for each of the five front-ends, in the environment, and in each file format, and
-checks four properties:
+checks five properties:
 
 (a) every channel builds the object the logical value stands for, which ``confarg.build()`` builds too;
 (b) the channels agree, a failure naming the channels that build each distinct result;
@@ -42,6 +42,7 @@ from tests._differential import (
     SPACE,
     SPACE_ARGPARSE,
     ArgvStyle,
+    ByPath,
     Case,
     Node,
     Shape,
@@ -50,6 +51,8 @@ from tests._differential import (
     cast_native,
     holds_none,
     instantiate,
+    native,
+    paths_to,
     spell_argv,
     spell_env,
     spell_file,
@@ -267,38 +270,72 @@ def _replaces(node: Node, value: Any, upper: str) -> bool:
     return shape in (Shape.LEAF, Shape.FIXED)
 
 
+_PARTED = (Shape.STRUCT, Shape.MAP, Shape.WHOLE_MAP)
+
+
 def _split(
     data: st.DataObject,
     node: Node,
-    value: dict[str, Any],
+    value: dict[Any, Any],
     upper: str,
     path: str = "",
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Draw how *value*'s fields part between a lower and an upper layer: each whole in one, or both.
+) -> tuple[dict[Any, Any], dict[Any, Any]]:
+    """Draw how the struct or map *value*'s entries part between a lower and an upper layer.
 
-    A field the upper layer replaces may also hold a decoy below, a value of its own the upper one overrides.
+    Each field or key goes whole to one layer, or, when it is itself a non-empty struct or map, is parted the
+    same way between both, a layer holding nothing of it left without it. One the upper layer replaces may
+    also hold a decoy below, a value of its own the upper one overrides. A class key's decoy is spelled by
+    another path to its class where there is one, so two paths to one class meet as one key across the layers
+    (docs-dev/architecture/design-decisions/a-dict-keyed-by-classes-is-set-whole.md).
     """
-    lower: dict[str, Any] = {}
-    higher: dict[str, Any] = {}
-    for name, child in zip(node.names, node.children, strict=True):
-        if name not in value:
-            continue  # a TypedDict's absent key, which neither layer holds
+    # A dict keyed by classes is one JSON value on either channel, whose items merge into what lies below as a
+    # JSON variable's do: "env" is _replaces' spelling of that, for every entry below it.
+    if node.shape is Shape.WHOLE_MAP:
+        upper = "env"
+    lower: dict[Any, Any] = {}
+    higher: dict[Any, Any] = {}
+    for key, child, item in _entries(node, value):
+        label = f"{path}{native(key)}"
         choices = ["lower", "upper"]
-        if child.shape is Shape.STRUCT:
+        if child.shape in _PARTED and item:
             choices.append("both")
-        if _replaces(child, value[name], upper):
+        if _replaces(child, item, upper):
             choices.append("decoy")
-        where = data.draw(st.sampled_from(choices), label=f"{path}{name}")
+        where = data.draw(st.sampled_from(choices), label=label)
         if where == "lower":
-            lower[name] = value[name]
+            lower[key] = item
         elif where == "upper":
-            higher[name] = value[name]
+            higher[key] = item
         elif where == "both":
-            lower[name], higher[name] = _split(data, child, value[name], upper, f"{path}{name}.")
+            below, above = _split(data, child, item, upper, f"{label}.")
+            if below:
+                lower[key] = below
+            if above:
+                higher[key] = above
         else:
-            lower[name] = data.draw(values(child), label=f"decoy {path}{name}")
-            higher[name] = value[name]
+            lower[_decoy_key(data, key, label)] = data.draw(values(child), label=f"decoy {label}")
+            higher[key] = item
     return lower, higher
+
+
+def _entries(node: Node, value: dict[Any, Any]) -> list[tuple[Any, Node, Any]]:
+    """The struct or map *value*'s entries: each field name or key, the node it holds, and its value there.
+
+    A TypedDict's absent key is no entry, so neither layer holds it.
+    """
+    if node.shape is Shape.STRUCT:
+        return [
+            (name, child, value[name]) for name, child in zip(node.names, node.children, strict=True) if name in value
+        ]
+    return [(key, node.children[0], item) for key, item in value.items()]
+
+
+def _decoy_key(data: st.DataObject, key: Any, label: str) -> Any:
+    """The key a decoy is held under below: a class key by another path to its class where there is one."""
+    if not isinstance(key, ByPath):
+        return key
+    others = [ref for ref in paths_to(key.cls) if ref.path != key.path] or [key]
+    return data.draw(st.sampled_from(others), label=f"decoy key {label}")
 
 
 def split_outcome(case: Case, data: st.DataObject) -> Outcome:

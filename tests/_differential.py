@@ -12,7 +12,9 @@ A target is a dataclass whose fields are drawn from :data:`KINDS`, the one table
 generator knows. Each row says how a kind is annotated, which kinds it holds and how its values are
 drawn; how a value is *spelled* is decided by the row's :class:`Shape` alone, so a kind whose shape
 is already spelled is switched on by adding (or enabling) its row. A leaf with several spellings draws
-one as part of its value: an enum member is spelled by its value or wrapped in :class:`ByName`.
+one as part of its value: an enum member is spelled by its value or wrapped in :class:`ByName`, and a class
+is always wrapped in :class:`ByPath`, spelled by one of the paths that import it, which ``build()`` may be
+handed as that path or as the class itself.
 
 Dev Notes:
     The spellings are the plainest the documentation shows: README.md, the tutorials under
@@ -137,6 +139,57 @@ def _spelled(members: st.SearchStrategy[enum.Enum]) -> st.SearchStrategy[Any]:
     return members.flatmap(by_name)
 
 
+class AppError(Exception):
+    """A class an application defines, the one a generated ``type[Exception]`` draws from outside the stdlib."""
+
+
+@dataclass(frozen=True)
+class ByPath:
+    """A ``type[X]`` leaf or key of the logical value: the class *cls*, spelled by *path*, which imports it.
+
+    Every channel spells it by *path*; ``build()`` is handed the class itself instead when *as_object*, as
+    application code hands it.
+    """
+
+    cls: type
+    path: str
+    as_object: bool = False
+
+
+# The classes a `type[Exception]` leaf or key is drawn from, each by every path that imports it: a builtin by
+# its bare word and through `builtins`, a re-exported class by its public face and its defining module, and an
+# application's class by its module (docs-dev/architecture/types/dotted-imports.md).
+_CLASS_PATHS = (
+    ByPath(ValueError, "ValueError"),
+    ByPath(ValueError, "builtins.ValueError"),
+    ByPath(KeyError, "KeyError"),
+    ByPath(KeyError, "builtins.KeyError"),
+    ByPath(json.JSONDecodeError, "json.JSONDecodeError"),
+    ByPath(json.JSONDecodeError, "json.decoder.JSONDecodeError"),
+    ByPath(AppError, f"{__name__}.AppError"),
+)
+
+CLASS_REFS: st.SearchStrategy[ByPath] = st.builds(
+    lambda ref, as_object: ByPath(ref.cls, ref.path, as_object=as_object),
+    st.sampled_from(_CLASS_PATHS),
+    st.booleans(),
+)
+
+
+def paths_to(cls: type) -> list[ByPath]:
+    """Every spelling of *cls* :data:`_CLASS_PATHS` holds."""
+    return [ref for ref in _CLASS_PATHS if ref.cls is cls]
+
+
+def _class_keyed(values: st.SearchStrategy[Any]) -> st.SearchStrategy[dict[ByPath, Any]]:
+    """A dict keyed by classes, each key spelled by one of its paths, no class held twice.
+
+    Two paths to one class in one dict are refused by construction, both reading as the one key.
+    """
+    keys = st.lists(CLASS_REFS, max_size=3, unique_by=lambda k: k.cls)
+    return keys.flatmap(lambda ks: st.tuples(*(values for _ in ks)).map(lambda vs: dict(zip(ks, vs, strict=True))))
+
+
 Level = Literal["debug", "info", "warning"]
 Workers = Literal[1, 2, 4]
 
@@ -149,6 +202,7 @@ class Shape(enum.Enum):
     SEQ = "seq"  # a variable-length run on argv, a JSON array in a variable, an array in a file
     FIXED = "fixed"  # a fixed-arity run on argv, a JSON array in a variable, an array in a file
     MAP = "map"  # one flag or variable per key, `{}` when empty, a table in a file
+    WHOLE_MAP = "whole_map"  # one JSON object on argv and in a variable, a table in a file
     STRUCT = "struct"  # one flag or variable per field, a table in a file
 
 
@@ -183,7 +237,10 @@ def _namedtuple(children: tuple[Any, ...]) -> Any:
 _INTS = st.integers(min_value=-(10**9), max_value=10**9)
 _FLOATS = st.floats(allow_nan=False, allow_infinity=False)
 
-_LEAVES = ("int", "float", "bool", "str", "enum", "flag", "literal", "literal_int", "int_or_str", "int_or_float")
+_LEAVES = (
+    *("int", "float", "bool", "str", "enum", "flag", "literal", "literal_int", "int_or_str", "int_or_float"),
+    "type_ref",
+)
 
 # The one table of kinds. A container builds its type as `types.GenericAlias`, which is what `list[int]` is.
 # A row whose `enabled` is False is out of the generated space; the kinds no row holds
@@ -199,10 +256,11 @@ KINDS: dict[str, Kind] = {
     "literal_int": _leaf(Workers, st.sampled_from([1, 2, 4])),
     "int_or_str": _leaf(int | str, st.one_of(_INTS, TEXT)),
     "int_or_float": _leaf(int | float, st.one_of(_INTS, _FLOATS)),
+    "type_ref": _leaf(type[Exception], CLASS_REFS),
     "optional": Kind(
         Shape.OPTIONAL,
         1,
-        (*_LEAVES, "list", "tuple", "dict", "struct", "typeddict"),
+        (*_LEAVES, "list", "tuple", "dict", "class_dict", "struct", "typeddict"),
         lambda ch: ch[0] | None,
         lambda _tp, ch: st.one_of(st.none(), ch[0]),
     ),
@@ -226,6 +284,15 @@ KINDS: dict[str, Kind] = {
         (*_LEAVES, "optional", "list", "tuple", "struct", "typeddict"),
         lambda ch: GenericAlias(dict, (str, ch[0])),
         lambda _tp, ch: st.dictionaries(DICT_KEYS, ch[0], max_size=3),
+    ),
+    # A dict keyed by classes, which argv and the environment set whole
+    # (docs-dev/architecture/design-decisions/a-dict-keyed-by-classes-is-set-whole.md).
+    "class_dict": Kind(
+        Shape.WHOLE_MAP,
+        1,
+        (*_LEAVES, "optional", "list", "tuple", "struct", "typeddict"),
+        lambda ch: GenericAlias(dict, (type[Exception], ch[0])),
+        lambda _tp, ch: _class_keyed(ch[0]),
     ),
     "struct": Kind(Shape.STRUCT, -1, (), lambda _: None, lambda _tp, _ch: st.nothing()),
     # A TypedDict, spelled as a struct is: its keys are its members, a NotRequired one absent from some values.
@@ -292,6 +359,7 @@ class Node:
             "list": f"list[{inner}]",
             "tuple": f"tuple[{inner}]",
             "dict": f"dict[str, {inner}]",
+            "class_dict": f"dict[type[Exception], {inner}]",
             "var_tuple": f"tuple[{inner}, ...]",
             "set": f"set[{inner}]",
             "namedtuple": f"NamedTuple[{inner}]",
@@ -319,6 +387,9 @@ class Case:
         return f"Case({self.root.spell()} = {self.value!r})"
 
 
+_MAPS = (Shape.MAP, Shape.WHOLE_MAP)
+
+
 def parts(node: Node, value: Any) -> list[tuple[Node, Any, str]]:
     """The nodes *node* holds, each with the value it holds there and the path segment that reaches it."""
     if value is None:
@@ -332,7 +403,8 @@ def parts(node: Node, value: Any) -> list[tuple[Node, Any, str]]:
         return [(node.children[0], item, str(i)) for i, item in enumerate(native_order(value))]
     if shape is Shape.FIXED:
         return [(c, item, str(i)) for i, (c, item) in enumerate(zip(node.children, value, strict=True))]
-    return [(node.children[0], item, key) for key, item in value.items()] if shape is Shape.MAP else []
+    # A class key by its path.
+    return [(node.children[0], item, native(key)) for key, item in value.items()] if shape in _MAPS else []
 
 
 def walk(node: Node, value: Any, path: tuple[str, ...]) -> Iterator[tuple[Node, Any, tuple[str, ...]]]:
@@ -404,18 +476,25 @@ def cases(draw: st.DrawFn) -> Case:
     return Case(target, root, draw(values(root)))
 
 
+def _leaf_object(value: Any) -> Any:
+    """The object a leaf or a dict key stands for: an enum spelled by name its member, a class spelled by path it."""
+    if isinstance(value, ByName):
+        return value.member
+    return value.cls if isinstance(value, ByPath) else value
+
+
 def instantiate(node: Node, value: Any) -> Any:
     """The object *value* stands for: every struct dict constructed as its dataclass."""
     shape = node.shape
     if value is None or shape is Shape.LEAF:
-        return value.member if isinstance(value, ByName) else value
+        return _leaf_object(value)
     items = [instantiate(child, item) for child, item, _ in parts(node, value)]
     if shape is Shape.STRUCT:
         return node.tp(**dict(zip((seg for _, _, seg in parts(node, value)), items, strict=True)))
     if shape is Shape.OPTIONAL:
         return items[0]
-    if shape is Shape.MAP:
-        return dict(zip(value, items, strict=True))
+    if shape in _MAPS:
+        return dict(zip(map(_leaf_object, value), items, strict=True))
     if hasattr(value, "_fields"):
         return type(value)(*items)
     return type(value)(items)
@@ -427,9 +506,12 @@ def instantiate(node: Node, value: Any) -> Any:
 
 
 def text(value: Any) -> str:
-    """A leaf as one token spells it: a bool and None by their words, an enum by its value or name, a float by repr."""
-    if isinstance(value, ByName):
-        return value.name
+    """A leaf as one token spells it: a bool and None by their words, an enum by its value or name, a float by repr.
+
+    A class is spelled by its path.
+    """
+    if isinstance(value, (ByName, ByPath)):
+        return native(value)  # its name or its path
     if value is None:
         return "none"
     if isinstance(value, bool):
@@ -472,11 +554,16 @@ def cast_text(value: Any) -> str:
 
 
 def as_given(value: Any) -> Any:
-    """*value* as a caller hands it to ``build()``: every enum leaf spelled by name as that name, the rest as is."""
+    """*value* as a caller hands it to ``build()``: an enum leaf spelled by name as that name, the rest as is.
+
+    A class leaf or key is handed as the path it is spelled by, or as the class itself.
+    """
     if isinstance(value, ByName):
         return value.name
+    if isinstance(value, ByPath):
+        return value.cls if value.as_object else value.path
     if isinstance(value, dict):
-        return {k: as_given(v) for k, v in value.items()}
+        return {as_given(k): as_given(v) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)) and not hasattr(value, "_fields"):
         return type(value)(as_given(v) for v in value)
     if hasattr(value, "_fields"):
@@ -485,13 +572,18 @@ def as_given(value: Any) -> Any:
 
 
 def native(value: Any) -> Any:
-    """A value as a file or a JSON document holds it: an enum by its value or name, a sequence as a list."""
+    """A value as a file or a JSON document holds it: an enum by its value or name, a class by its path.
+
+    A sequence is held as a list, a set's items sorted.
+    """
     if isinstance(value, ByName):
         return value.name
+    if isinstance(value, ByPath):
+        return value.path
     if isinstance(value, enum.Enum):
         return value.value
     if isinstance(value, dict):
-        return {k: native(v) for k, v in value.items()}
+        return {native(k): native(v) for k, v in value.items()}
     if isinstance(value, (list, tuple, set, frozenset)):
         items = sorted(value, key=repr) if isinstance(value, (set, frozenset)) else value
         return [native(v) for v in items]
@@ -589,11 +681,14 @@ def spell_argv(node: Node, value: Any, style: ArgvStyle, *, casts: bool = False)
             style.run(flag, [text(v) for v in native_order(value)], out)
         elif shape is Shape.FIXED:
             out.extend(style.fixed(flag, [text(v) for v in value], value))
-        elif not value and (shape in (Shape.SEQ, Shape.MAP) or (shape is Shape.STRUCT and path)):
-            # A bare collection flag clears it; a dict, and a TypedDict holding none of its keys, take a whole
-            # JSON value (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags). An empty
-            # root, a layer that holds nothing, is spelled by no flag.
-            out.extend([flag] if shape is Shape.SEQ else [flag, "{}"])
+        elif shape is Shape.WHOLE_MAP or (
+            not value and (shape in (Shape.SEQ, Shape.MAP) or (shape is Shape.STRUCT and path))
+        ):
+            # A bare collection flag clears it; a dict keyed by classes, and an empty dict or TypedDict, take a
+            # whole JSON value (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags,
+            # docs-dev/architecture/design-decisions/a-dict-keyed-by-classes-is-set-whole.md). An empty root, a
+            # layer that holds nothing, is spelled by no flag.
+            out.extend([flag] if shape is Shape.SEQ else [flag, json.dumps(native(value))])
         else:
             # A struct's fields, a dict's keys and a list of structs by index, as examples/13_collection_items shows.
             for child, item, segment in parts(node, value):
@@ -630,7 +725,7 @@ def _env(node: Node, value: Any, path: tuple[str, ...], out: dict[str, str], *, 
         out[f"{name}__{word.upper()}"] = cast_text(value)
     elif shape is Shape.LEAF:
         out[name] = text(value)
-    elif shape in (Shape.SEQ, Shape.FIXED):
+    elif shape in (Shape.SEQ, Shape.FIXED, Shape.WHOLE_MAP):
         out[name] = json.dumps(native(value))
     elif not value and (shape is Shape.MAP or (shape is Shape.STRUCT and path)):
         out[name] = "{}"
@@ -660,7 +755,7 @@ def cast_native(node: Node, value: Any) -> Any:
     a sequence holds is an item of a run on argv, so a file spells it plainly too.
     """
     shape = node.shape
-    if value is None or shape in (Shape.SEQ, Shape.FIXED):
+    if value is None or shape in (Shape.SEQ, Shape.FIXED, Shape.WHOLE_MAP):
         return native(value)
     if shape is Shape.LEAF:
         word = cast_word(node, value)
