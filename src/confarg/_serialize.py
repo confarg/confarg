@@ -563,7 +563,8 @@ class _NotHeldError(AttributeError):
 def _held_attribute(instance: Any, name: str) -> Any:
     """Return the value *instance* holds as *name*: an instance attribute, a slot, a descriptor's or ``__getattr__``'s.
 
-    A plain class attribute is the class's value, not the instance's, so it is not held.
+    A plain class attribute is the class's value, not the instance's, so it is not held, unless
+    *name* is a dataclass field, which reads it as the instance's value (:func:`_reads_as_field`).
 
     Raises:
         _NotHeldError: If the instance holds nothing under *name*.
@@ -580,12 +581,28 @@ def _held_attribute(instance: Any, name: str) -> Any:
         except AttributeError:
             raise _NotHeldError(name, class_attribute=False) from None
     own = getattr(instance, "__dict__", None)
-    if not (isinstance(own, dict) and name in own) and not hasattr(type(static), "__get__"):
+    if (
+        not (isinstance(own, dict) and name in own)
+        and not hasattr(type(static), "__get__")
+        and not _reads_as_field(instance, name, static)
+    ):
         raise _NotHeldError(name, class_attribute=True)
     try:
         return getattr(instance, name)
     except AttributeError:
         raise _NotHeldError(name, class_attribute=False) from None
+
+
+def _reads_as_field(instance: Any, name: str, attribute: Any) -> bool:
+    """Return whether the class attribute *attribute* is the value of *instance*'s dataclass field *name*.
+
+    A dataclass field reads a class attribute as the instance's value, its declared default or a
+    subclass's override; a descriptor with a ``__set__`` is no value, it is what the field is set through.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/the-object-dump-writes-state.md#a-dataclass-dumps-the-fields-it-stores
+    """
+    return name in getattr(type(instance), "__dataclass_fields__", {}) and not hasattr(type(attribute), "__set__")
 
 
 def _unheld_member_error(tp: Any, instance: Any, path: FieldPath, name: str, *, class_attribute: bool) -> ConfargError:

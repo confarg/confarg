@@ -1733,6 +1733,20 @@ class _StateNeverSet:
 
 
 @_dc
+class _StateResting:
+    """An ``init=False`` field whose plain default Python keeps on the class, never assigned."""
+
+    period: float = 1.0
+    last: float = field(init=False, default=0.0)
+
+
+class _StateRestingElsewhere(_StateResting):
+    """Not a dataclass itself: overrides the class attribute its parent's field reads."""
+
+    last = 5.0
+
+
+@_dc
 class _StateSeeded:
     n: int = 1
     seed: InitVar[int] = 0
@@ -1831,6 +1845,23 @@ class TestDumpWritesWhatTheObjectHolds:
         """A field the instance does not hold cannot be written, and the refusal says so."""
         with pytest.raises(ConfargError, match=r"field 'late' of _StateNeverSet is not set on the instance"):
             confarg.dump(_StateNeverSet())
+
+    @pytest.mark.parametrize(
+        ("resting", "last"),
+        [
+            pytest.param(_StateResting(), 0.0, id="declared-default"),
+            pytest.param(_StateRestingElsewhere(), 5.0, id="subclass-override"),
+        ],
+    )
+    def test_an_init_false_field_reading_a_class_attribute_is_written(
+        self,
+        resting: _StateResting,
+        last: float,
+    ) -> None:
+        """A class attribute a dataclass field reads is the field's value, as ``asdict()`` writes it."""
+        assert "last" not in vars(resting)
+        written = confarg.dump(resting)
+        assert (written["period"], written["last"]) == (1.0, last)
 
     def test_an_init_var_is_not_written(self) -> None:
         """An ``InitVar`` is no state: its effect is in the fields."""
