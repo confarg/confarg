@@ -745,7 +745,10 @@ class TestUnionWithACarriedBaseFailsAsItsSequenceVariant:
         base = tmp_path / "base.json"
         base.write_text('{"u": [1, 2]}')
         WithUnion = make_target("u", list[int] | dict[str, int], default_factory=list)
-        with pytest.raises(confarg.exceptions.ConfargError, match=re.escape("non-integer key 'z'")) as excinfo:
+        with pytest.raises(
+            confarg.exceptions.ConfargError,
+            match=re.escape("with key 'z', which spells no index"),
+        ) as excinfo:
             loader.load(WithUnion, argv=["--u.z", "5"], files=[str(base)], env={})
         assert str(ListOp.BASE) not in str(excinfo.value)
 

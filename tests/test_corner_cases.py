@@ -159,12 +159,12 @@ class TestDeepMergeListPatchErrors:
         result = _deep_merge({"items": [1, 2, 3]}, {"items": {"name": "bad"}})
         assert result == {"items": {ListOp.BASE: [1, 2, 3], "name": "bad"}}
         WithList = make_target("items", list[int], default_factory=list)
-        with pytest.raises(ConfargError, match="non-integer key 'name'"):
+        with pytest.raises(ConfargError, match="with key 'name', which spells no index"):
             construct(WithList, result)
 
     def test_non_integer_key_beside_an_op_still_raises(self) -> None:
         """A patch that also appends or deletes is a list operation, so its name key is refused at once."""
-        with pytest.raises(ConfargError, match="non-integer key"):
+        with pytest.raises(ConfargError, match="which spells no index"):
             _deep_merge({"items": [1, 2, 3]}, {"items": {ListOp.APPEND: [4], "name": "bad"}})
 
     def test_replacement_base_replaces_a_dict_base(self) -> None:
@@ -231,12 +231,11 @@ class TestDeepMergeListPatchErrors:
             _deep_merge(base, {"items": {ListOp.DELETE: [-4]}})
 
     def test_negative_minus_zero_key_raises(self) -> None:
-        """Index -0 is numerically 0 but the string '-0' parses as 0, not negative."""
+        """``-0`` is no index ``str()`` writes, so it patches nothing, though ``int("-0")`` is 0 (Q-11)."""
         base: MergeDict = {"items": [1, 2, 3]}
         override: MergeDict = {"items": {"-0": 99}}
-        # int("-0") == 0, so this is valid and replaces index 0
-        result = _deep_merge(base, override)
-        assert result["items"] == [99, 2, 3]
+        merged = _deep_merge(base, override)
+        assert merged["items"] == {ListOp.BASE: [1, 2, 3], "-0": 99}  # deferred to build(), which refuses it
 
 
 # ===========================================================================

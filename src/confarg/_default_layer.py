@@ -26,7 +26,7 @@ import enum
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from confarg import _defaults
-from confarg._listops import ListOp, _holds_list_ops, _list_index
+from confarg._listops import ListOp, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
     MergeAt,
@@ -51,6 +51,7 @@ from confarg._types import (
     _position_type,
     _resolve_type,
     _root_kind,
+    _spelled_position,
     _struct_declared_defaults,
     _struct_fields,
     _struct_required,
@@ -295,7 +296,7 @@ def _index_keyed(node: MergeDict) -> list[Any] | None:
     """
     if not node or any(isinstance(v, _DeleteSentinel) for v in node.values()):
         return None
-    indices = {_list_index(k) if isinstance(k, str) else None: v for k, v in node.items()}
+    indices = {_spelled_position(k): v for k, v in node.items()}
     if set(indices) != set(range(len(node))):
         return None
     return [indices[i] for i in range(len(node))]

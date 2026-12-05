@@ -798,7 +798,8 @@ def _read_index_keys(
 
     The one reader of an index-keyed dict, for a list and a fixed-length sequence alike. A key
     is read by *position*, the kind's own rule: a fixed-length sequence's
-    :func:`~confarg._types._fixed_position`, a list's ``int()`` (a file's ``"01"`` patches index 1).
+    :func:`~confarg._types._fixed_position`, a list's :func:`~confarg._types._spelled_position`,
+    which reads an index as ``str()`` writes one as the fixed-length rule does (Q-11).
     A key it reads as none is returned in the second list, for the caller to refuse in its own
     words. With a *length*, a key that spells an index past it is refused here.
 
@@ -830,14 +831,6 @@ def _read_index_keys(
     return out, unknown
 
 
-def _list_index_of(key: Any) -> int | None:
-    """Return the index a list reads *key* as with ``int()``, a file's text or a YAML integer alike, else None."""
-    try:
-        return int(key)
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-
 def _refuse_a_position_spelled_twice(
     data: dict[Any, Any],
     what: str,
@@ -848,9 +841,10 @@ def _refuse_a_position_spelled_twice(
     """Refuse *data*, the index-keyed form of the sequence *what*, if two of its keys name one position (BUG-312).
 
     A position is read by *position*, the kind's own rule (:func:`_fixed_position` for a
-    fixed-length sequence, as the merge reads it; :func:`_list_index_of` for a list, ``int()``
-    reading ``"01"`` as ``"1"``); a key it reads as none is left for the caller to refuse. With
-    the *field_names* of a namedtuple, the message names the field a position is.
+    fixed-length sequence, as the merge reads it; :func:`~confarg._types._spelled_position` for
+    a list, where ``"-1"`` and ``"1"`` name two positions until a base resolves the negative
+    one); a key it reads as none is left for the caller to refuse. With the *field_names* of a
+    namedtuple, the message names the field a position is.
     """
     spellings: dict[Any, list[Any]] = {}
     for k in data:
@@ -1062,10 +1056,10 @@ def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
         if not data:
             return []
         what = "collection"  # a list, a set or a variable-length tuple
-        positions, unknown = _read_index_keys(data, path, what, _list_index_of)
+        positions, unknown = _read_index_keys(data, path, what, _spelled_position)
         if unknown:
             raise TypeCoercionError.keys_not_indices(what, _spell_field_path(path), data)
-        _refuse_a_position_spelled_twice(data, what, path, _list_index_of)
+        _refuse_a_position_spelled_twice(data, what, path, _spelled_position)
         _refuse_an_index_delete(positions, path)
         neg = [k for k in positions if k < 0]
         if neg:
@@ -1449,10 +1443,9 @@ def _try_fixed_seq_variants(fixed_vars: list[Any], data: Any, path: FieldPath, r
     if isinstance(data, list | tuple):
         data_len = len(data)
     else:
-        try:
-            data_len = (max(int(k) for k in data) + 1) if data else 0
-        except (TypeError, ValueError):  # a key spelling no index, or a pending list op
-            data_len = -1
+        indices = [_spelled_position(k) for k in data]
+        # A key spelling no index, or a pending list op, leaves the arity unknown.
+        data_len = -1 if None in indices else max((i for i in indices if i is not None), default=-1) + 1
     candidates = (
         [v for v in fixed_vars if len(_fixed_seq_types(_resolve_type(v)) or ()) == data_len] if data_len >= 0 else []
     ) or fixed_vars

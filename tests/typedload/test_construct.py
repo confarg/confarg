@@ -382,9 +382,9 @@ class TestOneValueHoldsEachKeyOnce:
             ),
             pytest.param(
                 list[int],
-                {"1": 1, "01": 2, 0: 3},
-                "collection at 'd': keys '1' and '01' both name position 1",
-                id="list-int-reads-leading-zero",
+                {"1": 1, 1: 2, 0: 3},
+                "collection at 'd': keys '1' and 1 both name position 1",
+                id="list-yaml-integer",
             ),
             pytest.param(
                 set[int],
@@ -1181,17 +1181,28 @@ class TestAListReadsItsIndexKeysAsAFixedLengthSequenceDoes:
     @pytest.mark.parametrize(
         ("data", "expected"),
         [
-            ({"01": 1, "0": 2, "2": 3}, [2, 1, 3]),
-            ({"+1": 1, "0": 2, "2": 3}, [2, 1, 3]),
-            ({" 1": 1, "0": 2, "2": 3}, [2, 1, 3]),
-            ({True: 1, 0: 2}, [2, 1]),
             ({0: 1, "1": 2}, [1, 2]),
             ({"0": 1, "3": 4, "1": 2, "2": 3}, [1, 2, 3, 4]),
         ],
     )
-    def test_a_list_keeps_reading_a_key_with_int(self, data: dict[Any, Any], expected: list[int]) -> None:
-        """A key ``int()`` reads builds on a list, though a fixed tuple refuses it."""
+    def test_a_list_reads_an_index_as_str_writes_it_or_an_integer(
+        self,
+        data: dict[Any, Any],
+        expected: list[int],
+    ) -> None:
+        """A key ``str()`` writes for an integer, or an integer (a caller's data, a tagged YAML key), is an index."""
         assert construct(list[int], data, path=("u",)) == expected
+
+    @pytest.mark.parametrize(
+        "target",
+        [list[int], tuple[int, int, int]],
+        ids=["list", "fixed-tuple"],
+    )
+    @pytest.mark.parametrize("key", ["01", "+1", " 1", "1_0", chr(0x661), True, 1.5], ids=repr)
+    def test_a_key_int_reads_but_str_never_writes_is_refused(self, target: Any, key: Any) -> None:
+        """A list refuses the keys a fixed tuple refuses: one reader of an index on every sequence (Q-11)."""
+        with pytest.raises(TypeCoercionError, match=re.escape("dict keys must be integer indices")):
+            construct(target, {key: 1, "0": 2, "2": 3}, path=("u",))
 
     def test_an_infinite_key_is_refused_not_raised(self) -> None:
         """``int(float('inf'))`` is an ``OverflowError``: a key naming no index."""

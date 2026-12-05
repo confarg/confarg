@@ -1268,11 +1268,16 @@ def _fixed_seq_types(tp: Any) -> list[Any] | None:
 
 
 def _spelled_position(key: Any) -> int | None:
-    """Return the index *key* spells as a key of a fixed-length sequence, None when it spells none.
+    """Return the index *key* spells as a key of a sequence, None when it spells none.
 
-    An integer, which a YAML file parses a bare ``-1:`` key as (never a ``bool``), or a string
-    spelling one as ``str()`` writes it (:func:`~confarg.dictexpr._expressions._list_index`):
+    An integer, which a caller's data or a tagged YAML key (``!!int -1:``) holds (never a
+    ``bool``), or a string spelling one as ``str()`` writes it (:func:`~confarg._listops._list_index`):
     ``0`` and ``-1``, never ``01``, ``+1``, ``-0`` or a non-ASCII digit. The range is not checked.
+    The one reader of a list's index keys and, through :func:`_fixed_position`, of a fixed-length
+    sequence's, in the merge and construction alike (Q-11).
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/an-index-is-spelled-as-str-writes-it.md#an-index-is-spelled-as-str-writes-it
     """
     if isinstance(key, bool):
         return None

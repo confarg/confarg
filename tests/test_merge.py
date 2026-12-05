@@ -842,8 +842,41 @@ class TestMergeOpsAreSpelledByNoChannel:
         WithList = make_target("xs", list[int], default_factory=list)
         a = tmp_json('{"xs": [1, 2]}', "a.json")
         b = tmp_json(json.dumps({"xs": {key: [3]}}), "b.json")
-        with pytest.raises(ConfargError, match=re.escape(f"Cannot patch list 'xs' with non-integer key {key!r}")):
+        with pytest.raises(
+            ConfargError,
+            match=re.escape(f"Cannot patch list 'xs' with key {key!r}, which spells no index"),
+        ):
             confarg.load(WithList, argv=[], env={}, files=[a, b])
+
+    @pytest.mark.parametrize("key", ["01", "+1", " 1", "1_0"])
+    def test_file_key_int_reads_but_str_never_writes_patches_no_index(self, tmp_json, key: str) -> None:
+        """A file's ``{"01": 5}`` below a list is refused, as argv's ``--xs.01`` and a fixed tuple's key are (Q-11)."""
+        WithList = make_target("xs", list[int], default_factory=list)
+        a = tmp_json('{"xs": [1, 2]}', "a.json")
+        b = tmp_json(json.dumps({"xs": {key: 5}}), "b.json")
+        with pytest.raises(
+            ConfargError,
+            match=re.escape(f"Cannot patch list 'xs' with key {key!r}, which spells no index"),
+        ):
+            confarg.load(WithList, argv=[], env={}, files=[a, b])
+
+    @pytest.mark.parametrize("key", [True, 1.5], ids=repr)
+    def test_built_bool_or_float_key_patches_no_index(self, key: Any) -> None:
+        """A ``True`` or ``1.5`` key in a caller's patch of a list names no index, where ``int()`` read 1 (Q-11)."""
+        WithList = make_target("xs", list[int], default_factory=list)
+        with pytest.raises(
+            ConfargError,
+            match=re.escape(f"Cannot patch list 'xs' with key {key!r}, which spells no index"),
+        ):
+            confarg.build(WithList, {"xs": {ListOp.BASE: [1, 2], key: 5}})
+
+    def test_yaml_key_patches_its_index_as_text_or_tagged_integer(self, tmp_path: Path) -> None:
+        """A YAML plain ``1:`` or ``-2:`` key (text) and a tagged ``!!int 0:`` key (an integer) patch their index."""
+        WithList = make_target("xs", list[int], default_factory=list)
+        (tmp_path / "a.yaml").write_text("xs: [1, 2, 3]\n")
+        (tmp_path / "b.yaml").write_text("xs: {1: 5, -2: 4, !!int 0: 7}\n")
+        files = [tmp_path / "a.yaml", tmp_path / "b.yaml"]
+        assert confarg.load(WithList, argv=[], env={}, files=files).xs == [7, 4, 3]
 
     def test_merged_dict_holds_no_op_a_channel_could_type(self) -> None:
         """The append ``--xs+ 3`` records is neither the key ``+`` nor the key ``__append__``."""
@@ -896,7 +929,7 @@ class TestListDeleteKeysHoldIndices:
         WithList = make_target("xs", list[int], default_factory=list)
         a = tmp_json('{"xs": [1, 2]}', "a.json")
         b = tmp_json(json.dumps({"xs": ops}), "b.json")
-        with pytest.raises(ConfargError, match=re.escape("Cannot patch list 'xs' with non-integer key")):
+        with pytest.raises(ConfargError, match=re.escape("Cannot patch list 'xs' with key")):
             confarg.load(WithList, argv=[], env={}, files=[a, b])
 
 
