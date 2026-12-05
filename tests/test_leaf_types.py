@@ -411,6 +411,122 @@ class TestEnum:
         result = confarg.load(WithAmbiguous, argv=["--x", "GREEN"], env={})
         assert result.x is Ambiguous.GREEN  # matched by name "GREEN", not by value of RED member
 
+    def test_an_alias_is_a_member_its_refusal_lists(self) -> None:
+        """An alias reads as its member, and a refused value's message lists it among the members."""
+
+        class Level(enum.Enum):
+            WARNING = "warning"
+            WARN = "warning"  # noqa: PIE796  # the alias under test
+
+        T = make_target("x", Level, default=Level.WARNING)
+        assert confarg.build(T, {"x": "WARN"}).x is Level.WARNING
+        with pytest.raises(
+            TypeCoercionError,
+            match=re.escape("Valid members: 'WARNING' ('warning'), 'WARN' ('warning')"),
+        ):
+            confarg.build(T, {"x": "ERR"})
+
+
+# ---------------------------------------------------------------------------
+# Flag — a combination of members (BUG-319)
+# ---------------------------------------------------------------------------
+
+
+class _Perm(enum.Flag):
+    R = 1
+    W = 2
+    X = 4
+    RW = 3  # an alias of R|W
+
+
+class _Mode(enum.IntFlag):  # boundary KEEP: every int is a Mode
+    R = 4
+    W = 2
+    X = 1
+
+
+class TestFlag:
+    """A Flag reads an int through the class, the int's text, or its member names joined by ``|``."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            pytest.param(3, _Perm.R | _Perm.W, id="int"),
+            pytest.param(0, _Perm(0), id="int-empty"),
+            pytest.param(-1, _Perm.R | _Perm.W | _Perm.X, id="negative-int-is-its-complement"),
+            pytest.param("3", _Perm.R | _Perm.W, id="int-text"),
+            pytest.param("0b101", _Perm.R | _Perm.X, id="binary-text"),
+            pytest.param("0x7", _Perm.R | _Perm.W | _Perm.X, id="hex-text"),
+            pytest.param("R", _Perm.R, id="name"),
+            pytest.param("RW", _Perm.RW, id="alias"),
+            pytest.param("R|W", _Perm.R | _Perm.W, id="names"),
+            pytest.param("RW|X", _Perm.R | _Perm.W | _Perm.X, id="alias-part"),
+            pytest.param("R|R", _Perm.R, id="repeated-name"),
+            pytest.param("1", _Perm.R, id="member-value"),
+        ],
+    )
+    def test_a_file_reads(self, value: Any, expected: _Perm) -> None:
+        """A file's int or string reads as the combination it spells."""
+        T = make_target("p", _Perm, default=_Perm.R)
+        assert confarg.build(T, {"p": value}).p == expected
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param(8, id="out-of-strict-bounds"),
+            pytest.param(True, id="bool"),
+            pytest.param(3.0, id="float"),
+            pytest.param("R | W", id="spaced"),
+            pytest.param("R|", id="empty-part"),
+            pytest.param("R|4", id="int-part"),
+            pytest.param("_Perm.R|W", id="repr"),
+            pytest.param("03", id="leading-zero"),
+            pytest.param("r", id="other-case"),
+        ],
+    )
+    def test_a_value_outside_the_spellings_is_refused(self, value: Any) -> None:
+        """A refusal names the members and how a combination is spelled."""
+        T = make_target("p", _Perm, default=_Perm.R)
+        message = "Valid members: 'R' ('1'), 'W' ('2'), 'X' ('4'), 'RW' ('3'), combined as 'R|W' or by their sum"
+        with pytest.raises(TypeCoercionError, match=re.escape(message)):
+            confarg.build(T, {"p": value})
+
+    def test_an_int_flag_keeps_the_bits_its_boundary_keeps(self) -> None:
+        """An IntFlag reads an int no member covers, as ``_Mode(8)`` does."""
+        T = make_target("m", _Mode, default=_Mode.R)
+        assert confarg.build(T, {"m": 8}).m == _Mode(8)
+        assert confarg.build(T, {"m": "0o7"}).m == _Mode.R | _Mode.W | _Mode.X
+
+    @pytest.mark.parametrize("argv", [["--p", "R|W"], ["--p", "3"]])
+    def test_argv_reads(self, argv: list[str]) -> None:
+        """A token reads as a file's string does."""
+        T = make_target("p", _Perm, default=_Perm.R)
+        assert confarg.load(T, argv=argv, env={}).p == _Perm.R | _Perm.W
+
+    @pytest.mark.parametrize("text", ["R|X", "5"])
+    def test_env_reads(self, text: str) -> None:
+        """A variable reads as a token does."""
+        T = make_target("p", _Perm, default=_Perm.R)
+        assert confarg.load(T, argv=[], env={"APP_P": text}, env_prefix="APP_").p == _Perm.R | _Perm.X
+
+    @pytest.mark.parametrize("value", [_Perm.R | _Perm.X, _Perm(0), _Mode(8)])
+    def test_a_dump_reads_back_without_a_warning(self, value: enum.Flag) -> None:
+        """``dump()`` writes the int, which reads back, so it warns of nothing."""
+        T = make_target("p", type(value), default=value)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            dumped = confarg.dump(T(p=value))
+        assert dumped == {"p": value.value}
+        assert confarg.build(T, dumped).p == value
+
+    def test_a_literal_over_a_flag_compares_the_combination(self) -> None:
+        """A Literal's Flag member is matched by any spelling of its value, and nothing else."""
+        T = make_target("p", Literal[_Perm.R, _Perm.RW], default=_Perm.R)
+        assert confarg.build(T, {"p": "R|W"}).p is _Perm.RW
+        assert confarg.build(T, {"p": 3}).p is _Perm.RW
+        with pytest.raises(TypeCoercionError):
+            confarg.build(T, {"p": "R|X"})
+
 
 # ---------------------------------------------------------------------------
 # Union[Enum, scalar] — stealing rule and explicit cast

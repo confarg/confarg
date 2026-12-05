@@ -45,6 +45,7 @@ from tests._differential import (
     Case,
     Node,
     Shape,
+    as_given,
     cases,
     cast_native,
     holds_none,
@@ -112,19 +113,8 @@ class Cell:
         return any(test(node, value) for node, value, _ in self.case.walk())
 
 
-# Kinds an adapter registers with the framework's own choices (BUG-181).
-_CHOICES = frozenset({"enum", "literal", "literal_int"})
-
 # One row per excluded cell: (ticket, predicate over a Cell, why). Deleting a row re-enables its cells.
-KNOWN: list[tuple[str, Callable[[Cell], bool], str]] = [
-    (
-        "BUG-352",
-        lambda c: (
-            c.adapter and c.holds(lambda n, v: v is None and n.kind == "optional" and n.children[0].kind in _CHOICES)
-        ),
-        "an optional Enum or Literal flag's none word is refused by the adapters' choice check",
-    ),
-]
+KNOWN: list[tuple[str, Callable[[Cell], bool], str]] = []
 
 
 def _known(cell: Cell) -> str | None:
@@ -224,7 +214,7 @@ def channel_outcomes(case: Case, *, casts: bool = False) -> list[Outcome]:
     With *casts*, (e): each channel spells every leaf a cast word names through its cast, and ``build`` reads
     the file's casts.
     """
-    built = cast_native(case.root, case.value) if casts else case.value
+    built = cast_native(case.root, case.value) if casts else as_given(case.value)
     outcomes = [_attempt("build", built, lambda: confarg.build(case.target, built))]
     outcomes += [_argv_outcome(case, case.value, ldr, f"argv:{ldr.id}", casts=casts) for ldr in ALL_LOADERS]
     outcomes.append(_env_outcome(case, case.value, "env", casts=casts))

@@ -11,7 +11,8 @@ The half of the cross-channel differential test that is no test: ``tests/test_di
 A target is a dataclass whose fields are drawn from :data:`KINDS`, the one table of type kinds the
 generator knows. Each row says how a kind is annotated, which kinds it holds and how its values are
 drawn; how a value is *spelled* is decided by the row's :class:`Shape` alone, so a kind whose shape
-is already spelled is switched on by adding (or enabling) its row.
+is already spelled is switched on by adding (or enabling) its row. A leaf with several spellings draws
+one as part of its value: an enum member is spelled by its value or wrapped in :class:`ByName`.
 
 Dev Notes:
     The spellings are the plainest the documentation shows: README.md, the tutorials under
@@ -91,11 +92,49 @@ ENV_PREFIX = "APP_"
 
 
 class Color(enum.Enum):
-    """The enum a generated ``enum`` field holds."""
+    """The enum a generated ``enum`` field holds, one member under an alias too."""
 
     RED = "red"
     GREEN = "green"
     BLUE = "blue"
+    CRIMSON = "red"  # noqa: PIE796  # an alias, which every channel reads as RED
+
+
+class Perm(enum.Flag):
+    """The Flag a generated `flag` field holds, any combination of its members, one under an alias too."""
+
+    R = 1
+    W = 2
+    X = 4
+    RW = 3  # an alias of R|W
+
+
+@dataclass(frozen=True)
+class ByName:
+    """An enum leaf of the logical value spelled by one of its names, not its value: it stands for *member*."""
+
+    member: enum.Enum
+    name: str
+
+
+def _names(member: enum.Enum) -> list[str]:
+    """Every name *member* is read from: its own and its aliases, and a Flag combination's members joined by `|`."""
+    names = [name for name, m in type(member).__members__.items() if m is member]
+    if isinstance(member, enum.Flag) and len(parts := list(member)) > 1:
+        names.append("|".join(str(p.name) for p in parts))
+    return names
+
+
+def _spelled(members: st.SearchStrategy[enum.Enum]) -> st.SearchStrategy[Any]:
+    """An enum leaf's logical values: a member, spelled by its value or by one of its names."""
+
+    def by_name(member: enum.Enum) -> st.SearchStrategy[Any]:
+        names = _names(member)
+        if not names:  # Perm(0) has no name: its value spells it
+            return st.just(member)
+        return st.one_of(st.just(member), st.sampled_from(names).map(lambda name: ByName(member, name)))
+
+    return members.flatmap(by_name)
 
 
 Level = Literal["debug", "info", "warning"]
@@ -144,7 +183,7 @@ def _namedtuple(children: tuple[Any, ...]) -> Any:
 _INTS = st.integers(min_value=-(10**9), max_value=10**9)
 _FLOATS = st.floats(allow_nan=False, allow_infinity=False)
 
-_LEAVES = ("int", "float", "bool", "str", "enum", "literal", "literal_int", "int_or_str", "int_or_float")
+_LEAVES = ("int", "float", "bool", "str", "enum", "flag", "literal", "literal_int", "int_or_str", "int_or_float")
 
 # The one table of kinds. A container builds its type as `types.GenericAlias`, which is what `list[int]` is.
 # A row whose `enabled` is False is out of the generated space; the kinds no row holds
@@ -154,7 +193,8 @@ KINDS: dict[str, Kind] = {
     "float": _leaf(float, _FLOATS),
     "bool": _leaf(bool, st.booleans()),
     "str": _leaf(str, TEXT),
-    "enum": _leaf(Color, st.sampled_from(list(Color))),
+    "enum": _leaf(Color, _spelled(st.sampled_from(list(Color)))),
+    "flag": _leaf(Perm, _spelled(st.integers(min_value=0, max_value=7).map(Perm))),
     "literal": _leaf(Level, st.sampled_from(["debug", "info", "warning"])),
     "literal_int": _leaf(Workers, st.sampled_from([1, 2, 4])),
     "int_or_str": _leaf(int | str, st.one_of(_INTS, TEXT)),
@@ -353,7 +393,7 @@ def instantiate(node: Node, value: Any) -> Any:
     """The object *value* stands for: every struct dict constructed as its dataclass."""
     shape = node.shape
     if value is None or shape is Shape.LEAF:
-        return value
+        return value.member if isinstance(value, ByName) else value
     items = [instantiate(child, item) for child, item, _ in parts(node, value)]
     if shape is Shape.STRUCT:
         return node.tp(**dict(zip((seg for _, _, seg in parts(node, value)), items, strict=True)))
@@ -372,7 +412,9 @@ def instantiate(node: Node, value: Any) -> Any:
 
 
 def text(value: Any) -> str:
-    """A leaf as one token spells it: a bool and None by their words, an enum by its value, a float by repr."""
+    """A leaf as one token spells it: a bool and None by their words, an enum by its value or name, a float by repr."""
+    if isinstance(value, ByName):
+        return value.name
     if value is None:
         return "none"
     if isinstance(value, bool):
@@ -414,8 +456,23 @@ def cast_text(value: Any) -> str:
     return token if len(token) < 2 else f"${{'{token[0]}'}}{token[1:]}"  # an expression spelled
 
 
+def as_given(value: Any) -> Any:
+    """*value* as a caller hands it to ``build()``: every enum leaf spelled by name as that name, the rest as is."""
+    if isinstance(value, ByName):
+        return value.name
+    if isinstance(value, dict):
+        return {k: as_given(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)) and not hasattr(value, "_fields"):
+        return type(value)(as_given(v) for v in value)
+    if hasattr(value, "_fields"):
+        return type(value)(*(as_given(v) for v in value))
+    return value
+
+
 def native(value: Any) -> Any:
-    """A value as a file or a JSON document holds it: an enum by its value, a sequence as a list."""
+    """A value as a file or a JSON document holds it: an enum by its value or name, a sequence as a list."""
+    if isinstance(value, ByName):
+        return value.name
     if isinstance(value, enum.Enum):
         return value.value
     if isinstance(value, dict):
