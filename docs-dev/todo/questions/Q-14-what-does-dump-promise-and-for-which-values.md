@@ -148,6 +148,27 @@ FEAT-49 (registering how a class dumps) is B's only way to bring a plain class i
 FEAT-55 (a non-struct root) is in every domain; under D it is already met, `merge()` holding `__root__`.
 FEAT-62 (a cast naming a collection variant) is in-domain under B and C, and replaces a warning under A and E.
 
+## Beside the options: a partial dump instead of a refusal
+
+Added on 2026-11-22 by the maintainer, from kitzen, where a configuration holding one stateful object, a metric counting into a tensor or a registry keeping its argument under another name, cannot be dumped at all.
+Every option above keeps the refusals for what nothing can write, the four listed under § What the record says (an unsupported leaf, an unheld parameter, a callable no spec spells, two keys written alike), and E's recommendation says so.
+The proposal is orthogonal to A to E: in the object dump, each of those refusals becomes a placeholder at the value's path and a `ConfargWarning` naming the path and the reason, and the rest of the object is written.
+A partial dump records more than none, which is the forensic note's reason for R1 ("records what the object holds rather than refusing it") carried to the values nothing can write, and R2 then holds for every object, not only for those that dump today.
+`dump_file()` refuses a live object before writing anything ([a written file holds what its reader reads back](../../architecture/design-decisions/a-written-file-holds-what-its-reader-reads-back.md#a-written-file-holds-what-its-reader-reads-back)); a placeholder is plain data, so the file is written, and the failure moves to the reload, where it must be loud.
+
+What the placeholder is decides that:
+
+- **The key left out.**
+  The reload takes the field's default with no sign, so a partial dump reads as a complete one.
+- **Text**, `"<unwritten: torch.Tensor>"`, jsonargparse's form (§ Precedents).
+  A typed field refuses it at the reload; a `str` or `Any` position reads it as text, silently.
+- **A key the reader refuses wherever it meets it**, `{unwritten: torch.Tensor}`.
+  Every reload fails at that path and names it.
+  It is a new in-band spelling.
+
+Under E, the root read-back meets the placeholder and warns once more at the same path; under B, the outside of the domain is written as placeholders, which brings B close to C; under D2 it is one more value written with no promise.
+Precedents: jsonargparse, below, writes the text and warns; PyTorch Lightning's `save_hparams_to_yaml` skips a hyperparameter it cannot dump, warns, and writes the rest (recalled, not run); pydantic and msgspec, below, raise.
+
 ## Precedents
 
 - jsonargparse 4.53.0 (run): `parser.dump(cfg)` writes the parsed configuration, `fn: __main__.scale` and `greeter: {class_path: __main__.Greeter, init_args: {prefix: yo}}`; a partial, a lambda or an instantiated object set on the namespace is written as the text `Unable to serialize instance functools.partial(...)` with a `JsonargparseWarning`; a tuple in `list[str]` is written as a list silently; `[1, 2]` in `list[str]` raises `TypeError` (validation).
