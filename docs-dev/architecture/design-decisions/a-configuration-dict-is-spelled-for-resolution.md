@@ -25,7 +25,7 @@ Before, the resolved dict held its text as values: `from_dict()` read it, but `b
   A key is read as written, since resolution reads no key; a root set whole is named as the root.
 - **What stays raw.**
   `confarg.typedload.construct()` is the type layer below the expressions and no documented seam; it reads a string as it stands, and `dump()`'s read-back checks run it on the text itself.
-  An argv scalar cast's `_Pinned` is opaque to both walks, as it is to resolution ([BUG-327](../../todo/bugs/BUG-327-an-argv-scalar-cast-leaves-its-expression-unresolved.md)).
+  A cast is no exception: every channel stores it as the file's `{__cast__, __value__}` dict, which both walks enter as resolution does ([a cast resolves its value before it applies](a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)).
 - **What the walks keep.**
   Text with nothing to escape or to read is handed back itself, so an argv token (`_StrToken`) keeps the reading a union gives it by its type, and both walks share with their input every part they do not rewrite, as resolution does ([expressions](../expressions/resolution.md#resolution-copies-only-what-it-writes)).
 

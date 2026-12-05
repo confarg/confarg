@@ -70,7 +70,6 @@ from confarg._types import (
     _literal_values,
     _namedtuple_defaults,
     _namedtuple_fields,
-    _Pinned,
     _position_key,
     _reads_json_shape,
     _resolve_type,
@@ -123,10 +122,13 @@ from confarg.typedload._coerce import (
 from confarg.typedload._holding import _holds, _holds_anything, first_holding_variant, read_as, unheld_member
 
 
-def _try_pinned_dict(data: Any) -> _Pinned | None:
-    """Detect a ``{__cast__: typename, __value__: raw}`` tagged dict and convert to _Pinned.
+def _try_pinned_dict(data: Any) -> tuple[Any, Any] | None:
+    """Return the type and the value the cast *data* pins, or ``None`` when *data* is no cast.
 
-    Only a dict with exactly these two keys is a cast.
+    Only a dict with exactly the ``__cast__`` and ``__value__`` keys is a cast, whichever
+    channel wrote it: argv and the environment store theirs in the file's form. Text in
+    ``__value__`` is read as a token, written or computed by an expression alike, so the cast
+    parses it as the type it names.
 
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#cast-pinning-in-files
@@ -135,8 +137,7 @@ def _try_pinned_dict(data: Any) -> _Pinned | None:
         return None
     tp = type_for_cast_name(data[_defaults.CAST_KEY])
     raw = data[_defaults.VALUE_KEY]
-    value = _StrToken(str(raw)) if isinstance(raw, str) else raw
-    return _Pinned(tp, value)
+    return tp, _StrToken(str(raw)) if isinstance(raw, str) else raw
 
 
 def _refuse_unheld_cast(tp: Any, cast_tp: Any, path: FieldPath) -> None:
@@ -700,13 +701,11 @@ def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
         TypeCoercionError: If a value cannot be coerced to the target type.
     """
     tp = _resolve_type(tp)
-    if isinstance(data, _Pinned):
-        _refuse_unheld_cast(tp, data.tp, path)
-        return _coerce_leaf(data.tp, data.value, _spell_field_path(path))
     pinned = _try_pinned_dict(data)
     if pinned is not None:
-        _refuse_unheld_cast(tp, pinned.tp, path)
-        return _coerce_leaf(pinned.tp, pinned.value, _spell_field_path(path))
+        cast_tp, value = pinned
+        _refuse_unheld_cast(tp, cast_tp, path)
+        return _coerce_leaf(cast_tp, value, _spell_field_path(path))
     if _is_union(tp):
         # Before a None is taken and before any branch is tried: a branch refusing the value is
         # skipped, so an invalid Literal must not be left for the branch walk to meet.

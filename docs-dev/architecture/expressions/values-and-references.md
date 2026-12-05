@@ -81,6 +81,14 @@ The reader (`_typed_read._read_tagged_leaf`) reads such a dict as what `construc
 
 Until BUG-283 the reader walked every dict as a struct's fields before asking its type, so a tagged leaf interpolated as its dict's text and refused a whole-value reference into a `str` field, while the same leaf written as `"3"` read as `Point(x=3)`.
 
+### A cast reads as the value it pins
+
+A cast, `{__cast__, __value__}`, is a value, so the reader (`_typed_read._read_cast`) reads it as what `construct` pins at the position, on every channel, argv and the environment storing their casts in the file's form ([a cast resolves its value before it applies](../design-decisions/a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)): with `f: int | str` set by `--f.int 5` or `{__cast__: int, __value__: '5'}`, `"v${f + 1}"` is `'v6'`, and `"v${f}"` set by a `str` cast of `5` is `'v5'`.
+Its value has resolved before the read, as every value a read reaches has.
+A cast construction refuses reads as written, for construction to raise at its own position, as a refused tagged leaf does.
+The reading never warns, as a tagged leaf's never does, both building through `_typed_read._read_built`: construction warns of what it builds at the cast's own position, so `--g.float 1e999 --r 'v${g}'` warns of the `inf` once, at `g`, not a second time "at the root" from the read.
+Until BUG-327 the reader walked a file's cast as a dict, so `"v${f}"` read `v{'__cast__': 'str', '__value__': '5'}`, and argv's `_Pinned` as an opaque leaf, so it read the pin's `repr`.
+
 ## Delimiting an expression
 
 An expression ends at the first `}` that is neither inside a string literal nor closing a brace the body opened itself, so `${root + "{city}/{city}_{idx}.png"}` is one expression.

@@ -11,7 +11,9 @@ checks four properties:
 (a) every channel builds the object the logical value stands for, which ``confarg.build()`` builds too;
 (b) the channels agree, a failure naming the channels that build each distinct result;
 (c) ``dump()`` of that object, written in each format and loaded back, is the object;
-(d) the value split across two layers, a file below and argv or the environment above, merges to it.
+(d) the value split across two layers, a file below and argv or the environment above, merges to it;
+(e) every channel builds it too with each leaf a cast word names spelled through its cast, its value an
+    interpolation: ``--f.int ${'-'}17``, ``APP_F__INT``, the file's ``{__cast__: int, __value__: ...}``.
 
 A cell known to fail is excluded by a row of :data:`KNOWN`, which names the ticket that owns it; deleting
 the row puts the cell back.
@@ -44,6 +46,7 @@ from tests._differential import (
     Node,
     Shape,
     cases,
+    cast_native,
     holds_none,
     instantiate,
     spell_argv,
@@ -166,15 +169,23 @@ def _style(loader: ConfargLoader) -> ArgvStyle:
     return REPEATED
 
 
-def _argv_outcome(case: Case, value: dict[str, Any], loader: ConfargLoader, channel: str, **opts: Any) -> Outcome:
-    """Load *value* spelled on *loader*'s argv, over *opts*."""
-    argv = spell_argv(case.root, value, _style(loader))
+def _argv_outcome(
+    case: Case,
+    value: dict[str, Any],
+    loader: ConfargLoader,
+    channel: str,
+    *,
+    casts: bool = False,
+    **opts: Any,
+) -> Outcome:
+    """Load *value* spelled on *loader*'s argv, through casts with *casts*, over *opts*."""
+    argv = spell_argv(case.root, value, _style(loader), casts=casts)
     return _attempt(channel, argv, lambda: loader.load(case.target, argv=argv, env={}, **opts))
 
 
-def _env_outcome(case: Case, value: dict[str, Any], channel: str, **opts: Any) -> Outcome:
-    """Load *value* spelled in the environment, over *opts*."""
-    env = spell_env(case.root, value)
+def _env_outcome(case: Case, value: dict[str, Any], channel: str, *, casts: bool = False, **opts: Any) -> Outcome:
+    """Load *value* spelled in the environment, through casts with *casts*, over *opts*."""
+    env = spell_env(case.root, value, casts=casts)
     return _attempt(channel, env, lambda: confarg.load(case.target, argv=[], env=env, env_prefix=ENV_PREFIX, **opts))
 
 
@@ -207,16 +218,21 @@ def _check(case: Case, expected: Any, outcomes: list[Outcome]) -> None:
     raise AssertionError("\n".join(lines))
 
 
-def channel_outcomes(case: Case) -> list[Outcome]:
-    """(a) and (b): what ``build``, argv on each front-end, the environment and each file format build."""
-    outcomes = [_attempt("build", case.value, lambda: confarg.build(case.target, case.value))]
-    outcomes += [_argv_outcome(case, case.value, ldr, f"argv:{ldr.id}") for ldr in ALL_LOADERS]
-    outcomes.append(_env_outcome(case, case.value, "env"))
+def channel_outcomes(case: Case, *, casts: bool = False) -> list[Outcome]:
+    """(a) and (b): what ``build``, argv on each front-end, the environment and each file format build.
+
+    With *casts*, (e): each channel spells every leaf a cast word names through its cast, and ``build`` reads
+    the file's casts.
+    """
+    built = cast_native(case.root, case.value) if casts else case.value
+    outcomes = [_attempt("build", built, lambda: confarg.build(case.target, built))]
+    outcomes += [_argv_outcome(case, case.value, ldr, f"argv:{ldr.id}", casts=casts) for ldr in ALL_LOADERS]
+    outcomes.append(_env_outcome(case, case.value, "env", casts=casts))
     with tempfile.TemporaryDirectory() as tmp:
         for fmt in FILE_FORMATS:
             if fmt == "toml" and holds_none(case.value):
                 continue  # TOML has no null (docs-dev/architecture/config-files/formats.md)
-            path = _write(Path(tmp), fmt, spell_file(case.value, fmt))
+            path = _write(Path(tmp), fmt, spell_file(case.value, fmt, node=case.root if casts else None))
 
             def load(p: Path = path) -> Any:
                 return confarg.load(case.target, argv=[], files=[p])
@@ -338,3 +354,14 @@ def test_dump_reloads_as_the_object(case: Case) -> None:
 def test_a_value_split_across_layers_merges(case: Case, data: st.DataObject) -> None:
     """(d): a file holding part of the value under argv or the environment holding the rest builds it whole."""
     _check(case, instantiate(case.root, case.value), [split_outcome(case, data)])
+
+
+@_SETTINGS
+@given(case=cases())
+def test_a_cast_spelling_builds_the_logical_value(case: Case) -> None:
+    """(e): every channel builds the logical value with each leaf a cast word names spelled through its cast.
+
+    The cast's value interpolates its first character, so the cast parses the text an expression computes on
+    every channel alike (BUG-327).
+    """
+    _check(case, instantiate(case.root, case.value), channel_outcomes(case, casts=True))

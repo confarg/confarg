@@ -6124,6 +6124,103 @@ class TestExpressionOverCliContract:
 
 
 @dataclass
+class _CastExprCfg:
+    """A union a scalar cast pins, an ``Any`` one pins, a value its expressions read, and a field reading the cast."""
+
+    f: int | str = 0
+    g: Any = None
+    x: int = 7
+    r: str = ""
+
+
+def _cast_spelling(
+    channel: str,
+    at: str,
+    value: str,
+    *,
+    then: tuple[str, str] | None = None,
+    tmp_yaml: Callable[..., Path],
+) -> confarg.MergeOptions:
+    """Return the ``load()`` arguments setting *at*, a path and its cast as ``f.int``, in a file, on argv or in the env.
+
+    *then* is a path and a value set after the cast on the same channel, in a second file for the file channel: one
+    file cannot spell a key both as a cast and as a dict. A file is written as JSON flow text, which YAML reads.
+    """
+    path, _, cast = at.rpartition(".")
+    if channel == "file":
+        cast_file = tmp_yaml(json.dumps({path: {"__cast__": cast, "__value__": value}}), "cast.yaml")
+        argv = ["--config", str(cast_file)]
+        if then is not None:
+            *parents, leaf = then[0].split(".")
+            node: dict[str, Any] = {leaf: then[1]}
+            for parent in reversed(parents):
+                node = {parent: node}
+            argv += ["--config", str(tmp_yaml(json.dumps(node), "then.yaml"))]
+        return {"argv": argv, "env": {}}
+    if channel == "argv":
+        return {"argv": [f"--{path}.{cast}", value, *(() if then is None else (f"--{then[0]}", then[1]))], "env": {}}
+    env = {f"APP_{path.upper()}__{cast.upper()}": value}
+    if then is not None:
+        env[f"APP_{then[0].upper().replace('.', '__')}"] = then[1]
+    return {"argv": [], "env": env, "env_prefix": "APP_"}
+
+
+@pytest.mark.parametrize("channel", ["file", "argv", "env"])
+class TestCastResolvesItsExpressionContract:
+    """A scalar cast's value resolves before the cast applies, in a file, on argv and in the environment (BUG-327)."""
+
+    @pytest.mark.parametrize(
+        ("spelling", "expected"),
+        [
+            pytest.param(("f.str", "at ${x}"), "at 7", id="interpolation"),
+            pytest.param(("f.str", "at $${x}"), "at ${x}", id="escape"),
+            pytest.param(("f.int", "${x}"), 7, id="whole-expression"),
+            pytest.param(("f.int", "1${x}"), 17, id="computed-text-is-parsed"),
+        ],
+    )
+    def test_cast_value_resolves(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        channel: str,
+        spelling: tuple[str, str],
+        expected: object,
+    ) -> None:
+        """``{__cast__: str, __value__: 'at ${x}'}``, ``--f.str 'at ${x}'`` and ``APP_F__STR`` all build ``'at 7'``."""
+        cfg = loader.load(_CastExprCfg, **_cast_spelling(channel, *spelling, tmp_yaml=tmp_yaml))
+        assert cfg.f == expected
+        assert type(cfg.f) is type(expected)
+
+    def test_a_result_the_cast_does_not_hold_is_refused(self, loader: ConfargLoader, tmp_yaml, channel: str) -> None:
+        """``--f.str '${x}'`` resolves to the int 7, which a ``str`` cast refuses as a ``str`` field does."""
+        with pytest.raises(TypeCoercionError, match=r"Cannot coerce int 7 to str at 'f'"):
+            loader.load(_CastExprCfg, **_cast_spelling(channel, "f.str", "${x}", tmp_yaml=tmp_yaml))
+
+    def test_a_path_written_below_a_cast_replaces_it(self, loader: ConfargLoader, tmp_yaml, channel: str) -> None:
+        """``--a.str x --a.k 1`` builds ``{'k': '1'}``: a cast is a value, which a deeper write replaces."""
+        options = _cast_spelling(channel, "a.str", "x", then=("a.k", "1"), tmp_yaml=tmp_yaml)
+        cfg = loader.load(_EnvCastCfg, **options)
+        assert cfg.a == {"k": "1"}
+
+    def test_a_reference_reads_the_cast_as_built(self, loader: ConfargLoader, tmp_yaml, channel: str) -> None:
+        """``${f}`` reads what the cast builds, never the cast itself."""
+        options = _cast_spelling(channel, "f.int", "5", then=("r", "v${f + 1}"), tmp_yaml=tmp_yaml)
+        cfg = loader.load(_CastExprCfg, **options)
+        assert cfg.r == "v6"
+
+    def test_a_reference_to_a_cast_warns_once_at_the_cast(self, loader: ConfargLoader, tmp_yaml, channel: str) -> None:
+        """``--g.float 1e999 --r 'v${g}'`` warns of the ``inf`` once, at ``g``: the reading builds the cast quietly."""
+        options = _cast_spelling(channel, "g.float", "1e999", then=("r", "v${g}"), tmp_yaml=tmp_yaml)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            cfg = loader.load(_CastExprCfg, **options)
+        assert cfg.r == "vinf"
+        messages = [str(w.message) for w in caught if issubclass(w.category, ConfargWarning)]
+        assert len(messages) == 1, messages
+        assert "at 'g'" in messages[0]
+
+
+@dataclass
 class _KeyNamed:
     """An entry that names itself after the key it is filed under."""
 

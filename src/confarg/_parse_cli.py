@@ -1732,7 +1732,7 @@ def _handle_force_cast(  # noqa: PLR0913, PLR0917  # cast_name is a necessary di
 ) -> int:
     """Consume the value for a ``.<cast>`` flag and store the forced value. Returns new arg index.
 
-    Scalar casts store a ``_Pinned`` token; ``.json`` stores the decoded structure and
+    Scalar casts store the file's ``{__cast__, __value__}`` dict; ``.json`` stores the decoded structure and
     raises ``ConfargError`` on invalid JSON (via :func:`resolve_forced_value`). Either replaces
     the value at *path*, so it ends the runs multi-token flags accumulated at or below it.
     """

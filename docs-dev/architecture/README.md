@@ -102,7 +102,7 @@ confarg/
 ├── _merge.py          _deep_merge and the patch sentinels
 │
 │   type machinery
-├── _types.py          type introspection; _StrToken, _UnionSeqToken, _Pinned
+├── _types.py          type introspection; _StrToken, _UnionSeqToken
 ├── _callable.py       Callable specs (bind/call/class/classfn), serialization of callables
 ├── _conformance.py    whether a callable can be called as a signature calls it
 ├── _import.py         dotted-path import with builtins fallback

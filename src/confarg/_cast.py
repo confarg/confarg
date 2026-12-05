@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 from confarg import _defaults, _json
 from confarg._depth import MAX_DEPTH, refuse_overflow
 from confarg._merge import MergeAt, MergeDict, _deep_merge, _merge_within_source
-from confarg._types import _is_union, _Pinned, _registered_class, _resolve_type, _StrToken, _union_args_no_none
+from confarg._types import _is_union, _registered_class, _resolve_type, _StrToken, _union_args_no_none
 from confarg.exceptions import ConfargError, TypeCoercionError
 
 if TYPE_CHECKING:
@@ -101,8 +101,11 @@ def _refuse_reserved_keys(value: Any, spelling: str) -> None:
 def resolve_forced_value(cast_name: str, raw: str, *, flag: str = "", at: Sequence[str | int] = ()) -> Any:
     """Produce the stored value for an explicit ``.<cast>`` suffix.
 
-    Scalar casts yield a :class:`_Pinned` token (deferred single-type coercion that
-    bypasses union stealing); ``json`` decodes the value immediately and stores the
+    Scalar casts yield the cast a file spells, ``{__cast__: <name>, __value__: <token>}``,
+    which construction coerces to that one type, bypassing union stealing. Stored in the
+    file's form, it is one value to every reader of the merged dict alike: the merge
+    replaces what lies below it, resolution resolves its value before the cast applies, and
+    a dump writes it as it stands. ``json`` decodes the value immediately and stores the
     structure raw, as data (:func:`decode_json`), raising on invalid JSON.
 
     Args:
@@ -112,18 +115,21 @@ def resolve_forced_value(cast_name: str, raw: str, *, flag: str = "", at: Sequen
         at: The position a ``json`` value lands at, which it is counted from.
 
     Returns:
-        A ``_Pinned`` for scalar casts, or the decoded JSON value for ``json``.
+        The cast dict for scalar casts, or the decoded JSON value for ``json``.
 
     Raises:
         ConfargError: If ``cast_name`` is ``json`` and ``raw`` is not valid JSON, or holds a
             key confarg reserves.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#force-casts
     """
     if cast_name == JSON_CAST_NAME:
         try:
             return decode_json(raw, flag or JSON_CAST_NAME, at)
         except json.JSONDecodeError as e:
             raise ConfargError.invalid_json(flag or "value", e) from e
-    return _Pinned(SCALAR_CAST_TYPES[cast_name], _StrToken(raw))
+    return {_defaults.CAST_KEY: cast_name, _defaults.VALUE_KEY: _StrToken(raw)}
 
 
 def holds_the_cast(field_tp: Any, cast_tp: Any) -> bool:
@@ -205,7 +211,7 @@ def cast_name_for_type(tp: type) -> str:
     which only the file spelling can produce — is named by its ``__name__``.
 
     Args:
-        tp: The type carried by a :class:`~confarg._types._Pinned`.
+        tp: The type a cast pins.
 
     Returns:
         The cast name that reads the same value back.

@@ -16,7 +16,7 @@ import pytest
 import confarg
 from confarg._cast import FORCE_CAST_NAMES, SCALAR_CAST_TYPES, holds_the_cast, resolve_forced_value
 from confarg._parse_cli import detect_force_cast
-from confarg._types import _Pinned
+from confarg._types import _StrToken
 from confarg.exceptions import ConfargError
 
 
@@ -33,13 +33,12 @@ def test_force_cast_names_include_scalars_and_json() -> None:
     assert {*SCALAR_CAST_TYPES, "json"} == FORCE_CAST_NAMES
 
 
-@pytest.mark.parametrize(("name", "tp"), SCALAR_CAST_TYPES.items())
-def test_resolve_scalar_cast_pins_type(name: str, tp: type) -> None:
-    """A scalar cast defers coercion via a _Pinned token carrying the target type."""
+@pytest.mark.parametrize("name", SCALAR_CAST_TYPES)
+def test_resolve_scalar_cast_is_the_file_spelling(name: str) -> None:
+    """A scalar cast is stored as a file spells it, its value the token the channel carried (BUG-327)."""
     pinned = resolve_forced_value(name, "5")
-    assert isinstance(pinned, _Pinned)
-    assert pinned.tp is tp
-    assert pinned.value == "5"
+    assert pinned == {"__cast__": name, "__value__": "5"}
+    assert type(pinned["__value__"]) is _StrToken
 
 
 def test_resolve_json_cast_decodes_structure() -> None:

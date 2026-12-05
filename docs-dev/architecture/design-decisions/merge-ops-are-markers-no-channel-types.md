@@ -9,7 +9,7 @@ The merge cannot tell them apart by the value: a dict key `*` may hold a list as
 `_read_file_ops` turns a file's reserved key into the marker; a flag, a variable or a mount point naming one is refused (`_parse_cli._reserved_segment`), as for the other [file-only keys](../config-files/reserved-keys.md#reserved-file-only-keys); `_serialize_untyped` writes a marker back as its key, so `dump_file(merge(...))` reads back through `merge(files=[saved])` as the dict it was.
 The behavior is in [deep merge](../pipeline/deep-merge.md#no-channel-types-an-op).
 
-This is the shape the cast already had: a CLI cast is a `_Pinned` in the merged dict, which no channel types, and it leaves by the file-only `{__cast__, __value__}` spelling ([types](../types/stealing-rule.md#cast-pinning-in-files)).
+This was the shape the cast had until BUG-327: a CLI cast was a `_Pinned` in the merged dict, which no channel types, and it left by the file-only `{__cast__, __value__}` spelling; every channel now stores a cast in that spelling, because a marker no walker entered also hid the expression in its value ([types](../types/stealing-rule.md#cast-pinning-in-files)).
 Sentinel objects for "no value" are Python's own idiom (`dataclasses.MISSING`, PEP 661); MongoDB's update operators (`$push`, `$pull`) and Kubernetes' strategic merge patch directives (`$patch`, `$retainKeys`) are the in-band precedent for reserving a spelling, which confarg does for the file channel only.
 
 ## Why an enum, and why a public one

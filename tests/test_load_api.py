@@ -936,6 +936,57 @@ class _Port:
 
 
 @dataclasses.dataclass
+class _Casted:
+    """A union and an ``Any`` a cast pins, a value expressions read, and a field reading them."""
+
+    f: int | str = 0
+    a: Any = None
+    x: int = 7
+    r: str = ""
+
+
+def _cast(name: str, value: object) -> dict[str, object]:
+    """Return the file's spelling of a cast."""
+    return {_defaults.CAST_KEY: name, _defaults.VALUE_KEY: value}
+
+
+class TestAnExpressionReadsACastAsBuilt:
+    """A reference to a cast reads what the cast builds, on every channel (BUG-327)."""
+
+    @pytest.mark.parametrize(
+        ("raw", "expression", "expected"),
+        [
+            ({"f": _cast("str", "5")}, "v${f}", "v5"),
+            ({"f": _cast("int", "5")}, "v${f + 1}", "v6"),
+            ({"a": _cast("int", "5")}, "v${a + 1}", "v6"),
+            ({"f": _cast("str", "at ${x}")}, "v${f}", "vat 7"),
+        ],
+        ids=["str-in-union", "int-in-union", "int-in-any", "cast-of-an-expression"],
+    )
+    def test_a_file_cast_reads_as_built(self, raw: dict[str, Any], expression: str, expected: str) -> None:
+        """``{f: {__cast__: int, __value__: '5'}}`` reads as ``5``, never as the cast's two keys."""
+        assert confarg.build(_Casted, {**raw, "r": expression}).r == expected
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("at ${x}", "at 7"), ("at $${x}", "at ${x}")],
+        ids=["expression", "escape"],
+    )
+    def test_the_replay_dump_of_an_argv_cast_loads_back_as_the_run(
+        self,
+        tmp_path: Path,
+        value: str,
+        expected: str,
+    ) -> None:
+        """``dump_file(resolve(merge(...)))`` writes argv's cast with its value resolved and escaped."""
+        merged = confarg.merge(_Casted, argv=["--f.str", value], env={})
+        path = tmp_path / "replay.yaml"
+        confarg.dump_file(confarg.resolve(_Casted, merged), path)
+        assert confarg.load(_Casted, argv=[], env={}, files=[path]).f == expected
+        assert confarg.from_dict(_Casted, confarg.resolve(_Casted, merged)).f == expected
+
+
+@dataclasses.dataclass
 class _Deleted:
     """Fields a key delete may find nothing below (BUG-98)."""
 

@@ -37,12 +37,11 @@ A string `__value__` re-enters coercion as a token; a native value does not.
 `_cast` owns both directions of that vocabulary — `type_for_cast_name` reads a name, `cast_name_for_type` writes one — so the reader and the writer cannot drift apart.
 The reader needs the leaf registry, which lives in `typedload._coerce`, and imports it inside the function: `typedload`'s package init reaches `_cast` through `_construct`, so the import at module level would be a cycle.
 
-It is also the spelling a `_Pinned` **leaves** by.
-A `.str`/`.int`/… cast on the CLI stores a `_Pinned` in the merged dict, and no writer can represent one, so `_serialize_untyped` emits the file form instead — `cast_name_for_type` naming the type, `_serialize_untyped` itself unwrapping the `_StrToken` in `__value__` so no token reaches a writer.
+It is also the spelling every channel **stores** a cast by.
+A `.str`/`.int`/… cast on the CLI or in the environment stores this dict in the merged dict, its `__value__` the token the channel carried, so every walker of the merged dict reads it as a file's ([design decisions](../design-decisions/a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)), and `_serialize_untyped` writes it as it stands, unwrapping the `_StrToken` in `__value__` as it unwraps any, so no token reaches a writer.
 Writing the *coerced* value, as a coerced leaf beside it does, would be lossy: it is enough while the pin only separates scalars, because a file is self-describing and its values are never re-interpreted, but as soon as a non-scalar leaf variant precedes the scalar the bare form is stolen back on the way in — `Color | str` reads `v = "red"` as `Color.RED`, so `--v.str red` would stop round-tripping at the built object ([design decisions](../design-decisions/dump-round-trips-at-the-built-object.md#dump-round-trips-at-the-built-object)).
-`_serialize_untyped` is type-blind and cannot tell the two apart, so it keeps the pin in every case.
-A `__cast__` dict that came from a file is already in this form and re-dumps unchanged, so the emission is idempotent.
-Only the untyped path is affected: `dump(instance)` serializes a constructed object, which no longer holds a pin — it reaches the same spelling by the typed route below, and both go through `_serialize._cast_dict` so the two keys are written in one place ([invariants](../invariants.md#delegate-to-the-canonical-function)).
+`_serialize_untyped` is type-blind and cannot tell the two apart, so it keeps the pin in every case, and re-dumps it unchanged.
+Only the untyped path is affected: `dump(instance)` serializes a constructed object, which no longer holds a pin — it reaches the same spelling by the typed route below, through `_serialize._cast_dict`.
 
 ## Casting a stolen leaf
 

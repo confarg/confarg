@@ -103,7 +103,7 @@ A multi-value collection spells one `--tags=<value>` occurrence per element rath
 ## The differential suite
 
 `tests/test_differential.py` generates the matrix the contract suite writes out by hand.
-Hypothesis draws a typed target and a logical value for it together, from the table of type kinds in `tests/_differential.py`; the value is spelled on argv for each of the five front-ends, in the environment and in each file format; and the suite checks that every channel builds the object `build()` builds from the logical value, that a dump written in each format loads back to it, and that the value split between a file and a layer above merges to it.
+Hypothesis draws a typed target and a logical value for it together, from the table of type kinds in `tests/_differential.py`; the value is spelled on argv for each of the five front-ends, in the environment and in each file format; and the suite checks that every channel builds the object `build()` builds from the logical value, that a dump written in each format loads back to it, that the value split between a file and a layer above merges to it, and that every channel builds it again with each leaf a cast word names spelled through its cast, `--f.int ${'-'}17`, `APP_F__INT`, the file's `{__cast__: int, __value__: ...}`, its value an interpolation whose text the cast parses (BUG-327).
 A failure names the channels that built each distinct result.
 
 **Why it exists.**
@@ -122,5 +122,5 @@ The default run is derandomized and small, so it costs the suite a few seconds a
 `CONFARG_DIFFERENTIAL_EXAMPLES=<n>` runs a random search of `n` examples per property instead, which is how new cells are looked for, deliberately and in one pass, rather than met by accident.
 A passing suite over the kinds it lists is one of the three conditions of the [release gate](../todo/README.md#release-gate).
 
-**What it does not cover** is the kinds still off or absent from `KINDS` (variable-length tuples, sets, namedtuples; then struct unions, `Any`, plain classes, generics and `Callable`), the second spelling of a value where a channel has two, and files and the environment delivered through an adapter rather than through `load()`.
+**What it does not cover** is the kinds still off or absent from `KINDS` (variable-length tuples, sets, namedtuples; then struct unions, `Any`, plain classes, generics and `Callable`), the second spelling of a value where a channel has two other than a leaf's cast, and files and the environment delivered through an adapter rather than through `load()`.
 Each is switched on when the kinds before it pass.
