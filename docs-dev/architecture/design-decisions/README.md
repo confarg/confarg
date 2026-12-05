@@ -25,6 +25,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | Decision | In one line |
 |---|---|
 | [A divergence leans towards the affected backend's own idiom](divergence-leans-to-the-backend.md) | which way to lean when a spelling cannot reach every front-end, and how far it spreads |
+| [Front-ends converge in three layers](front-ends-converge-in-three-layers.md) | what can be done is the same on every front-end and an accepted argv means what its spelling says; the spelling and the refusal of invalid input are the host framework's |
 
 ## How each channel spells things
 

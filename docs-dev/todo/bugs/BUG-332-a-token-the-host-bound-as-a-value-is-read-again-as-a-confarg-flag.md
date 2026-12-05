@@ -3,12 +3,12 @@ filed: 2026-11-12
 where:
   - src/confarg/_parse_cli.py::_parse_cli  # the host_parsed skip branches
   - src/confarg/_parse_cli.py::_skip_flag_values  # skips a host flag's values up to the next flag-shaped token
-effort: M  # the design pass: how the loop learns what the host bound (a `--` it honored, a host option's arity)
-needs_design: true
+  - src/confarg/cli/_merge_tail.py::_merge_from_argv  # binds_runs and binds_equals_runs, which the registered count replaces
+  - docs-dev/architecture/limitations.md  # the "no end-of-options separator" bullet, which the `--` half changes on the adapters
+effort: M  # two changes to the loop: stop at the host's `--`, and read a confarg flag by the count its registration bound
 risk: medium  # adapters only; vanilla has no host and is unaffected
 impact: config  # a command line that sets the confarg field today would stop doing so
 severity: critical  # silent: the host and confarg both take the token, with no error anywhere
-blocked_by: [Q-12]  # which tokens the host bound stops mattering if confarg reads argv first
 introduced_by: [PR-72, REF-72]  # PR-72's patch scan read patch flags off argv; REF-72 (PR-274) made the loop over argv write every flag
 ---
 
@@ -22,6 +22,7 @@ A token that spells a confarg flag ends up taken twice, once by the host and onc
 
 - **The value of a host option** on click and typer, which bind the next token whatever it starts with.
   With `--name --host x`, the host gets `name='--host'` and the positional `x`, and confarg gets `host='x'`.
+  This one is accepted as a limit and is not this ticket's to fix: the input misses a value, and click does the same between two of its own options ([three layers](../../architecture/design-decisions/front-ends-converge-in-three-layers.md#meaning)).
 - **A positional after `--`** on argparse, click and typer, which all honor the separator.
   With `-- --host y`, the host gets `rest=['--host', 'y']`, and confarg gets `host='y'`.
 - **A positional after an argparse `=` value**: argparse binds the text after `=` and nothing more ([whole-value flags](../../architecture/cli-adapters/whole-value-flags.md#whole-value-flags), BUG-75), so with a host positional the tokens that continue the run are the host's, while vanilla's loop continues the run over them.
@@ -30,17 +31,23 @@ A token that spells a confarg flag ends up taken twice, once by the host and onc
   BUG-345 already taught the loop the other half, that the token after such a run is not a stray to refuse there (`binds_equals_runs`).
 - **A positional after a `multiple=True` flag's occurrence** on click and typer, which bind one token per occurrence, so the next token is the host's positional while vanilla's loop keeps reading the run.
   With `--xs 1 a.txt` on `xs: list[int]`, the host gets `rest=('a.txt',)`, and confarg gets `xs=[1, 'a.txt']` (second reproduction below, last call).
-  Reported while writing [Q-12](../questions/Q-12-how-far-must-an-adapter-match-vanilla.md); run on click, and typer shares the click seam *(inferred)*.
+  Found while the bar the adapters are held to was being settled; run on click, and typer shares the click seam *(inferred)*.
 
 Vanilla is not affected, since it has no host. cyclopts was not checked: a host cannot add a positional to confarg's default command.
-The fix needs the loop to know what the host bound.
-That is not evident:
+The fix is settled ([front-ends converge in three layers](../../architecture/design-decisions/front-ends-converge-in-three-layers.md#meaning)), in two parts that need nothing from the host:
 
-- a `--` the host honored could end the loop's reading in `host_parsed` mode;
-- a host option's arity is the framework's to report (click's `Option.nargs`, argparse's action `nargs`), and the loop has no channel for it today.
+- **The loop stops at a bare `--` in `host_parsed` mode.**
+  All four hosts give what follows it to the application's positionals.
+  Vanilla keeps refusing the token.
+- **The loop reads a confarg flag by the count confarg's own registration made the host bind**, given before it reads in place of the questions it asks afterwards (`host_binds_run`, `host_binds_equals_run`).
+  On click and typer a multi-token flag takes one token per occurrence, so `--xs 1 a.txt` sets `xs` to `[1]` and `--xs 1 --xs 2` is the list.
+  On argparse the value half of `--xs=1` is all the flag binds.
+  [BUG-346](BUG-346-a-token-after-a-fixed-arity-flags-json-value-is-dropped-on-click-and-typer.md) is the same rule on a fixed-arity flag.
+
+Not to do: teach the loop a host option's arity (click's `Option.nargs`, argparse's action `nargs`).
+That is the host application's own parameter, which the decision keeps out of the loop.
 
 Related: [FEAT-17](../features/FEAT-17-end-of-options-separator.md), vanilla's own `--`, whose design pass has to agree with whatever the loop does with the host's `--`.
-A pre-parse refusal scan such as the one [BUG-96](BUG-96-a-bare-scalar-flag-exits-with-the-frameworks-own-error-on-the-adapters.md) would add on click reads argv the same way, so it would inherit this bug and not add a new one.
 
 Since BUG-347, a host-bound token spelling a confarg delete with an `=` value is refused instead of applied in silence: the loop reads `--xs-` as the delete, then meets the `1`, which a `--key=value` gives its flag and the loop no longer leaves to the host.
 So `-- --xs-=1` on argparse and click, and `--name --xs-=1` on click (whose `--name` takes the token), went from deleting `xs` with no word (the environment's `APP_XS=[5]` built `T(xs=[])`) to `Unexpected positional argument: '1'`: still wrong, since the host owns the token, but no longer silent.
@@ -91,7 +98,7 @@ def run(argv: list[str]) -> None:
 run(["--name", "--host", "x"])
 run(["--", "--host", "y"])
 
-# expected: confarg: {} on every line (the host bound those tokens; the CLI channel does not write host)
+# expected: confarg: {} on the two `--` lines (the host bound those tokens); the `--name --host x` line is the accepted limit
 # actual (typer answers as click does):
 #   argparse ['--', '--host', 'y'] host: {'rest': ['--host', 'y']} confarg: {'host': 'y'}
 #   click    ['--name', '--host', 'x'] host: {'name': '--host', 'rest': ('x',)} confarg: {'host': 'x'}
@@ -153,7 +160,7 @@ on_click(["--", "--xs-=1"])
 on_click(["--name", "--xs-=1"])
 on_click(["--xs", "1", "a.txt"])
 
-# expected: confarg: {} on every line (the host bound those tokens)
+# expected: confarg: {'xs': [1]} on the first and the last line, {} on the two `--` lines; `--name --xs-=1` is the accepted limit
 # actual, before BUG-347:
 #   argparse ['--xs=1', '2'] host: {'rest': ['2']} confarg: {'xs': [1, 2]}
 #   argparse ['--', '--xs-=1'] host: {'rest': ['--xs-=1']} confarg: {}
