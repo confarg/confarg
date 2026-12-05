@@ -63,6 +63,7 @@ from confarg._merge import (
 from confarg._naming import (
     TARGET,
     Named,
+    argv_naming,
     is_arguments,
     named_child,
     named_member_names,
@@ -1568,22 +1569,11 @@ class _ParseCtx:
     def naming(self, prefix: tuple[str, ...]) -> Any:
         """Return what the node at *prefix* names for the flag being typed (:data:`NamingView`).
 
-        argv's own naming written so far, else, where argv names neither the node nor an
-        ancestor of it, what lies below argv names there: a key written before argv's opener
-        is typed by none, and a node argv names, deletes or writes replaces what a lower layer
-        named at and below it, as the merge replaces it.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key
+        argv's own naming written so far, the flags' before the root ``--json`` objects', else
+        what lies below argv (:func:`~confarg._naming.argv_naming`): a key written before
+        argv's opener is typed by none.
         """
-        for source in (self.data, *reversed(self.root_json)):
-            node = node_at(source, prefix)
-            if names_something(node):
-                return node
-        if any(prefix[:depth] in self.argv_named for depth in range(len(prefix) + 1)):
-            return None
-        node = node_at(self.below, prefix)
-        return node if names_something(node) else None
+        return argv_naming(prefix, (self.data, *reversed(self.root_json)), self.below, self.argv_named)
 
 
 def _handle_delete_token(ctx: _ParseCtx, token: str, path: list[str]) -> None:
@@ -2012,7 +2002,7 @@ def _takes_whole_value(ft: Any | None, value: str) -> bool:
     """Return whether the token *value*, typed after a flag whose field is *ft*, is decoded as a whole ``{...}`` value.
 
     The one answer for the loop that decodes it and for the scan that reads argv ahead of
-    it, the adapters' whole-value scan (``_tags.argv_values``). A
+    it, the adapters' whole-value scan (``_tags._argv_writes``). A
     ``{``-led value at a field :func:`_accepts_object_value` refuses is text, as the loop
     stores it, so it opens nothing (BUG-216). *ft* is None at a path no branch accepts.
 

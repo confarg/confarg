@@ -24,8 +24,9 @@ The naming types the keys by [the class it names](a-node-types-its-keys-by-the-c
 ## What a tag names
 
 Registration reads each tag as the parse does, by the same readers: `_naming.tag_named_class` below a struct or a taggable leaf, `_naming.named_variant` below a union (`cli._build._tag_registered_classes`, `cli._build._tag_registered_variants`).
-The tags are the configuration's class keys at the node (`_tags.collect_tags`): argv's `--<path>.class` flags and the class keys its whole `{…}` values hold where the walk of the declared types decodes them (`_tags.argv_values`, the scan the callable argument flags read), else a lower layer's.
-That walk reads no naming, so a whole value below a variant that types its member apart from the others names nothing yet ([BUG-362](../../todo/bugs/BUG-362-a-class-key-in-a-whole-value-below-a-named-variant-is-read-by-the-declared-types.md)).
+The tags are the configuration's class keys at the node (`_tags.collect_tags`): argv's `--<path>.class` flags and the class keys its whole `{…}` values hold where vanilla's loop decodes them, else a lower layer's.
+Both are read at the positions of the parse's own type walk, each node typed by what the configuration names there ([static and dynamic flags](../cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags)), so a class key below a named variant or subclass names the class there, whichever layer named the node: `--u.class S1 --u.inner '{"class": "InnerA1"}'`, where `S2` types `inner` apart, registers `InnerA1` alone (BUG-362).
+A whole value is typed by the naming argv wrote before it, as the loop types it: one written before the tag naming its node, or below a tag naming a variant that keeps it as text, names nothing.
 
 - **The named class alone, not its subclasses.**
   Construction builds the class the tag names, so below `--item.class S1` a member only a subclass of `S1` declares is refused, and at parse, as a sibling's is: the parse reads the named class's own members (`_naming._member`), where it folded its subclasses' in and `build()` refused them.

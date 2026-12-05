@@ -6,7 +6,8 @@ It answers for the vanilla parser (which writes the adapters' CLI channel too, [
 A plain class counts because the blob is taken apart into fields and construction takes both spellings of a struct apart the same way; env and files accepted it while the CLI alone refused until BUG-39 deleted the env channel's second answer.
 
 Which token after a flag is decoded whole is `_parse_cli._takes_whole_value`: a `{`-led value at a field `_accepts_object_value` admits.
-Vanilla's loop decodes with it, and so do the scans that read argv ahead of the loop — the typed-call openings (`_typed_call_openings`, through `_paths_argv_spells`) and the adapters' whole-value scan (`_tags.argv_values`), which their callable argument flags (`cli._build._blob_document_from_argv`) and the class keys their registration reads (`_tags.collect_tags`) share.
+Vanilla's loop decodes with it, and so do the scans that read argv ahead of the loop — the typed-call openings (`_typed_call_openings`, through `_paths_argv_spells`) and the adapters' whole-value scan (`_tags._argv_writes`), which their callable argument flags (`_tags.argv_document_positions`) and the class keys their registration reads (`_tags.argv_positions`, for `_tags.collect_tags`) share.
+It is asked of the type the loop types the flag by, what argv named before it included ([static and dynamic flags](static-and-dynamic-flags.md#static-and-dynamic-flags)).
 The scans used to decode every `{`-led value, so `--n '{"call": "pkg.f"}'` at an `int` field opened a call the loop never stored — the loop keeps that value as text — and `--n.x 4` was accepted as its argument while the text was dropped (BUG-216).
 
 The struct arm asks `_is_struct`, **not** the narrower `typedload._coerce._is_struct_variant` that construction's dispatchers ask ([types](../types/leaf-coercion.md#leaf-coercion)).
@@ -26,7 +27,7 @@ A registered leaf as the *root* target crossed the same seam one step later (BUG
 The root's `__init__` parameters were static all along — the root is walked structurally, exactly as a union holding the same leaf is — so the tag is the one flag the scan adds.
 
 A decoded callable blob buys the argument flags its target implies, exactly as a `--<field>.class` opener does.
-Neither half of that is a second decision: `_blob_document_from_argv` nests argv's `{`-prefixed tokens into one config-file-shaped document and hands it to the *same* target walk that reads a `--config` file's openers, so a blob's `class` registers the `--<field>.<param>` init kwargs the opener flag registers, and a blob's `bind` or `call` the `--<field>.args.<param>` ones.
+Neither half of that is a second decision: `_tags.argv_document_positions` nests argv's values into one config-file-shaped document, as the loop nests them, and reads it at the positions of the *same* target walk that reads a `--config` file's openers, so a blob's `class` registers the `--<field>.<param>` init kwargs the opener flag registers, and a blob's `bind` or `call` the `--<field>.args.<param>` ones.
 Feeding the walk rather than pattern-matching argv is what keeps a mapping field whose value happens to carry a `class` key from being read as a callable spec — the walk is type-guided.
 The opener scan (`_collect_fn_paths_from_argv`) pattern-matches the `.bind`/`.class`/`.call`/`.classfn` suffix too, so a struct field literally named like an opener would be misread as an opener for its parent; it now asks the same type-guided question — does the path resolve to a callable-typed field?
 — before accepting the match, so a plain struct field named `bind` (or `class`/`call`) is a value, not an opener (BUG-30).

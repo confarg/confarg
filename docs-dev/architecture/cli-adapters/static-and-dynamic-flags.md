@@ -27,7 +27,14 @@ The walk enters no struct or namedtuple already on its path: such a node keeps i
   `import_tagged_classes` runs at the start of `build_dynamic_flags`, so a tag naming a real subclass is visible to every scan that follows.
 
 What a layer below argv names is read by one walk in step with the target, `_tags.config_positions`: the class keys `import_tagged_classes` imports and the callable specs `_callable_argument_targets` lists are two predicates over the positions it yields, so a node one of them reads the other reads too (REF-58).
-It yields pre-order, each field followed by what lies below it, so the argument flags keep the order `--help` lists them in.
+It is the parse's own type walk stepped over the data (`_parse_cli._step_states`), each node typing its keys by what the data names there, so a position is reached wherever construction reads one: a list item, a dict entry, a key below the variant or the subclass a node names, a union root (BUG-343).
+It yields pre-order, each position once with the type each way of the walk reaches it as; a spec's keys are its opener's, so nothing below a spec is a position.
+A node's members come in the order its class declares them (`_parse_cli._names_at`), an item or an entry in the data's order, so the argument flags keep the order `--help` lists the static flags in, whatever order a file or argv wrote them in.
+argv's values are read at the same positions, typed as vanilla's loop types them, by what argv named before them, else what a lower layer names (`_tags._ArgvNaming`, which writes each value through the loop's own writers and reads it by `_naming.argv_naming`, the reader `_ParseCtx.naming` calls): flag by flag for the class keys (`_tags.argv_positions`), so each class argv names at a node is read, and as the one document the flags nest into for the specs (`_tags.argv_document_positions`), so a spec spelled key by key (`--fn.bind.class X`) is read whole (BUG-362).
+
+Rejected: running vanilla's loop over argv to read what it writes, as `_collect_loop_typed_specs` does for the flags it types.
+It is exact by construction, casts included, but the run stops at the first flag it refuses, so a class key after a typo names nothing; the loop imports the tags through this very scan before it types a flag, a cycle to break; and it adds a run of the loop to every registration and every completion.
+Rejected: a scan of argv's own beside a file's, each with its positions: they drifted, a whole value below a named variant naming nothing while the same key in a file was read, and the reverse.
 
 Why dynamic: the framework must accept every token the user types, but registering every possible index, key or bind parameter statically is impossible, and registering rarely used forms (a typed call's opener, `.json`) statically would clutter `--help`.
 Dynamic registration is **best-effort**: any exception returns no extra flags rather than breaking `populate_*`; the worst case is the framework rejecting a flag.

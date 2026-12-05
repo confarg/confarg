@@ -291,7 +291,12 @@ def _pre_extend_parser_for_completion(
                 _log.debug("dynamic union flags: skipping %r", class_path, exc_info=True)
                 continue
 
-        for field_flag, target_path, mode, grouped in _callable_argument_targets(target, argv, config_dict):
+        for field_flag, target_path, mode, grouped in _callable_argument_targets(
+            target,
+            argv,
+            config_dict,
+            config_flag,
+        ):
             try:
                 argument_specs = _collect_callable_field_specs(
                     in_prefix(field_flag, cli_prefix),

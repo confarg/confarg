@@ -6733,6 +6733,20 @@ class _CallableConfig:
 
 
 @dataclass
+class _CallableItems:
+    """Config holding callable-field structs in a list."""
+
+    items: list[_CallableConfig] = dataclasses_field(default_factory=list)
+
+
+@dataclass
+class _CallableTable:
+    """Config holding callables in a dict."""
+
+    table: dict[str, Callable[[str], str]] = dataclasses_field(default_factory=dict)
+
+
+@dataclass
 class _OptCallableConfig:
     """Config whose callable field is optional: optionality is not a statement about syntax."""
 
@@ -7172,6 +7186,45 @@ class TestCallableOpenerRegistrationContract:
         assert "fn.greeting" in flags
         assert "fn.punct" not in flags
         assert "fn.args.punct" not in flags
+
+    def test_a_spec_in_a_list_item_registers_its_arguments(
+        self,
+        populating_loader: ConfargLoader,
+        tmp_path: Path,
+    ) -> None:
+        """A spec a file holds in a list item buys its argument flags (BUG-343).
+
+        The scan of the specs a configuration names walked struct fields alone, so a list
+        item's spec registered its argument flags only once one was typed.
+        """
+        config = tmp_path / "c.json"
+        config.write_text(json.dumps({"items": [{"fn": f"{__name__}._shout"}]}))
+        flags = populating_loader.registered_flags(_CallableItems, argv=["--config", str(config)])
+        assert flags is not None
+        assert {"items.0.fn.args.name", "items.0.fn.args.punct"} <= flags
+
+    @pytest.mark.parametrize("channel", ["file", "argv"])
+    def test_a_spec_at_a_dotted_dict_key_registers_no_flag(
+        self,
+        populating_loader: ConfargLoader,
+        tmp_path: Path,
+        channel: str,
+    ) -> None:
+        """A dict key holding a dot is no flag's segment, so the spec it holds buys no argument flag.
+
+        Spelled back as a dotted path, ``a.b`` read as two segments, and ``--table.a.b.args.name``
+        was listed where the parse refuses it.
+        """
+        table = {"a.b": f"{__name__}._shout"}
+        if channel == "file":
+            config = tmp_path / "c.json"
+            config.write_text(json.dumps({"table": table}))
+            argv = ["--config", str(config)]
+        else:
+            argv = ["--table", json.dumps(table)]
+        flags = populating_loader.registered_flags(_CallableTable, argv=argv)
+        assert flags is not None
+        assert not {f for f in flags if f.startswith("table.a.")}
 
     def test_removed_fn_opener_is_refused_by_construction(self, loader: ConfargLoader) -> None:
         """``--fn.fn X`` is an ordinary key below the field, so the spec has no opener."""
@@ -8585,6 +8638,162 @@ class TestANamedNodeRegistersItsClassAloneContract:
         env = {f"{prefix}CLASS": f"{__name__}.{named}", f"{prefix}{member.upper()}": "5"}
         with pytest.raises(ConfargError, match="has no matching field"):
             loader.merge(_Alone, argv=[], env=env, env_prefix="APP_")
+
+
+@dataclass
+class _UnderInner:
+    """The base a class key below a named node chooses a subclass of."""
+
+    a: int = 0
+
+
+@dataclass
+class _UnderInnerA1(_UnderInner):
+    """The subclass the class key names."""
+
+    a1: int = 0
+
+
+@dataclass
+class _UnderInnerA2(_UnderInner):
+    """Its sibling, which the class key does not build."""
+
+    a2: int = 0
+
+
+@dataclass
+class _UnderS1:
+    """The variant that types ``inner`` by the base."""
+
+    inner: _UnderInner = dataclasses_field(default_factory=_UnderInner)
+
+
+@dataclass
+class _UnderS2:
+    """The variant that types ``inner`` apart."""
+
+    inner: int = 0
+
+
+@dataclass
+class _UnderBase:
+    """A base whose subclasses type ``inner`` apart."""
+
+
+@dataclass
+class _UnderB1(_UnderBase):
+    """The subclass that types ``inner`` by the base."""
+
+    inner: _UnderInner = dataclasses_field(default_factory=_UnderInner)
+
+
+@dataclass
+class _UnderB2(_UnderBase):
+    """The subclass that types ``inner`` apart."""
+
+    inner: int = 0
+
+
+@dataclass
+class _Under:
+    """A union field and a base field whose variants and subclasses type ``inner`` apart."""
+
+    u: _UnderS1 | _UnderS2 = dataclasses_field(default_factory=_UnderS1)
+    item: _UnderBase = dataclasses_field(default_factory=_UnderBase)
+
+
+class TestAClassKeyBelowANamedNodeContract:
+    """A class key below a node another naming types is read by that naming (BUG-362).
+
+    The scan of argv's whole values, and of the class keys a layer holds, typed each path by
+    the declared types alone: below a union or a base whose variants type a member apart, it
+    found no field reading the value, so the class key there named nothing and every
+    subclass of the member registered.
+    """
+
+    _A1 = json.dumps({"class": f"{__name__}._UnderInnerA1"})
+
+    @pytest.mark.parametrize(
+        ("node", "argv", "file"),
+        [
+            pytest.param("u", ["--u.class", f"{__name__}._UnderS1", "--u.inner", _A1], None, id="a-tag-flag"),
+            pytest.param(
+                "u",
+                ["--u", json.dumps({"class": f"{__name__}._UnderS1"}), "--u.inner", _A1],
+                None,
+                id="a-tag-in-a-whole-value",
+            ),
+            pytest.param(
+                "u",
+                ["--u", json.dumps({"class": f"{__name__}._UnderS1", "inner": json.loads(_A1)})],
+                None,
+                id="one-whole-value",
+            ),
+            pytest.param("u", ["--u.inner", _A1], {"u": {"class": f"{__name__}._UnderS1"}}, id="a-tag-in-a-file"),
+            pytest.param(
+                "u",
+                [],
+                {"u": {"class": f"{__name__}._UnderS1", "inner": json.loads(_A1)}},
+                id="a-file-alone",
+            ),
+            pytest.param(
+                "item",
+                ["--item.class", f"{__name__}._UnderB1", "--item.inner", _A1],
+                None,
+                id="a-subclass-tag-flag",
+            ),
+            pytest.param(
+                "item",
+                ["--item", json.dumps({"class": f"{__name__}._UnderB1", "inner": json.loads(_A1)})],
+                None,
+                id="a-subclass-in-one-whole-value",
+            ),
+            pytest.param(
+                "item",
+                ["--item.inner", _A1],
+                {"item": {"class": f"{__name__}._UnderB1"}},
+                id="a-subclass-tag-in-a-file",
+            ),
+        ],
+    )
+    def test_the_class_the_key_names_registers_alone(
+        self,
+        populating_loader: ConfargLoader,
+        tmp_path: Path,
+        node: str,
+        argv: list[str],
+        file: dict[str, Any] | None,
+    ) -> None:
+        """The member lists the fields of the class its key names, and the build is that class."""
+        if file is not None:
+            config = tmp_path / "c.json"
+            config.write_text(json.dumps(file))
+            argv = ["--config", str(config), *argv]
+        flags = populating_loader.registered_flags(_Under, argv=argv)
+        assert flags is not None
+        assert _members_below(flags, f"{node}.inner") == {"a", "a1"}
+        built = getattr(populating_loader.load(_Under, argv=argv, env={}), node).inner
+        assert built == _UnderInnerA1()
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            pytest.param(["--u.inner", _A1, "--u.class", f"{__name__}._UnderS1"], id="a-tag-after-the-value"),
+            pytest.param(
+                ["--u.class", f"{__name__}._UnderS2", "--u.inner", _A1, "--u.class", f"{__name__}._UnderS1"],
+                id="a-tag-typing-the-member-apart-before-the-value",
+            ),
+        ],
+    )
+    def test_a_value_is_typed_by_the_naming_written_before_it(
+        self,
+        populating_loader: ConfargLoader,
+        argv: list[str],
+    ) -> None:
+        """A value the loop reads as text, no tag naming the node yet that reads it whole, names nothing."""
+        flags = populating_loader.registered_flags(_Under, argv=argv)
+        assert flags is not None
+        assert _members_below(flags, "u.inner") == {"a", "a1", "a2"}
 
 
 @dataclass
@@ -11016,6 +11225,79 @@ class TestUnimportedSubclassContract:
                 sys.modules.pop(name, None)
         assert flags is not None
         assert "handler.path" in flags
+
+    @pytest.mark.parametrize(
+        ("target", "doc"),
+        [
+            pytest.param("Config", {"items": [{"class": "{plug}.ItemSub"}]}, id="a-list-item"),
+            pytest.param("Config", {"table": {"k": {"class": "{plug}.ItemSub"}}}, id="a-dict-entry"),
+            pytest.param(
+                "Config",
+                {"union": {"class": "{base}.Holder", "item": {"class": "{plug}.ItemSub"}}},
+                id="below-a-named-variant",
+            ),
+            pytest.param(
+                "Config",
+                {"other": {"class": "{base}.LocalSub", "inner": {"class": "{plug}.ItemSub"}}},
+                id="below-a-named-subclass",
+            ),
+            pytest.param("Base | None", {"class": "{plug}.SubB"}, id="an-optional-root"),
+            pytest.param("Item | Base", {"class": "{plug}.SubB"}, id="a-union-root"),
+        ],
+    )
+    def test_a_class_key_a_file_holds_anywhere_the_walk_reaches_is_imported(
+        self,
+        populating_loader: ConfargLoader,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        target: str,
+        doc: dict[str, Any],
+    ) -> None:
+        """A file's class key is imported before registration at each position argv's is (BUG-343).
+
+        The file scan walked the root struct and its struct fields alone, so a class named in a
+        list item, a dict entry, below a named variant or subclass, or at a union root stayed
+        unimported, and a subclass its module declares had no flags.
+        """
+        # The modules are named apart per case: a subclass, once imported, stays listed.
+        base, plug = f"_bug343_base_{tmp_path.name}", f"_bug343_plug_{tmp_path.name}"
+        (tmp_path / f"{base}.py").write_text(
+            "from dataclasses import dataclass, field\n\n\n"
+            "@dataclass\nclass Base:\n    a: int = 0\n\n\n"
+            "@dataclass\nclass Item:\n    i: int = 0\n\n\n"
+            "@dataclass\nclass Holder:\n    item: Item = field(default_factory=Item)\n\n\n"
+            "@dataclass\nclass LocalSub(Base):\n    inner: Item = field(default_factory=Item)\n\n\n"
+            "@dataclass\nclass Config:\n    base: Base = field(default_factory=Base)\n"
+            "    items: list[Item] = field(default_factory=list)\n"
+            "    table: dict[str, Item] = field(default_factory=dict)\n"
+            "    union: Holder | Base = field(default_factory=Holder)\n"
+            "    other: Base = field(default_factory=Base)\n",
+            newline="\n",
+        )
+        (tmp_path / f"{plug}.py").write_text(
+            f"from dataclasses import dataclass\nfrom {base} import Base, Item\n\n\n"
+            "@dataclass\nclass ItemSub(Item):\n    extra: int = 0\n\n\n"
+            "@dataclass\nclass SubB(Base):\n    only_in_plug: int = 0\n",
+            newline="\n",
+        )
+        monkeypatch.syspath_prepend(str(tmp_path))
+        for name in (base, plug):
+            monkeypatch.delitem(sys.modules, name, raising=False)
+        module = __import__(base)
+        resolved = {
+            "Config": module.Config,
+            "Base | None": module.Base | None,
+            "Item | Base": module.Item | module.Base,
+        }[target]
+        cfg = tmp_path / "app.json"
+        cfg.write_text(json.dumps(doc).replace("{plug}", plug).replace("{base}", base), newline="\n")
+        try:
+            flags = populating_loader.registered_flags(resolved, argv=["--config", str(cfg)])
+        finally:
+            for name in (base, plug):
+                sys.modules.pop(name, None)
+        assert flags is not None
+        assert ("base.only_in_plug" if target == "Config" else "only_in_plug") in flags
 
     def test_root_level_tag(self, loader: ConfargLoader, plugin_pair: Any) -> None:
         """A bare --class selects an unimported subclass for a root target too."""
