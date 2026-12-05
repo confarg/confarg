@@ -2025,3 +2025,149 @@ class TestAProtocolHoldsItsImplementers:
             warnings.simplefilter("error", ConfargWarning)
             dumped = confarg.dump(_UnderAProtocol(greeter=_Greets()))
         assert dumped["greeter"] == {"class": f"{__name__}._Greets"}
+
+
+class _Shade(enum.Enum):
+    RED = "red"
+
+
+@dataclass
+class _XFloat:
+    x: float
+
+
+@dataclass
+class _XBool:
+    x: bool
+
+
+@dataclass
+class _XInt:
+    x: int
+
+
+@dataclass
+class _XStr:
+    x: str
+
+
+@dataclass
+class _XShade:
+    x: _Shade
+
+
+@dataclass
+class _XOptFloat:
+    x: float | None
+
+
+@dataclass
+class _XCallable:
+    x: Callable[..., Any]
+
+
+@dataclass
+class _XFloatYInt:
+    x: float
+    y: int
+
+
+@dataclass
+class _XIntYFloat:
+    x: int
+    y: float
+
+
+@dataclass
+class _XShadeYInt:
+    x: _Shade
+    y: int
+
+
+@dataclass
+class _XStrYFloat:
+    x: str
+    y: float
+
+
+@dataclass
+class _KindA:
+    kind: Literal["a"]
+
+
+@dataclass
+class _KindAB:
+    kind: Literal["a", "b"]
+
+
+@dataclass
+class _StructsToldApartByValue:
+    float_bool: _XFloat | _XBool | None = None
+    float_int: _XFloat | _XInt | None = None
+    int_float: _XInt | _XFloat | None = None
+    float_str: _XFloat | _XStr | None = None
+    shade_str: _XShade | _XStr | None = None
+    opt_float_int: _XOptFloat | _XInt | None = None
+    callable_str: _XCallable | _XStr | None = None
+    crossed: _XFloatYInt | _XIntYFloat | None = None
+    shade_crossed: _XShadeYInt | _XStrYFloat | None = None
+    kinds: _KindA | _KindAB | None = None
+
+
+class TestAStructMatchReadsAValueAsItsFieldTypesUnion:
+    """A key's value tells struct variants apart as the union of their field types reads it (BUG-361, BUG-351).
+
+    The match read a file's ``1`` as no ``float``, though a ``float`` field builds it, and
+    kept every variant whose field took a value whatever its rank.
+    """
+
+    @pytest.mark.parametrize(
+        ("field", "value", "expected"),
+        [
+            pytest.param("float_bool", 1, _XFloat(x=1.0), id="float-beside-bool"),
+            pytest.param("float_str", 1, _XFloat(x=1.0), id="float-beside-str"),
+            pytest.param("float_int", 1, _XInt(x=1), id="int-ranks-above-float"),
+            pytest.param("int_float", 1, _XInt(x=1), id="int-ranks-above-float-declared-first"),
+            pytest.param("float_int", 1.5, _XFloat(x=1.5), id="a-float-is-no-int"),
+            pytest.param("shade_str", "foo", _XStr(x="foo"), id="a-non-member-is-the-text"),
+            pytest.param("shade_str", "red", _XShade(x=_Shade.RED), id="a-member-is-the-enum"),
+            pytest.param("opt_float_int", 1, _XInt(x=1), id="an-optional-field-ranks-by-its-variants"),
+            pytest.param("opt_float_int", 1.5, _XOptFloat(x=1.5), id="an-optional-field-takes-a-float"),
+            pytest.param("callable_str", "os.getcwd", _XCallable(x=__import__("os").getcwd), id="a-spec-is-callable"),
+            pytest.param("callable_str", "hello", _XStr(x="hello"), id="a-word-naming-nothing-is-text"),
+        ],
+    )
+    def test_a_files_value(self, field: str, value: Any, expected: Any) -> None:
+        """A file's value picks the variant whose field type steals it."""
+        assert getattr(confarg.build(_StructsToldApartByValue, {field: {"x": value}}), field) == expected
+
+    def test_keys_picking_different_variants_are_ambiguous(self) -> None:
+        """``x`` picks ``_XIntYFloat`` and ``y`` picks ``_XFloatYInt``: no variant wins at every key."""
+        with pytest.raises(AmbiguousUnionError, match="cannot distinguish between _XFloatYInt, _XIntYFloat"):
+            confarg.build(_StructsToldApartByValue, {"crossed": {"x": 1, "y": 1}})
+
+    def test_a_variant_refusing_one_value_is_not_ranked_at_another(self) -> None:
+        """``_Shade`` refuses ``foo``, so ``_XShadeYInt`` is out before ``y``'s ``1`` would rank it first."""
+        built = confarg.build(_StructsToldApartByValue, {"shade_crossed": {"x": "foo", "y": 1}})
+        assert built.shade_crossed == _XStrYFloat(x="foo", y=1.0)
+
+    def test_field_types_of_one_rank_are_ambiguous(self) -> None:
+        """Both ``Literal`` types take ``a`` at one rank: declaration order picks no struct."""
+        with pytest.raises(AmbiguousUnionError, match="cannot distinguish between _KindA, _KindAB"):
+            confarg.build(_StructsToldApartByValue, {"kinds": {"kind": "a"}})
+
+    @pytest.mark.parametrize(
+        "built",
+        [
+            _StructsToldApartByValue(float_int=_XInt(x=1)),
+            _StructsToldApartByValue(float_int=_XFloat(x=1.0)),
+            _StructsToldApartByValue(float_bool=_XFloat(x=1.0)),
+            _StructsToldApartByValue(opt_float_int=_XOptFloat(x=1.0)),
+            _StructsToldApartByValue(shade_str=_XStr(x="foo")),
+        ],
+    )
+    def test_the_dump_writes_no_class_key_the_value_tells_apart(self, built: _StructsToldApartByValue) -> None:
+        """The dump asks the same match, so a variant the value picks is written bare and reads back."""
+        dumped = confarg.dump(built)
+        assert all("class" not in v for v in dumped.values() if isinstance(v, dict))
+        assert confarg.build(_StructsToldApartByValue, dumped) == built

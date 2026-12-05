@@ -125,6 +125,7 @@ from confarg.typedload._coerce import (
     _reads_as_a_key,
     _refuse_a_forbidden_literal,
     _steal_order,
+    _steal_rank,
     _type_kind,
     _TypeKind,
     as_subclass,
@@ -1672,12 +1673,22 @@ def read_union_leaf(tp: Any, value: Any) -> Any:
     all_args = _union_args(tp)
     scalars = _leaf_variants(_union_args_no_none(tp)).scalars
     ordered = [v for v in _ranked_scalar_variants(all_args, scalars, value) if not _is_callable(_resolve_type(v))]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FloatOverflowWarning)
-        taken = _first_scalar_variant_taking(ordered, all_args, value, ())
+    taken = _quietly_taking(ordered, all_args, value)
     if taken is None or _resolve_type(taken[0]) is str:
         return value
     return taken[1]
+
+
+def _quietly_taking(ordered: list[Any], all_args: list[Any], value: Any) -> tuple[Any, Any] | None:
+    """Return the first variant of *ordered* that takes *value* with what it builds, as a reading that warns of nothing.
+
+    The walk of :func:`_first_scalar_variant_taking`, for a caller that reads which variant a
+    value would build and builds nothing itself: construction warns of what it builds, so a
+    float overflow met while reading is silenced.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FloatOverflowWarning)
+        return _first_scalar_variant_taking(ordered, all_args, value, ())
 
 
 def _construct_union_leaf(
@@ -1952,12 +1963,6 @@ def _structurally_matches(var: Any, keys: set[str | ListOp]) -> bool:
     return _struct_needs(var).issubset(keys) and keys.issubset(_struct_fields(var))
 
 
-def _type_compatible(var: Any, data: MergeDict, keys: set[str | ListOp]) -> bool:
-    """Return True if data values are compatible with var's field types."""
-    flds = _struct_fields(var)
-    return all(_value_matches_type(data[k], flds[k]) for k in keys if isinstance(k, str) and k in flds)
-
-
 def _field_keys(data: MergeDict) -> set[str | ListOp]:
     """Return the keys of *data* a struct would read as fields: all but the class key, which no member spells."""
     return set(data) - {_defaults.CLASS_KEY}
@@ -1975,11 +1980,80 @@ def _disambiguate_struct(variants: list[Any], data: MergeDict) -> list[Any]:
 
 
 def _refined(candidates: list[Any], data: MergeDict, keys: set[str | ListOp]) -> list[Any]:
-    """Keep the struct *candidates* whose field types take *data*'s values, all of them where none does."""
+    """Keep the struct *candidates* *data*'s values tell apart, all of them where they tell none apart.
+
+    Two steps, each key's value read by :class:`_ValueReading`: the candidates whose field types
+    take every value, then, among them, those whose field type steals each value at its first
+    rank. Each key ranks among the same candidates, so two keys ranking different candidates
+    first keep them all, and the match stays ambiguous whatever order the keys come in.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-struct-match-reads-a-value-as-its-field-types-union.md#a-struct-match-reads-a-value-as-the-union-of-its-field-types
+    """
     if len(candidates) <= 1:
         return candidates
-    refined = [var for var in candidates if _type_compatible(var, data, keys)]
-    return refined or candidates
+    readings = [_ValueReading.of(candidates, key, data[key]) for key in keys if isinstance(key, str)]
+    taking = [i for i in range(len(candidates)) if all(r.takes(i) for r in readings)]
+    if not taking:
+        return candidates
+    first = [i for i in taking if all(i in r.first_among(taking) for r in readings)]
+    return [candidates[i] for i in first or taking]
+
+
+class _ValueReading(NamedTuple):
+    """How one key's value meets the struct candidates of a union, by the field type each declares at the key.
+
+    The value meets the scalar variants of every candidate's field type, a union's spread into
+    its own, as a union of leaves reads a value (:func:`_first_scalar_variant_taking`); the
+    variants that take it are kept in stealing rank.
+    """
+
+    variants: list[list[Any]]
+    unread: list[list[Any]]
+    taking: list[Any]
+    value: Any
+
+    @classmethod
+    def of(cls, candidates: list[Any], key: str, value: Any) -> _ValueReading:
+        """Read *value* at *key* of each of *candidates*."""
+        variants = [
+            [_resolve_type(v) for v in (_union_args(ft) if _is_union(ft) else [ft])]
+            for ft in (_struct_fields(var)[key] for var in candidates)
+        ]
+        all_args = list(dict.fromkeys(v for vs in variants for v in vs))
+        scalars = _leaf_variants([v for v in all_args if v is not types.NoneType]).scalars
+        ordered = _ranked_scalar_variants(all_args, scalars, value)
+        taking = [v for v in ordered if _quietly_taking([v], all_args, value) is not None]
+        # What the walk does not read: a struct, a collection, ``Any``, and ``None`` for a ``None`` value.
+        unread = [[v for v in vs if v not in scalars and (v is not types.NoneType or value is None)] for vs in variants]
+        return cls(variants, unread, taking, value)
+
+    def takes(self, i: int) -> bool:
+        """Return whether candidate *i*'s field type takes the value: a variant of it does, in the walk or by its match.
+
+        The match (:func:`_value_matches_type`) is asked only of the variants the walk does not
+        read: ``None``, a nested struct, a collection, ``Any``. A scalar variant the walk refused
+        takes nothing, though the match answers ``True`` for a type it does not know, an
+        ``Enum`` among them.
+        """
+        return any(v in self.variants[i] for v in self.taking) or any(
+            _value_matches_type(self.value, v) for v in self.unread[i]
+        )
+
+    def first_among(self, candidates: list[int]) -> set[int]:
+        """Return the *candidates* holding a variant that takes the value at the first rank any of theirs takes it at.
+
+        A tie within that rank keeps every candidate holding a taker: declaration order tells
+        no struct apart. Where no variant of theirs takes the value, it ranks none of them first.
+
+        Dev Notes:
+            docs-dev/architecture/types/stealing-rule.md#stealing-rule
+        """
+        ranks = {i: [_steal_rank(v) for v in self.taking if v in self.variants[i]] for i in candidates}
+        held = [r for rs in ranks.values() for r in rs]
+        if not held:
+            return set(candidates)
+        return {i for i, rs in ranks.items() if min(held) in rs}
 
 
 def _builds_by_fields(var: Any, data: MergeDict, keys: set[str | ListOp]) -> bool:

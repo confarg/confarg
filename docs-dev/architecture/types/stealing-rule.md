@@ -10,7 +10,7 @@ custom (registered) leaf type > Enum > every other leaf kind > Callable > int > 
 ```
 
 `_coerce._steal_rank` is the one place that order is written down and `_steal_order` sorts by it, stably — so declaration order still breaks ties *within* a rank, and nowhere else ([invariants](../invariants.md#delegate-to-the-canonical-function)).
-Two callers ask: the scalar-variant walk of a union (`_construct._ranked_scalar_variants`, walked by `_first_scalar_variant_taking`) and the members of a `Literal` (`_coerce._coerce_literal_value` and `_match_literal_str_token`, ranking each member by the type of its value).
+Three callers ask: the scalar-variant walk of a union (`_construct._ranked_scalar_variants`, walked by `_first_scalar_variant_taking`), the union's struct match, which reads each value through that walk at the candidates' field types ([a struct match reads a value as the union of its field types](../design-decisions/a-struct-match-reads-a-value-as-its-field-types-union.md#a-struct-match-reads-a-value-as-the-union-of-its-field-types)), and the members of a `Literal` (`_coerce._coerce_literal_value` and `_match_literal_str_token`, ranking each member by the type of its value).
 The union walk is also what an expression reads a union's leaf through (`_construct.read_union_leaf`), so `${v}` reads the variant construction builds ([values and references](../expressions/values-and-references.md#a-typed-leaf-reads-as-its-object)).
 
 A Callable ranks on its own below them, since it takes anything callable, classes included ([a Callable beside another variant reads its spec](../design-decisions/a-callable-beside-another-variant-reads-its-spec.md#a-string-meets-the-callable-in-rank-just-below-type-references-and-literal)).

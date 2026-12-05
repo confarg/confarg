@@ -37,6 +37,7 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 | [FEAT-71 — The differential suite draws no index patch in a layer above](FEAT-71-the-differential-suite-draws-no-index-patch-in-a-layer-above.md) | minor |  | M | low | none |
 | [FEAT-72 — A TypedDict's `extra_items` are read as its type](FEAT-72-a-typeddicts-extra-items-are-read-as-its-type.md) | minor |  | M | medium | behavior |
 | [FEAT-75 — The differential suite draws no Protocol field](FEAT-75-the-differential-suite-draws-no-protocol-field.md) | minor |  | M | low | none |
+| [FEAT-78 — The differential suite draws no struct union](FEAT-78-the-differential-suite-draws-no-struct-union.md) | minor |  | M | low | none |
 | [FEAT-1 — Uneven shell-completion coverage](FEAT-1-uneven-shell-completion-coverage.md) | minor |  | L | low | behavior |
 | [FEAT-6 — `Annotated` field metadata read by all three channels](FEAT-6-annotated-field-metadata.md) | minor |  | L | medium | behavior |
 | [FEAT-9 — A `confarg check` command to validate a configuration against a target](FEAT-9-confarg-check-command.md) | minor |  | L | low | behavior |

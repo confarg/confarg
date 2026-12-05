@@ -9,6 +9,7 @@ from __future__ import annotations
 import collections
 import collections.abc
 import enum
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -524,14 +525,14 @@ class TestUnionLeafDisambiguation:
 class TestUnionEdgeCases:
     """Edge cases for Union type resolution with dataclasses."""
 
-    def test_union_overlapping_field_int_port_cli_ambiguous(self) -> None:
-        """Union[ServerTcp, ServerUnix]: CLI numeric port is ambiguous."""
-        with pytest.raises(confarg.exceptions.AmbiguousUnionError):
-            confarg.load(
-                WithUnionOverlap,
-                argv=["--server.host", "localhost", "--server.port", "5432"],
-                env={},
-            )
+    def test_union_overlapping_field_int_port_cli(self) -> None:
+        """Union[ServerTcp, ServerUnix]: a CLI numeric port is the int, which ranks above str (BUG-351)."""
+        result = confarg.load(
+            WithUnionOverlap,
+            argv=["--server.host", "localhost", "--server.port", "5432"],
+            env={},
+        )
+        assert result.server == ServerTcp(host="localhost", port=5432)
 
     def test_union_overlapping_field_str_port(self) -> None:
         """Union[ServerTcp, ServerUnix]: non-numeric port disambiguates to ServerUnix."""
@@ -709,14 +710,14 @@ class TestUnionEdgeCases:
         assert isinstance(result.backend, TokenBackend)
         assert result.backend.auth.expires == 1800
 
-    def test_union_overlapping_cli_int_vs_str_ambiguous(self) -> None:
-        """CLI numeric port matches both int and str variants -> AmbiguousUnionError."""
-        with pytest.raises(confarg.exceptions.AmbiguousUnionError):
-            confarg.load(
-                WithUnionOverlap,
-                argv=["--server.host", "h", "--server.port", "5432"],
-                env={},
-            )
+    def test_union_overlapping_cli_int_vs_str(self) -> None:
+        """CLI numeric port matches both int and str variants: the int ranks first (BUG-351)."""
+        result = confarg.load(
+            WithUnionOverlap,
+            argv=["--server.host", "h", "--server.port", "5432"],
+            env={},
+        )
+        assert result.server == ServerTcp(host="h", port=5432)
 
     def test_union_overlapping_cli_class_tag_resolves(self) -> None:
         """Class tag resolves int-vs-str ambiguity for CLI numeric port."""
@@ -1342,23 +1343,16 @@ class TestTypeLiteralDiscriminator:
 class TestUnionFloatStrAmbiguity:
     """Edge cases where 'inf'/'nan' strings match both float and str."""
 
-    def test_cli_inf_ambiguous_float_vs_str(self) -> None:
-        """CLI --item.value inf is ambiguous: 'inf' parses as both float and str."""
-        with pytest.raises(confarg.exceptions.AmbiguousUnionError):
-            confarg.load(
-                WithUnionFloatStr,
-                argv=["--item.value", "inf"],
-                env={},
-            )
+    def test_cli_inf_is_the_float(self) -> None:
+        """CLI --item.value inf parses as both float and str: the float ranks first (BUG-351)."""
+        result = confarg.load(WithUnionFloatStr, argv=["--item.value", "inf"], env={})
+        assert result.item == FloatHolder(value=float("inf"))
 
-    def test_cli_nan_ambiguous_float_vs_str(self) -> None:
-        """CLI --item.value nan is ambiguous: 'nan' parses as both float and str."""
-        with pytest.raises(confarg.exceptions.AmbiguousUnionError):
-            confarg.load(
-                WithUnionFloatStr,
-                argv=["--item.value", "nan"],
-                env={},
-            )
+    def test_cli_nan_is_the_float(self) -> None:
+        """CLI --item.value nan parses as both float and str: the float ranks first (BUG-351)."""
+        result = confarg.load(WithUnionFloatStr, argv=["--item.value", "nan"], env={})
+        assert isinstance(result.item, FloatHolder)
+        assert math.isnan(result.item.value)
 
     def test_toml_native_float_inf_not_ambiguous(self, tmp_toml) -> None:
         """TOML value = inf is a native float -> resolves to FloatHolder."""

@@ -14508,3 +14508,60 @@ class TestATypedDictIsAStructOfItsKeys:
         flags = populating_loader.registered_flags(_WithTd)
         assert flags is not None
         assert {"limits.cpu", "limits.mem"} <= flags
+
+
+@dataclass
+class _ValuePort:
+    value: int
+
+
+@dataclass
+class _ValueName:
+    value: str
+
+
+@dataclass
+class _ValueRatio:
+    value: float
+
+
+@dataclass
+class _ValueFlag:
+    value: bool
+
+
+@dataclass
+class _StructsToldApartByAToken:
+    v: _ValuePort | _ValueName | None = None
+    ratio_flag: _ValueRatio | _ValueFlag | None = None
+    ratio_port: _ValueRatio | _ValuePort | None = None
+    box: _g.Box[bool] | _g.Box[int] | None = None
+
+
+class TestAStructMatchReadsATokenAsItsFieldTypesUnionContract:
+    """A token tells struct variants apart as the union of their field types reads it, as a file's value does (BUG-351).
+
+    A token matched every field type that could read it, a ``str`` field always among them,
+    so argv and the environment refused as ambiguous what a file's value built.
+    """
+
+    @pytest.mark.parametrize(
+        ("field", "token", "expected"),
+        [
+            pytest.param("v", "5", _ValuePort(value=5), id="int-above-str"),
+            pytest.param("v", "five", _ValueName(value="five"), id="text-is-str"),
+            pytest.param("ratio_flag", "1", _ValueRatio(value=1.0), id="float-above-bool"),
+            pytest.param("ratio_flag", "true", _ValueFlag(value=True), id="a-bool-word-is-bool"),
+            pytest.param("ratio_port", "1", _ValuePort(value=1), id="int-above-float"),
+            pytest.param("ratio_port", "1.5", _ValueRatio(value=1.5), id="a-decimal-is-float"),
+            pytest.param("box", "1", _g.Box(item=1), id="two-bindings-of-one-generic"),
+        ],
+    )
+    def test_argv_and_environment(self, loader: ConfargLoader, field: str, token: str, expected: Any) -> None:
+        """``--<field>.value`` and ``APP_<FIELD>__VALUE`` build the variant whose field type steals the token."""
+        key = "item" if field == "box" else "value"
+        by_argv = loader.load(_StructsToldApartByAToken, argv=[f"--{field}.{key}", token], env={})
+        env = {f"APP_{field.upper()}__{key.upper()}": token}
+        by_env = loader.load(_StructsToldApartByAToken, argv=[], env=env, env_prefix="APP_")
+        assert getattr(by_argv, field) == getattr(by_env, field) == expected
+        assert type(getattr(by_argv, field).__dict__[key]) is type(expected.__dict__[key])

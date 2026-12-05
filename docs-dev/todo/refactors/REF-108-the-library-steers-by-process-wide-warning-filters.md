@@ -3,7 +3,7 @@ filed: 2026-10-20
 where:
   - src/confarg/typedload/_coerce.py::_try_coerce
   - src/confarg/typedload/_coerce.py::read_as_object
-  - src/confarg/typedload/_construct.py::read_union_leaf
+  - src/confarg/typedload/_construct.py::_quietly_taking  # read_union_leaf's and the struct match's
   - src/confarg/_pipeline.py::below_argv
   - src/confarg/cli/_build.py::_collect_loop_typed_specs
   - src/confarg/_typed_read.py::_read_tagged_leaf
@@ -25,7 +25,7 @@ Ten `with warnings.catch_warnings():` blocks sit in library paths, most of them 
 ## The blocks
 
 1. Float overflow, three blocks, each about `FloatOverflowWarning` only:
-   - `typedload/_coerce.py::read_as_object` and `typedload/_construct.py::read_union_leaf` ignore it on every leaf an expression reads, a pair repeating the same three lines;
+   - `typedload/_coerce.py::read_as_object` and `typedload/_construct.py::_quietly_taking` ignore it on every leaf an expression reads, a pair repeating the same three lines; `_quietly_taking` is the walk `read_union_leaf` and the union's struct match both read a value by;
    - `typedload/_coerce.py::_try_coerce` turns it into an error on every token a parser coerces.
 2. `ConfargWarning` silenced around a whole run, four blocks (the registration dry run is silenced on purpose: [a float reads an int as its digits](../../architecture/design-decisions/a-float-reads-an-int-as-its-digits.md#a-float-reads-an-int-as-its-digits), "each overflow warns once"):
    - `_pipeline.py::below_argv` and `cli/_build.py::_collect_loop_typed_specs`, the registration of the adapters;
@@ -84,7 +84,7 @@ Only (a) with all three groups, or (c), leaves every front-end alike.
 ## Design of group 1, which was built and reverted
 
 - `typedload/_coerce.py`: `type OnOverflow = Callable[[str, float, str], None]` (spelling, infinity, path); `_overflowed(text, infinity, path, on_overflow)` warns where it did, `stacklevel=4`, when the sink is `None`, and calls the sink otherwise; `_coerce_float_value(value, path, on_overflow=None)`; `_coerce_leaf(tp, value, path="", *, on_overflow=None)`.
-- `read_as_object` and `read_union_leaf` pass `_ignore_overflow`; `_try_coerce` passes a sink that notes the overflow, then warns once after the coercion with `FloatOverflowWarning.for_spelling`, `stacklevel=3` as before.
+- `read_as_object` and `_quietly_taking` pass `_ignore_overflow`; `_try_coerce` passes a sink that notes the overflow, then warns once after the coercion with `FloatOverflowWarning.for_spelling`, `stacklevel=3` as before.
 - Threaded through `_construct_scalar`, `_construct_scalar_variant` and `_first_scalar_variant_taking` (a sixth parameter, `noqa: PLR0913`), all defaulting to `None`.
 - The trap: a helper that called the float coercer (`_coerce_scalar(builtin, value, path, on_overflow)`) added a frame, and the warning reported `_coerce.py` instead of `_construct.py`.
   A `_scalar_coercer(builtin, on_overflow)` that returns the coercer (a `functools.partial` for the float) keeps the frames.
