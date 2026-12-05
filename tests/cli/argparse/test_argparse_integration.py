@@ -678,8 +678,16 @@ class _WithHelpTagged:
 
 
 @dataclass
-class _WithHelpPair:
+class _WithHelpPatches:
     pair: tuple[str, str] = ("left", "right")
+    items: list[int] = field(default_factory=lambda: [1, 2, 3])
+    tags: dict[str, int] = field(default_factory=dict)
+
+
+# Every kind of collection-patch flag argv registers: a fixed tuple's and a list's element,
+# a delete, an append, a dict key and a cast (Q-2).
+_PATCH_ARGV = ["--pair.0", "a", "--items.0", "5", "--items.1-", "--items+", "4", "--tags.k", "3", "--items.json", "[1]"]
+_PATCH_FLAGS = ["--pair.0", "--items.0", "--items.1-", "--items+", "--tags.k", "--items.json"]
 
 
 class TestHelpHidesIndexSpellings:
@@ -712,12 +720,13 @@ class TestHelpHidesIndexSpellings:
         assert helps["--tagged.inner"] == "(index 2) (default: _HelpPoint(x=0, y=0)) (positional order: x, y)"
         assert helps["--tagged.inner.x"] == "(index 0) (default: 0)"
 
-    def test_tuple_element_flag_hidden_when_typed(self) -> None:
-        """A fixed tuple's element flag, registered from argv, is kept out of --help."""
-        parser = make_parser(_WithHelpPair, config_flag="", argv=["--pair.0", "a"])
+    def test_patch_flags_hidden_when_typed(self) -> None:
+        """Every collection-patch flag argv registers is accepted but kept out of --help (Q-2)."""
+        parser = make_parser(_WithHelpPatches, config_flag="", argv=_PATCH_ARGV)
         flags = {s for a in parser._actions for s in a.option_strings}
-        assert "--pair.0" in flags
-        assert "--pair.0" not in parser.format_help()
+        help_text = parser.format_help()
+        assert "--items" in help_text
+        assert [f for f in _PATCH_FLAGS if f not in flags or f in help_text] == []
 
 
 class TestMakeParser:
