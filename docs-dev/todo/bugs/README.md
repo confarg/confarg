@@ -9,7 +9,6 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact | Introduced by |
 |---|---|---|---|---|---|---|
-| [BUG-332 — A token the host framework bound as a value is read again as a confarg flag](BUG-332-a-token-the-host-bound-as-a-value-is-read-again-as-a-confarg-flag.md) | critical |  | M | medium | config | PR-72, REF-72 |
 | [BUG-319 — Construction refuses a combination of `enum.Flag` members](BUG-319-construction-refuses-a-combination-of-enum-flag-members.md) | major |  | M | low | behavior | PR-46 |
 | [BUG-176 — A bare optional fixed-arity flag gets a one-value usage line](BUG-176-a-bare-optional-fixed-arity-flag-gets-a-one-value-usage.md) | minor |  | S | low | behavior | PR-77 |
 | [BUG-287 — An append at the top of a root file for a list-or-struct union crashes](BUG-287-an-append-at-the-top-of-a-root-file-for-a-list-or-struct-union-crashes.md) | minor, exotic |  | S | medium | behavior | PR-458 |
@@ -22,7 +21,6 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 | [BUG-335 — A call returning `None` under an optional Callable is refused](BUG-335-a-call-returning-none-under-an-optional-callable-is-refused.md) | minor, exotic |  | M | medium | behavior | FEAT-61 |
 | [BUG-337 — An index key fills every position below it, without a bound](BUG-337-an-index-key-fills-every-position-below-it-without-a-bound.md) | minor, exotic |  | M | medium | behavior | PR-5 |
 | [BUG-343 — A class key a lower layer holds where the config walk does not reach is not imported before registration](BUG-343-a-class-key-a-lower-layer-holds-where-the-config-walk-does-not-reach-is-not-pre-imported.md) | minor, exotic |  | M | medium | behavior | BUG-6 |
-| [BUG-346 — A token after a fixed-arity flag's JSON value is dropped on click and typer](BUG-346-a-token-after-a-fixed-arity-flags-json-value-is-dropped-on-click-and-typer.md) | minor, exotic |  | M | medium | config | BUG-87, REF-72 |
 | [BUG-269 — A constructor's own exception escapes construction raw, with no path](BUG-269-a-constructors-own-exception-escapes-construction-raw.md) | minor |  | L | high | api | PR-5 |
 | [BUG-281 — A method a module publishes off its own instance does not dump as its path](BUG-281-a-method-a-module-publishes-off-its-own-instance-does-not-dump-as-its-path.md) | minor, exotic | Q-14 | S | medium | behavior | PR-5 |
 | [BUG-113 — A path below a field the subclasses type differently is refused by vanilla and accepted by the adapters](BUG-113-a-path-below-a-field-the-subclasses-type-differently-is-refused-by-vanilla-and-accepted-by-the-adapters.md) | minor, exotic | Q-10 | M | medium | behavior | PR-38 |

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from typing import Annotated, Any, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 import click
 import pytest
@@ -20,6 +20,9 @@ from confarg.cli import FieldMeta, FlagSpec
 from confarg.cli._build import build_static_flags
 from confarg.cli.click._completion import setup_completion
 from confarg.cli.click._register import load_flags_into_command, populate_command
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Fixtures / helpers
@@ -47,6 +50,14 @@ class WithMeta:
     """Dataclass with FieldMeta annotations."""
 
     port: Annotated[int, FieldMeta(help="TCP port.", metavar="PORT")] = 8080
+
+
+@dataclass
+class _HostAndAny:
+    """A scalar beside an ``Any`` a config file may name a class under."""
+
+    host: str = "x"
+    sub: Any = None
 
 
 def _make_command() -> click.Command:
@@ -226,6 +237,20 @@ class TestPopulateCommand:
         assert "db.host" in names
         assert "db.port" in names
         assert "debug" in names
+
+    def test_registers_nothing_from_a_file_the_host_binds_as_its_positional(self, tmp_path: Path) -> None:
+        """Click binds ``--config`` one path, so registration opens only that one, as the merge mounts it (BUG-332).
+
+        The second path is the host's positional: a class it names below an ``Any`` is never
+        imported, and registers no flag.
+        """
+        a, b = tmp_path / "a.yaml", tmp_path / "b.yaml"
+        a.write_text("host: from-a\n")
+        b.write_text(f"sub: {{class: {__name__}.Simple, port: 3}}\n")
+        cmd = _make_command()
+        populate_command(_HostAndAny, cmd, argv=["--config", str(a), str(b)])
+        names = {p.name for p in cmd.params}
+        assert "sub.port" not in names
 
     def test_strict_callback_not_called_with_confarg_kwargs(self) -> None:
         """Callback with a strict signature works after populate_command."""

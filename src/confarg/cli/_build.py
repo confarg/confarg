@@ -25,7 +25,7 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from confarg import _defaults
 from confarg._callable import (
@@ -170,8 +170,8 @@ def _arity(tp: Any) -> _Arity:
     """Return how many tokens vanilla's loop consumes for a value of type *tp*: a run, a fixed count, or one.
 
     The one classification of a flag's token count over types, which :func:`_shaped` gives a
-    flag the shape of and :func:`_binds_a_run` reads; :func:`_spec_arity` reads the same off a
-    registered spec. *tp* is None where the walk resolved no type.
+    flag the shape of; :func:`_spec_arity` reads the same off a registered spec. *tp* is None
+    where the walk resolved no type.
     """
     if tp is None:
         return _Arity.ONE_TOKEN
@@ -222,23 +222,6 @@ def _shaped(spec: FlagSpec, tp: Any) -> FlagSpec:
         refuses_bare=True,
         usage=_fixed_arity_usage(tp),
     )
-
-
-def _binds_a_run(tp: Any) -> bool:
-    """Return whether a framework that varies a flag's token count binds a run to *tp*'s flag.
-
-    Argparse and cyclopts register a multi-token flag (:func:`_takes_multi_tokens`) and a
-    fixed-arity one (``FlagSpec.whole_value``, which needs a variable token count) greedily,
-    so every token up to the next flag is the flag's; click and typer bind the exact count.
-    Vanilla's loop asks it of the type it consumed for, to tell a stray it refuses from a
-    positional of the host's own; it holds exactly where :func:`_shaped` gives *tp*'s flag
-    the shape :func:`bound_runs` reads off the registered specs, so the two cannot disagree
-    (BUG-179).
-
-    Dev Notes:
-        docs-dev/architecture/cli-adapters/model.md#the-quartet
-    """
-    return _arity(tp) > _Arity.ONE_TOKEN
 
 
 def _scalar_cast_parent_is_leaf(parent: Any) -> bool:
@@ -1785,15 +1768,42 @@ def _collect_loop_typed_specs(
     return specs
 
 
-def bound_runs(specs: Iterable[FlagSpec], cli_prefix: str) -> frozenset[str]:
-    """Return the dotted paths, *cli_prefix* off, of the flags a greedy framework binds a run of tokens to.
+def bound_counts(
+    specs: Iterable[FlagSpec],
+    cli_prefix: str,
+    count: Callable[[FlagSpec], int | None],
+) -> dict[str, int | None]:
+    """Return how many tokens a framework binds to one occurrence of each flag in *specs*, as registered.
 
-    A multi-token flag and a fixed-arity one (:func:`_binds_a_run`'s two families), as
-    registered: vanilla's loop asks it at the merge, so a token after the run it takes is the
-    stray it refuses wherever the framework bound it.
+    *count* is the adapter's own reading of a spec, written beside the translation that gives
+    the framework the spec's token count, so the two cannot disagree; ``None`` is a run. Keyed
+    by the name vanilla's loop strips a flag to: the dotted path, *cli_prefix* off, and ``""``
+    for the bare ``--<cli_prefix>`` flag setting a root whole.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
     """
     head = f"{cli_prefix}." if cli_prefix else ""
-    return frozenset(spec.name.removeprefix(head) for spec in specs if _spec_arity(spec) > _Arity.ONE_TOKEN)
+    return {("" if spec.name == cli_prefix else spec.name.removeprefix(head)): count(spec) for spec in specs}
+
+
+def host_count(
+    counts: Mapping[str, int | None],
+    name: str,
+    tp: Any,
+    count: Callable[[FlagSpec], int | None],
+) -> int | None:
+    """Return how many tokens the framework bound to an occurrence of the flag *name*, typed *tp* by vanilla's loop.
+
+    What registration registered comes first (:func:`bound_counts`): a flag below a node naming
+    a class can be registered wider than one occurrence of it is typed. A flag it did not
+    register, on a parse result confarg registered nothing on, is counted by the shape
+    :func:`_shaped` gives a flag of *tp*, which is the shape registration would have given it.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
+    """
+    return counts[name] if name in counts else count(_shaped(FlagSpec(name=name), tp))
 
 
 #: The attributes of a spec that say how many tokens it binds and how it reads them.

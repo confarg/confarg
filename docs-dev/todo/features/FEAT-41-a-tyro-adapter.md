@@ -38,7 +38,7 @@ tyro.cli(main)
 - tyro accepts a repeated one-token flag, a repeated `"*"` flag and a bare `--xs`, so `drop_bare_occurrences` is not needed.
 - `-1`, `${...}`, `None` and `--x=` reach the constructor as raw strings.
 - A `ConfargError` propagates out of `tyro.cli`.
-- tyro binds `"*"` and `(1, N)` greedily, past `N` too, so the adapter passes `binds_runs=True`, as argparse and cyclopts do.
+- tyro binds `"*"` and `(1, N)` greedily, past `N` too, so the adapter's `bound_count` answers a run for them, as argparse's and cyclopts' do ([a flag is read by what the host bound to it](../../architecture/cli-adapters/model.md#a-flag-is-read-by-what-the-host-bound-to-it)).
 - tyro's argparse backend (`PYTHON_TYRO_BACKEND=argparse`) gives the same results.
   The one exception is argparse's `-1.5e3` refusal, which confarg's argparse adapter already shares.
 

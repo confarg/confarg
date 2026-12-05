@@ -7,7 +7,7 @@
 An adapter registers its flags before the framework parses argv, and types each one by the
 layers below argv (:func:`confarg._pipeline.below_argv`): the framework splits argv by those
 types, so the merge must read the very same sources. ``populate_*`` records the options it
-read them by, and the flags it registered to bind a run of tokens; ``merge_*`` / ``from_*``
+read them by, and how many tokens the framework binds to each flag it registered; ``merge_*`` / ``from_*``
 reuse the options it is not given, and refuse one that differs (:func:`reconcile`), as
 :func:`~confarg.cli._prefix.resolve_prefix` does for ``cli_prefix``.
 
@@ -22,13 +22,17 @@ import os
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from confarg._merge import MergeDict
+    from confarg._parse_cli import HostBinds
+    from confarg.cli._spec import FlagSpec
 
 from confarg._defaults import _Options, _resolve_options
-from confarg._parse_cli import _config_pairs_in
+from confarg._parse_cli import HostBound, _config_pairs_in, _EqValue, _looks_like_flag
 from confarg._pipeline import below_argv, reads_environment, reads_variables
+from confarg.cli._argv import before_separator
+from confarg.cli._build import host_count
 from confarg.exceptions import ConfargError
 
 #: The attribute the registration is recorded under: on an argparse Namespace, a click or
@@ -47,10 +51,15 @@ class Registration:
     #: The value of each of :data:`RECORDED_OPTIONS` registration read the sources by; ``env``
     #: is ``None`` when it read ``os.environ``, which the merge reads again.
     sources: Mapping[str, Any]
-    #: The flags registered to bind every token up to the next flag, by their dotted names.
-    runs: frozenset[str] = frozenset()
+    #: How many tokens after it the framework binds to one occurrence of each flag registered, by
+    #: its dotted name, ``cli_prefix`` off (:func:`~confarg.cli._build.bound_counts`); ``None``
+    #: for a run, every token up to the next one the framework reads as an option.
+    counts: Mapping[str, int | None] = dataclasses.field(default_factory=dict)
     #: The target the flags are a registration of: one per parser, command or app.
     target: Any = None
+    #: The framework's own test of a token ending a run, beyond a confarg flag's shape: argparse
+    #: ends one at a ``-v`` it reads as an option. ``None`` where the shape alone ends one.
+    ends_run: Callable[[str], bool] | None = None
 
 
 def refuse_a_second_target(registered: Registration | None, target: Any, holder: str) -> None:
@@ -83,20 +92,68 @@ def _type_name(tp: Any) -> str:
     return getattr(tp, "__qualname__", None) or repr(tp)
 
 
+def host_binds(
+    counts: Mapping[str, int | None],
+    count: Callable[[FlagSpec], int | None],
+    *,
+    ends_run: Callable[[str], bool] | None = None,
+    equals_ends_a_run: bool = False,
+) -> HostBinds:
+    """Return what the framework binds to an occurrence of a confarg flag, for vanilla's loop to read it by.
+
+    A count comes from *counts*, what registration recorded, first, from the shape registration
+    gives the flag otherwise (:func:`~confarg.cli._build.host_count`).  An exact count binds
+    that many tokens whatever they look like; several of them are a fixed-arity flag's
+    positions, the whole-value token declined (BUG-346).  A run binds every token up to the
+    next flag, or the next token the framework reads as an option (argparse's ``-v``,
+    *ends_run*), and, where *equals_ends_a_run*, the value half of a ``--key=value`` alone.
+
+    Registration asks it with no count recorded yet, for the ``--config`` paths it reads
+    ahead of loading its flags, so it opens the files the merge mounts and no other.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#a-flag-is-read-by-what-the-host-bound-to-it
+    """
+
+    def binds(argv: Sequence[str], i: int, name: str, tp: Any) -> HostBound:
+        n = host_count(counts, name, tp, count)
+        if n is not None:
+            return HostBound(min(i + n, len(argv)), positions=n > 1)
+        equals_spelled = i < len(argv) and isinstance(argv[i], _EqValue)
+        if equals_spelled and equals_ends_a_run:
+            return HostBound(i + 1)
+        end = i + 1 if equals_spelled else i
+        while end < len(argv) and not _looks_like_flag(argv[end]) and not (ends_run and ends_run(argv[end])):
+            end += 1
+        return HostBound(end)
+
+    return binds
+
+
 def registration_inputs(
     target: Any,
     caller: str,
     given: Mapping[str, Any],
+    *,
+    binds: HostBinds,
 ) -> tuple[_Options, MergeDict, dict[str, Any]]:
     """Return what ``populate_*`` registers by: its options resolved, what lies below argv, and the sources to record.
+
+    The options' ``argv`` is the part of argv confarg reads, before the first bare ``--``
+    (:func:`~confarg.cli._argv.before_separator`): a flag spelled after it is the host's
+    positional, so it registers nothing, opens nothing and imports nothing.  The ``--config``
+    paths are read by what the framework binds to that flag, *binds* (:func:`host_binds` with no
+    count recorded yet, as the adapter's merge asks it), so a token the host binds to its own
+    positional is never opened as a file.
 
     Raises:
         TypeError: If *given* holds a keyword :class:`~confarg.MergeOptions` does not declare.
     """
     options = _resolve_options(caller, given)
+    options = dataclasses.replace(options, argv=before_separator(options.argv))
     prefix = options.cli_prefix or ""
     try:
-        configs = _config_pairs_in(options.argv, target, prefix, options.config_flag)
+        configs = _config_pairs_in(options.argv, target, prefix, options.config_flag, host_binds=binds)
     except ConfargError:
         configs = []  # the merge raises it, naming the flag
     sources = {key: getattr(options, key) for key in RECORDED_OPTIONS}
@@ -149,11 +206,6 @@ def options_for(registration: Registration | None, caller: str, opts: Mapping[st
         TypeError: If *opts* holds a keyword :class:`~confarg.MergeOptions` does not declare.
     """
     return _resolve_options(caller, reconcile(registration, opts, caller))
-
-
-def runs_of(registration: Registration | None) -> frozenset[str] | None:
-    """Return the flags *registration* registered to bind a run of tokens, ``None`` when confarg registered none."""
-    return None if registration is None else registration.runs
 
 
 def _same(key: str, given: Any, recorded: Any) -> bool:

@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 from confarg._files import Reads
 from confarg.cli._merge_tail import _construct_from_merged, _merge_from_argv
 from confarg.cli._prefix import PREFIX_ATTR, resolve_prefix
-from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for, runs_of
+from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for
+from confarg.cli.argparse._register import bound_count
 
 
 def _options(ns: argparse.Namespace, caller: str, opts: Mapping[str, Any]) -> _Options:
@@ -65,9 +66,9 @@ def _merge_namespace(target: object, ns: argparse.Namespace, options: _Options, 
         target,
         options,
         cli_prefix=_namespace_prefix(ns, options),
-        binds_runs=True,
-        binds_equals_runs=False,  # argparse's `=` binds the one token after it
-        runs=runs_of(_registration(ns)),
+        registration=_registration(ns),
+        count=bound_count,
+        equals_ends_a_run=True,  # argparse's `=` binds the text after it and no more
         reads=reads,
     )
 

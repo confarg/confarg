@@ -76,6 +76,7 @@ Open the topics that match the code you are touching; the reading guide maps sou
   **Struct**: a dataclass, or a plain class: a class whose constructor signature reads, set through its constructor's parameters.
 - **Mounting**: placing a configuration file's root at some path of the merged document (`__include__`, `--config.<path>`, `CONFIG__<PATH>`).
 - **Value gate**: any code that inspects or converts a value before `build()` runs.
+- **Positions** (of a fixed-arity flag): the tokens a host bound to one occurrence of a `tuple[X, Y]` or namedtuple flag by an exact count of several (click, typer), read one per element, never as a whole JSON value (`HostBound.positions`, [CLI adapters](cli-adapters/model.md#a-flag-is-read-by-what-the-host-bound-to-it)).
 
 ## Source map
 

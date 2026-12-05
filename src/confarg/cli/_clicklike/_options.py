@@ -92,6 +92,28 @@ class DottedNameMixin:
         return self._confarg_name, [d for d in decls if d.startswith("-")], []
 
 
+def _nargs(spec: FlagSpec) -> int:
+    """Return the ``nargs`` a value-taking *spec*'s option gets: neither framework varies an option's count.
+
+    A run is one token per occurrence, with ``multiple=True`` repeating the option
+    (``click.Option`` refuses ``nargs=-1``); a fixed-arity flag takes its exact count and
+    declines the whole-value token (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
+    """
+    return 1 if (spec.nargs is None or spec.nargs == "*") else int(spec.nargs)
+
+
+def bound_count(spec: FlagSpec) -> int:
+    """Return how many tokens click and typer bind to one occurrence of *spec*'s flag.
+
+    Read off the option :func:`option_kwargs` registers: an exact count on every flag, none for
+    a value-less switch, else the option's ``nargs``, whatever the tokens look like.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
+    """
+    return 0 if spec.value_less else _nargs(spec)
+
+
 def option_kwargs(
     spec: FlagSpec,
     *,
@@ -137,7 +159,7 @@ def option_kwargs(
     kwargs: dict[str, Any] = {
         "param_decls": [f"--{spec.name}"],
         "type": choice_type(spec.choices) if spec.choices else str,
-        "nargs": 1 if (spec.nargs is None or spec.nargs == "*") else int(spec.nargs),
+        "nargs": _nargs(spec),
         "multiple": multiple,
         "default": () if multiple else None,
         "required": False,

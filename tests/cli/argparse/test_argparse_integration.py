@@ -614,6 +614,20 @@ class TestFromNamespace:
         assert ns.rest == ["3"]
         assert from_namespace(_WithPairAndList, ns, argv=argv, env={}) == expected
 
+    def test_a_run_ends_where_the_parser_reads_an_option(self) -> None:
+        """A run ends at a token the parser itself reads as an option, a negative number the host registered included.
+
+        argparse reads ``-1`` as a value unless the host registered an option spelled like a
+        negative number; the parser's own classification is asked, so the two agree (BUG-332).
+        """
+        argv = ["--xs", "2", "-1"]
+        parser = argparse.ArgumentParser()
+        parser.add_argument("-1", dest="one", action="store_true")
+        populate_parser(_WithPairAndList, parser, argv=argv)
+        ns = parser.parse_args(argv)
+        assert ns.one is True
+        assert from_namespace(_WithPairAndList, ns, argv=argv, env={}) == _WithPairAndList(xs=[2])
+
 
 # ---------------------------------------------------------------------------
 # Config file support in populate_parser / from_namespace

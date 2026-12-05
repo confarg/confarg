@@ -43,7 +43,7 @@ import contextlib
 import dataclasses
 import io
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, Unpack
+from typing import TYPE_CHECKING, Annotated, Any, Unpack
 
 import click
 import cyclopts
@@ -115,6 +115,21 @@ class ConfargLoader(ABC):
         """
         return None
 
+    def beside_host(self, target: type, argv: Sequence[str]) -> tuple[dict[str, Any], dict[Any, Any]]:
+        """Merge *argv* on a host declaring parameters of its own beside confarg's flags.
+
+        The host declares a ``-v`` switch, a ``--name`` option and a ``rest`` positional taking
+        any number of tokens, so a test reads what the host bound beside what confarg merged.
+
+        Returns:
+            What the host bound, as ``{"v": ..., "name": ..., "rest": [...]}``, and confarg's
+            merged dict.
+
+        Raises:
+            NotImplementedError: For a front-end with no host parameters (vanilla, cyclopts).
+        """
+        raise NotImplementedError(self.id)
+
     def __repr__(self) -> str:
         return self.id
 
@@ -158,6 +173,16 @@ class ArgparseLoader(ConfargLoader):
             argv=list(argv),
         )
         return {s[2:] for a in parser._actions for s in a.option_strings if s.startswith("--") and s != "--help"}
+
+    def beside_host(self, target: type, argv: Sequence[str]) -> tuple[dict[str, Any], dict[Any, Any]]:
+        argv = list(argv)
+        parser = make_parser(target, argv=argv, env={})
+        parser.add_argument("-v", action="store_true")
+        parser.add_argument("--name")
+        parser.add_argument("rest", nargs="*")
+        ns = parser.parse_args(argv)
+        host = {"v": ns.v, "name": ns.name, "rest": list(ns.rest)}
+        return host, merge_namespace(target, ns, argv=argv)
 
 
 class ClickLoader(ConfargLoader):
@@ -213,6 +238,22 @@ class ClickLoader(ConfargLoader):
             argv=list(argv),
         )
         return {opt[2:] for p in cmd.params for opt in p.opts if opt.startswith("--")}
+
+    def beside_host(self, target: type, argv: Sequence[str]) -> tuple[dict[str, Any], dict[Any, Any]]:
+        argv = list(argv)
+
+        def callback(v: bool, name: str | None, rest: tuple[str, ...], **_: Any) -> tuple[dict[str, Any], Any]:  # noqa: FBT001  # click passes the switch by keyword
+            host = {"v": v, "name": name, "rest": list(rest)}
+            return host, confargclick.merge_context(target, click.get_current_context(), argv=argv)
+
+        params: list[click.Parameter] = [
+            click.Option(["-v"], is_flag=True),
+            click.Option(["--name"]),
+            click.Argument(["rest"], nargs=-1),
+        ]
+        cmd = click.Command("cli", callback=callback, params=params)
+        populate_command(target, cmd, argv=argv, env={})
+        return cmd.main(argv, standalone_mode=False)
 
 
 class TyperLoader(ConfargLoader):
@@ -275,6 +316,24 @@ class TyperLoader(ConfargLoader):
             argv=list(argv),
         )
         return {opt[2:] for p in cmd.params for opt in p.opts if opt.startswith("--")}
+
+    def beside_host(self, target: type, argv: Sequence[str]) -> tuple[dict[str, Any], dict[Any, Any]]:
+        argv = list(argv)
+        app = typer.Typer(add_completion=False)
+
+        @app.command()
+        def _inner(
+            ctx: typer.Context,
+            rest: Annotated[list[str] | None, typer.Argument()] = None,
+            name: Annotated[str | None, typer.Option("--name")] = None,
+            v: Annotated[bool, typer.Option("-v")] = False,  # noqa: FBT002  # typer reads the switch off its default
+        ) -> tuple[dict[str, Any], Any]:
+            host = {"v": v, "name": name, "rest": list(rest or ())}
+            return host, confargtyper.merge_context(target, ctx, argv=argv)
+
+        cmd = get_command(app)
+        populate_typer_command(target, cmd, argv=argv, env={})
+        return cmd.main(args=argv, prog_name="cli", standalone_mode=False)
 
 
 class CycloptsLoader(ConfargLoader):
@@ -346,6 +405,22 @@ WHOLE_VALUE_ARITY_LOADERS: list[ConfargLoader] = [
     VanillaLoader(),
     ArgparseLoader(),
     CycloptsLoader(),
+]
+
+# Loaders whose host can declare parameters of its own beside confarg's flags, a positional
+# among them (beside_host()); cyclopts' confarg command takes none.
+HOST_LOADERS: list[ConfargLoader] = [
+    ArgparseLoader(),
+    ClickLoader(),
+    TyperLoader(),
+]
+
+# Of those, the hosts that bind a flag an exact token count per occurrence: one for a
+# multi-token flag, which they register as repeated, and the arity for a fixed-arity one
+# (docs-dev/architecture/design-decisions/front-ends-converge-in-three-layers.md#meaning).
+EXACT_COUNT_HOST_LOADERS: list[ConfargLoader] = [
+    ClickLoader(),
+    TyperLoader(),
 ]
 
 # Loaders with a populate_* registration step (registered_flags() returns a set).

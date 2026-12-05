@@ -16,6 +16,7 @@ Dev Notes:
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -25,13 +26,19 @@ if TYPE_CHECKING:
     from confarg._depth import Copies
     from confarg._files import Reads
     from confarg._merge import MergeDict
+    from confarg.cli._sources import Registration
+    from confarg.cli._spec import FlagSpec
 
 from confarg._api import _build_for_cli
-from confarg._parse_cli import _config_pairs_in, _parse_cli, _path_unknown
+from confarg._parse_cli import (
+    _config_pairs_in,
+    _parse_cli,
+    _path_unknown,
+)
 from confarg._pipeline import _merge_sources
-from confarg.cli._argv import spelled_flag_names
-from confarg.cli._build import _binds_a_run
+from confarg.cli._argv import before_separator, spelled_flag_names
 from confarg.cli._prefix import in_prefix, strip_argv_prefix, strip_flat_prefix
+from confarg.cli._sources import host_binds
 from confarg.exceptions import ConfargError
 
 
@@ -53,19 +60,33 @@ def _require_argv_spells(
     stripped argv drops, and it is no path below the root, which a dict root's walk
     would take for one of its keys.
 
+    Only the part of *argv* before its first bare ``--`` spells a confarg flag
+    (:func:`~confarg.cli._argv.before_separator`).  A flag the parse result holds that argv
+    spells after it was bound by a framework that took the ``--`` as an option's value
+    (click's ``--name -- --host y``), and is refused as that.
+
     Dev Notes:
         docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
     """
-    spelled = spelled_flag_names(strip_argv_prefix(argv, cli_prefix))
-    if cli_prefix and cli_prefix in spelled_flag_names(argv):
+    own = before_separator(argv)
+    spelled = spelled_flag_names(strip_argv_prefix(own, cli_prefix))
+    if cli_prefix and cli_prefix in spelled_flag_names(own):
         spelled.add("")
+    beyond = spelled_flag_names(strip_argv_prefix(argv[len(own) :], cli_prefix))
     for key, value in strip_flat_prefix(dict(flat), cli_prefix).items():
         if value is None or key in spelled or (key and _path_unknown(target, key.split("."))):
             continue
-        msg = (
-            f"The parse result holds '--{in_prefix(key, cli_prefix)}', which argv does not spell: pass argv= the "
-            "list the framework parsed (it defaults to sys.argv[1:])"
-        )
+        flag = f"--{in_prefix(key, cli_prefix)}"
+        if key in beyond:
+            msg = (
+                f"'{flag}' follows a bare '--', after which no token is a confarg flag, but the framework read it "
+                "as one: it took the '--' as an option's value. Spell such a value with '=' (--name=--)"
+            )
+        else:
+            msg = (
+                f"The parse result holds '{flag}', which argv does not spell: pass argv= the list the framework "
+                "parsed (it defaults to sys.argv[1:])"
+            )
         raise ConfargError(msg)
 
 
@@ -75,9 +96,9 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
     options: _Options,
     *,
     cli_prefix: str,
-    binds_runs: bool,
-    binds_equals_runs: bool = True,
-    runs: frozenset[str] | None = None,
+    registration: Registration | None,
+    count: Callable[[FlagSpec], int | None],
+    equals_ends_a_run: bool = False,
     reads: Reads,
 ) -> MergeDict:
     """Merge every source into a raw dict, the CLI channel written from ``options.argv``.
@@ -85,8 +106,11 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
     The shared tail of ``merge_namespace`` / ``merge_context`` / ``merge_app``, so the
     four cannot drift.  The CLI channel and its ``--config`` files are what vanilla's
     loop (:func:`~confarg._parse_cli._parse_cli`) reads off the argv, in the mode that
-    leaves the host's own tokens to the host; the framework's parse result *flat* only
-    has to agree with that argv (:func:`_require_argv_spells`).
+    leaves the host's own tokens to the host, and reading each confarg flag by the tokens
+    the framework bound to it (:func:`~confarg.cli._sources.host_binds`); the framework's parse result *flat*
+    only has to agree with that argv (:func:`_require_argv_spells`).  Every reader stops
+    at the first bare ``--``, after which the host's positionals start
+    (:func:`~confarg.cli._argv.before_separator`).
 
     Args:
         flat: The adapter's parse result as ``{dotted.flag: value}``.
@@ -94,16 +118,12 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
         options: The caller's resolved options; ``argv`` is the list the framework parsed.
         cli_prefix: Namespace the flags were registered under, reconciled with
             ``options.cli_prefix`` by :func:`~confarg.cli._prefix.resolve_prefix`.
-        binds_runs: The framework binds every token up to the next flag to a
-            multi-token or fixed-arity flag (argparse, cyclopts), so a token after
-            the run vanilla consumes is a stray rather than a positional of the host's.
-        binds_equals_runs: The framework binds the tokens after the value half of a
-            ``--key=value`` to the flag too (cyclopts); False where it binds that text
-            alone (argparse), so the token after such a run is a positional of the host's.
-        runs: The flags registration registered to bind such a run
-            (:func:`~confarg.cli._build.bound_runs`), which the framework bound one to
-            whatever vanilla's loop types the flag as; ``None`` when confarg did not
-            register them, the type vanilla consumes for then answering.
+        registration: What ``populate_*`` recorded, the tokens the framework binds to each
+            flag it registered among it; ``None`` on a parse result confarg registered nothing on.
+        count: The adapter's own reading of a spec's token count (its ``bound_count``),
+            which counts a flag registration did not record by the shape it would have had.
+        equals_ends_a_run: The framework binds the value half of a ``--key=value`` and no
+            more to a flag that otherwise takes a run (argparse).
         reads: What the configuration being read has read, and the copy budget every document read charges.
 
     Returns:
@@ -118,6 +138,13 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
         docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
     """
     _require_argv_spells(flat, options.argv, cli_prefix, target)
+    options = dataclasses.replace(options, argv=before_separator(options.argv))
+    binds = host_binds(
+        registration.counts if registration is not None else {},
+        count,
+        ends_run=registration.ends_run if registration is not None else None,
+        equals_ends_a_run=equals_ends_a_run,
+    )
 
     def parse_cli(below: MergeDict) -> MergeDict:
         return _parse_cli(
@@ -126,20 +153,12 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
             cli_prefix,
             options.config_flag,
             host_parsed=True,
-            host_binds_run=_host_binds_run(runs) if binds_runs else None,
-            host_binds_equals_run=binds_equals_runs,
+            host_binds=binds,
             below=below,
         )[0]
 
-    configs = _config_pairs_in(options.argv, target, cli_prefix, options.config_flag)
+    configs = _config_pairs_in(options.argv, target, cli_prefix, options.config_flag, host_binds=binds)
     return _merge_sources(target, parse_cli, configs, options, reads=reads)
-
-
-def _host_binds_run(runs: frozenset[str] | None) -> Callable[[list[str], Any], bool]:
-    """Return whether the framework bound the token after a flag's run to it: registered so, or typed so."""
-    if runs is None:
-        return lambda _path, ft: _binds_a_run(ft)
-    return lambda path, ft: ".".join(path) in runs or _binds_a_run(ft)
 
 
 def _construct_from_merged(target: object, merged: MergeDict, cli_prefix: str, copies: Copies) -> Any:

@@ -8,8 +8,8 @@ Registration asks `_parse_cli._registered_when_typed`: a collection patch (`_is_
 A key below an `Any` naming no class is a patch too, since a keyed `Any` is a `dict[Any, Any]`, one token each; below one that names a class, the key is that class's, typed and registered as vanilla's loop types it ([callables](../callables.md#an-any-node-reads-every-opener)).
 
 A subkey or element flag registers the shape of the type it addresses, as a field flag of that type does, through the one decision both ask (`_build._shaped`): a run for a multi-token type, the exact count and the whole value for a fixed-arity one, one token elsewhere.
-It is greedy for argparse and cyclopts exactly where `_build._binds_a_run` holds.
-That predicate is what the loop asks to tell a stray from a host positional, so the two answer together: `--d.a 2 1` on a `dict[str, int]` leaves `1` to the host's parser, which refuses it, as vanilla does.
+It is greedy for argparse and cyclopts exactly where that shape is a run or a fixed count.
+The loop reads the flag by the count registration recorded for that shape ([a flag is read by what the host bound to it](model.md#a-flag-is-read-by-what-the-host-bound-to-it)), so the two answer together: `--d.a 2 1` on a `dict[str, int]` leaves `1` to the host's parser, which refuses it, as vanilla does.
 PR-72 registered every such flag `nargs="*"`, so argparse and cyclopts bound the `1` to the flag while the loop, told the host binds no run to an `int`, skipped it as the host's own, and the token was dropped in silence (BUG-179).
 An append is registered `nargs="*"` whatever it appends to, and the loop asks the host about the token after its run under its `+` spelling, which registration records: in `--xs+ '[1,2]' 3` the array is the append's one token, so the `3` argparse and cyclopts bound to the flag is refused as vanilla refuses it, where the loop once moved on without asking and dropped it (BUG-345).
 Registered one token, a cyclopts parameter needs its repeat allowed ([cyclopts repeated one-token flags](framework-specifics.md#cyclopts-repeated-one-token-flags)).

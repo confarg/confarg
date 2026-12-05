@@ -31,6 +31,8 @@ from confarg._sources import _SCHEME_READERS
 from confarg.typedload._coerce import _LEAF_COERCIONS, _LEAF_SERIALIZERS
 from tests._loaders import (
     ALL_LOADERS,
+    EXACT_COUNT_HOST_LOADERS,
+    HOST_LOADERS,
     POPULATING_LOADERS,
     REPEATED_FLAG_LOADERS,
     SPACE_SEP_LOADERS,
@@ -728,6 +730,18 @@ def whole_value_arity_loader(request: pytest.FixtureRequest) -> ConfargLoader:
 @pytest.fixture(params=POPULATING_LOADERS, ids=[ldr.id for ldr in POPULATING_LOADERS])
 def populating_loader(request: pytest.FixtureRequest) -> ConfargLoader:
     """Loaders with a populate_* registration step: argparse, click, cyclopts."""
+    return request.param
+
+
+@pytest.fixture(params=HOST_LOADERS, ids=[ldr.id for ldr in HOST_LOADERS])
+def host_loader(request: pytest.FixtureRequest) -> ConfargLoader:
+    """Loaders whose host declares parameters of its own beside confarg's: argparse, click, typer."""
+    return request.param
+
+
+@pytest.fixture(params=EXACT_COUNT_HOST_LOADERS, ids=[ldr.id for ldr in EXACT_COUNT_HOST_LOADERS])
+def exact_count_host_loader(request: pytest.FixtureRequest) -> ConfargLoader:
+    """Host loaders binding a flag an exact token count per occurrence: click, typer."""
     return request.param
 
 

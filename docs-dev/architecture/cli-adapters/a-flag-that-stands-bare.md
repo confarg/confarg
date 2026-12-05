@@ -55,6 +55,9 @@ A hook on the command would not survive the `params` copying that groups and dec
 "Carries an item" is asked with `_parse_cli._looks_like_flag`, the same value/flag split vanilla consumes by, so the frameworks take exactly the tokens vanilla takes.
 That matters for dash-prefixed items in particular: `--input+ -8` carries an item by vanilla's reckoning and is kept, and `--input+=--a` carries its item by construction — a `=` token never matches a bare occurrence.
 
+A bare `--` carries no item either: it ends confarg's argv on an adapter ([the host's `--`](model.md#the-hosts---)), so `--tags --` is a bare occurrence, and click, handed the argv without it, gives the `--` to its separator rather than to `--tags`.
+Both filters read only the tokens before the first bare `--`, and hand the ones after it to the framework as typed: a flag-shaped token there is the application's positional, which the drop once took out of the host's positionals (`-- a --tags` left click `rest=('a',)`, BUG-332).
+
 Only a flag whose spec sets `stands_bare` is filtered, which is why the rule is a marker rather than a syntax rule about trailing `+`: vanilla *rejects* a bare `--config.<path>+` (`Missing file path after --config`), so the config-file append flags must not inherit it.
 The scalar root flag carries the marker a field of the root's type carries, since vanilla's loop consumes the root as it consumes such a field: a bare `--app` on a `list[int]` root builds `[]`, as a bare `--xs` does ([CLI parsing](../cli-parsing/cli-prefix.md#cli_prefix), BUG-177).
 

@@ -13058,7 +13058,7 @@ class TestANamingTypedRunWinsOverTheStaticShapeContract:
         nargs = {s: a.nargs for a in parser._actions for s in a.option_strings}
         registration = parser.parse_args(["--db.x", "1", "2"]).__confarg_registration__
         assert nargs["--db.x"] == "*"
-        assert "db.x" in registration.runs
+        assert registration.counts["db.x"] is None  # a run
 
 
 @dataclass
@@ -13330,3 +13330,145 @@ class TestAKeyBesideARootSetWholeContract:
         assert loader.load(target, files=[path], argv=[], env={}) == {"z": 5}
         assert loader.load(target, files=[path], argv=["--app.locals.n", "7"], env={}, cli_prefix="app") == {"z": 7}
         assert loader.load(target, files=[path], argv=[], env={"APP_LOCALS__N": "7"}, env_prefix="APP_") == {"z": 7}
+
+
+# ---------------------------------------------------------------------------
+# What the host binds: a token is read once, by whoever the host gave it to
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _BesideHost:
+    host: str = "x"
+    xs: list[int] = dataclasses_field(default_factory=list)
+    tags: list[str] = dataclasses_field(default_factory=list)
+
+
+@dataclass
+class _PairBesideHost:
+    pair: tuple[int, int] = (0, 0)
+    spair: tuple[str, str] = ("", "")
+
+
+class TestWhatTheHostBinds:
+    """confarg reads a flag by what its registration made the host bind, and stops at the host's ``--``.
+
+    Two parsers read one argv on an adapter; a token the host gave to its own parameter is not
+    confarg's, and a token the host gave to a confarg flag is that flag's
+    (docs-dev/architecture/design-decisions/front-ends-converge-in-three-layers.md#meaning).
+    """
+
+    @pytest.mark.parametrize(
+        ("argv", "rest", "merged"),
+        [
+            pytest.param(["--", "--host", "y"], ["--host", "y"], {}, id="a-flag-after-it"),
+            pytest.param(["--host", "h", "--", "--xs", "1"], ["--xs", "1"], {"host": "h"}, id="after-a-flag"),
+            pytest.param(["--", "a", "--tags"], ["a", "--tags"], {}, id="a-bare-flag-after-it"),
+            pytest.param(["--tags", "--", "a"], ["a"], {"tags": []}, id="a-bare-flag-before-it"),
+            pytest.param(["--name", "n", "--", "--host", "y"], ["--host", "y"], {}, id="after-a-host-option"),
+        ],
+    )
+    def test_reading_stops_at_the_hosts_separator(
+        self,
+        host_loader: ConfargLoader,
+        argv: list[str],
+        rest: list[str],
+        merged: dict[str, Any],
+    ) -> None:
+        """What follows a bare ``--`` is the host's positionals on every host, so no confarg flag (BUG-332)."""
+        host, result = host_loader.beside_host(_BesideHost, argv)
+        assert host["rest"] == rest
+        assert result == merged
+
+    def test_a_config_flag_after_the_separator_mounts_nothing(self, host_loader: ConfargLoader) -> None:
+        """The ``--config`` scan that runs ahead of the loop stops at ``--`` too: the file is the host's (BUG-332)."""
+        host, result = host_loader.beside_host(_BesideHost, ["--", "--config", "no-such-file.yaml"])
+        assert host["rest"] == ["--config", "no-such-file.yaml"]
+        assert result == {}
+
+    def test_an_equals_value_is_no_separator(self, host_loader: ConfargLoader) -> None:
+        """``--host=--`` spells the value ``--``: only a bare ``--`` ends the reading."""
+        host, result = host_loader.beside_host(_BesideHost, ["--host=--", "--xs", "1"])
+        assert host["rest"] == []
+        assert result == {"host": "--", "xs": [1]}
+
+    def test_the_tokens_after_an_equals_value_are_the_hosts(self, host_loader: ConfargLoader) -> None:
+        """Every host binds the text after a list flag's ``=``, and no more: the next is its positional (BUG-332)."""
+        host, result = host_loader.beside_host(_BesideHost, ["--xs=1", "2"])
+        assert host["rest"] == ["2"]
+        assert result == {"xs": [1]}
+
+    def test_a_single_dash_host_option_ends_a_run(self, host_loader: ConfargLoader) -> None:
+        """A host's ``-v`` ends the run before it on every host, so it and what follows are not items (BUG-332)."""
+        host, result = host_loader.beside_host(_BesideHost, ["--tags", "a", "-v", "b"])
+        assert host == {"v": True, "name": None, "rest": ["b"]}
+        assert result == {"tags": ["a"]}
+
+    def test_a_negative_number_stays_an_item(self, host_loader: ConfargLoader) -> None:
+        """A negative number is a value to every host, so it stays in the run."""
+        host, result = host_loader.beside_host(_BesideHost, ["--xs", "-1"])
+        assert host["rest"] == []
+        assert result == {"xs": [-1]}
+
+    def test_a_list_flag_binds_one_token_per_occurrence(self, exact_count_host_loader: ConfargLoader) -> None:
+        """Click and typer bind a list flag one token per occurrence: the next is their positional (BUG-332)."""
+        host, result = exact_count_host_loader.beside_host(_BesideHost, ["--xs", "1", "a.txt", "--xs", "2"])
+        assert host["rest"] == ["a.txt"]
+        assert result == {"xs": [1, 2]}
+
+    def test_a_config_flag_binds_one_path_per_occurrence(
+        self,
+        exact_count_host_loader: ConfargLoader,
+        tmp_path: Path,
+    ) -> None:
+        """Click and typer bind ``--config`` one path per occurrence, so the next token is not mounted (BUG-332)."""
+        cfg = tmp_path / "a.yaml"
+        cfg.write_text("host: from-file\n")
+        host, result = exact_count_host_loader.beside_host(_BesideHost, ["--config", str(cfg), "b.txt"])
+        assert host["rest"] == ["b.txt"]
+        assert result == {"host": "from-file"}
+
+    @pytest.mark.parametrize(
+        ("argv", "message"),
+        [
+            pytest.param(["--host", "--"], "Missing value for '--host'", id="a-confarg-flag"),
+            pytest.param(["--host", "--", "--xs", "1"], "'--xs' follows a bare '--'", id="a-confarg-flag-then-one"),
+            pytest.param(["--name", "--", "--xs", "1"], "'--xs' follows a bare '--'", id="a-host-option-then-one"),
+        ],
+    )
+    def test_a_separator_an_option_takes_as_its_value_is_refused(
+        self,
+        exact_count_host_loader: ConfargLoader,
+        argv: list[str],
+        message: str,
+    ) -> None:
+        """Click takes ``--`` as an option's value, where confarg's reading stops: refused, never read another way.
+
+        ``--host=--`` is the spelling that says the value is ``--``.
+        """
+        with pytest.raises(ConfargError, match=re.escape(message)):
+            exact_count_host_loader.beside_host(_BesideHost, argv)
+
+    def test_a_fixed_arity_flags_tokens_are_its_positions(self, exact_count_host_loader: ConfargLoader) -> None:
+        """Click and typer bind a fixed-arity flag its arity, so a JSON-led first token is a position (BUG-346)."""
+        host, result = exact_count_host_loader.beside_host(_PairBesideHost, ["--spair", '["a","b"]', "c"])
+        assert host["rest"] == []
+        assert result == {"spair": ['["a","b"]', "c"]}
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            pytest.param(["--pair", "[1,2]", "3"], id="space"),
+            pytest.param(["--pair=[1,2]", "3"], id="equals"),
+        ],
+    )
+    def test_no_token_after_a_fixed_arity_whole_value_is_dropped(self, loader: ConfargLoader, argv: list[str]) -> None:
+        """``--pair [1,2] 3`` is refused on every front-end, never ``(1, 2)`` with the ``3`` lost (BUG-346).
+
+        vanilla, argparse and cyclopts read the whole value and refuse the ``3`` as a stray, or, on
+        argparse's ``=`` spelling, refuse it as an unrecognized argument of their own; click and
+        typer bound both tokens to the flag, so they are its positions, and ``[1,2]`` is no ``int``.
+        """
+        argparse_exits = isinstance(loader, ArgparseLoader) and argv[0].startswith("--pair=")
+        with pytest.raises(SystemExit if argparse_exits else ConfargError):
+            loader.load(_PairBesideHost, argv=argv, env={})
