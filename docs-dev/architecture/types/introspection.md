@@ -59,6 +59,43 @@ Rejected: rebuilding the flat union in `_resolve_type`, so that every `get_args`
 
 Precedents: mypy spreads an alias's union when it expands it, and names `IntOrFloat | bool` as `int | float | bool`; pydantic validates the alias as a nested union, its error path reading `x.union[int,float].int`; cattrs refuses the annotation (`Unsupported type: IntOrFloat | bool`).
 
+## A union's order is the one typing hands back
+
+Declaration order decides only where nothing else does: two variants of one rank that both take a value, such as two `Enum`s sharing a value ([stealing rule](stealing-rule.md#stealing-rule)), the struct fallback and the list variants ([construction](construction.md)), the first binding a tag names ([a tag binds the class it names](#a-tag-binds-the-class-it-names-through-its-bases)), and `_variant_holds` in a dump ([serialization](serialization.md)).
+The order these read is the one `get_args` returns through `_union_args`, and that is not always the order written.
+typing caches a subscript by its arguments, and a union equals any reordering of itself (`Union[Color, Paint] == Union[Paint, Color]`), so a union that is an argument of a cached subscript (`Optional[...]`, a nested `Union[...]`, `Annotated[...]`, `typing.List[...]`, a generic class's `Box[...]`, whether the union inside is spelled `Union[A, B]` or `A | B`) comes back in the order of the first equal spelling the process created:
+
+```python
+class Color(Enum):
+    RED = "red"
+
+
+class Paint(Enum):
+    RED = "red"
+
+
+@dataclass
+class Other:  # anywhere in the process, imported first
+    x: Optional[Union[Color, Paint]] = None
+
+
+@dataclass
+class Mine:
+    x: Optional[Union[Paint, Color]] = None
+
+
+confarg.build(Mine, {"x": "red"})  # Mine(x=<Color.RED: 'red'>); Mine(x=<Paint.RED: 'red'>) without Other
+```
+
+`--x red` reads the same, so the channels agree within a process; two processes that import different annotations can read one configuration apart, and a dump that leaves out the cast of the variant one process ranked first can read back as the other in the next (*inferred*: not run across two processes).
+A union written at the top of an annotation keeps its order, PEP 604's `Paint | Color | None` included, as does one inside a builtin generic (`list[Paint | Color]`), which typing does not cache.
+Observed on 3.12 to 3.15.
+
+The order is accepted as typing gives it (BUG-355): a union is a set to the type system, which compares it regardless of order, so confarg cannot recover what was written once typing has cached an equal spelling, and reaching the difference takes a tie the rank cannot break and one union spelled both ways in one process.
+Rejected: refusing a tie the rank cannot break instead of reading its order, which reaches every union that relies on declaration order today ([Q-13](../../todo/questions/Q-13-where-should-a-union-stop-picking-a-variant-and-refuse.md) weighs it for the struct variants).
+Precedents: pydantic and jsonargparse read the same `get_args` order and meet the same cache.
+On the example's `Optional[Union[Paint, Color]]`, pydantic 2.14 (smart and `left_to_right` modes) reads `'red'` and jsonargparse 4.53 reads `--x RED` as `Paint.RED`, and both as `Color.RED` once `Optional[Union[Color, Paint]]` was written first.
+
 ## Shape dispatch
 
 Every walk over a type tree branches on the same question — what shape is this node?
