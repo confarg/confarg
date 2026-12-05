@@ -11,6 +11,7 @@ A subkey or element flag registers the shape of the type it addresses, as a fiel
 It is greedy for argparse and cyclopts exactly where `_build._binds_a_run` holds.
 That predicate is what the loop asks to tell a stray from a host positional, so the two answer together: `--d.a 2 1` on a `dict[str, int]` leaves `1` to the host's parser, which refuses it, as vanilla does.
 PR-72 registered every such flag `nargs="*"`, so argparse and cyclopts bound the `1` to the flag while the loop, told the host binds no run to an `int`, skipped it as the host's own, and the token was dropped in silence (BUG-179).
+An append is registered `nargs="*"` whatever it appends to, and the loop asks the host about the token after its run under its `+` spelling, which registration records: in `--xs+ '[1,2]' 3` the array is the append's one token, so the `3` argparse and cyclopts bound to the flag is refused as vanilla refuses it, where the loop once moved on without asking and dropped it (BUG-345).
 Registered one token, a cyclopts parameter needs its repeat allowed ([cyclopts repeated one-token flags](framework-specifics.md#cyclopts-repeated-one-token-flags)).
 PR-72 registered a fixed-arity element `nargs="*"` as well, which click and typer read as one token per occurrence: `--pairs.a 1 2` was refused there while `--pairs.a '[1, 2]'` parsed, the reverse of the field flag's [approved divergence](whole-value-flags.md#whole-value-flags) (BUG-198).
 It now registers the field flag's exact count and `whole_value`, so it shares that divergence.

@@ -2169,6 +2169,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     *,
     host_parsed: bool = False,
     host_binds_run: Callable[[list[str], Any], bool] | None = None,
+    host_binds_equals_run: bool = True,
     below: MergeDict | None = None,
     observe: Callable[[list[str], Any], None] | None = None,
 ) -> tuple[MergeDict, list[tuple[str, str]]]:
@@ -2191,8 +2192,12 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         host_binds_run: Asked of a flag's path and the type it consumed for when the
             token after its run is a value: True when the host bound that token to the
             flag (a framework registering the flag greedily), so it is the stray vanilla
-            refuses rather than a positional of the host's.  ``None`` for vanilla,
-            whose own loop refuses every stray at the top.
+            refuses rather than a positional of the host's.  An append is asked with its
+            ``+`` spelling, the flag registration records.  ``None`` for vanilla, whose
+            own loop refuses every stray at the top.
+        host_binds_equals_run: Whether the host binds the tokens after the value half
+            of a ``--key=value`` to the flag too.  False for a host that binds that text
+            alone (argparse), where the token after such a run is the host's.
         below: What the layers below argv hold, merged: a node argv names nowhere is
             typed by the class they name there (:meth:`_ParseCtx.naming`).
         observe: Told the path and the type of every value flag as the loop types it,
@@ -2313,18 +2318,26 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             i = _handle_force_cast(argv, i, token, ctx, path, force_cast)
             continue
 
+        equals_spelled = i < len(argv) and isinstance(argv[i], _EqValue)
         if append_mode:
             i = _handle_append_token(ctx, i, token, ft, path)
-            continue
-
-        # A value flag only: a delete, an append and a cast are registered by the argv scans,
-        # whose shape no naming changes; a family a naming does change is observed here too.
-        if observe is not None and path:
-            observe(path, ft)
-        i = _consume_typed_arg(ctx, i, token, ft, path)
-        if host_binds_run is not None and i < len(argv) and not _looks_like_flag(argv[i]) and host_binds_run(path, ft):
+            spelled = [*path[:-1], f"{path[-1]}{APPEND_SUFFIX}"]  # the flag registration recorded
+        else:
+            # A value flag only: a delete, an append and a cast are registered by the argv scans,
+            # whose shape no naming changes; a family a naming does change is observed here too.
+            if observe is not None and path:
+                observe(path, ft)
+            i = _consume_typed_arg(ctx, i, token, ft, path)
+            spelled = path
+        if (
+            host_binds_run is not None
+            and (host_binds_equals_run or not equals_spelled)
+            and i < len(argv)
+            and not _looks_like_flag(argv[i])
+            and host_binds_run(spelled, ft)
+        ):
             # The host bound the token after the run to this flag, so it is no positional of
-            # the host's: it is the stray vanilla refuses.
+            # the host's: it is the stray vanilla refuses (BUG-179, BUG-345).
             raise UnknownArgumentError.unexpected_positional(argv[i])
 
     if ctx.refused_runs:  # a lone token no later occurrence made an item

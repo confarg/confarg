@@ -66,6 +66,7 @@ def _merge_namespace(target: object, ns: argparse.Namespace, options: _Options, 
         options,
         cli_prefix=_namespace_prefix(ns, options),
         binds_runs=True,
+        binds_equals_runs=False,  # argparse's `=` binds the one token after it
         runs=runs_of(_registration(ns)),
         reads=reads,
     )

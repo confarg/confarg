@@ -2557,6 +2557,25 @@ class TestJsonArrayTokenContract:
         cfg = loader.load(_WithIntNoneList, argv=["--values", "[null, 550]"], env={})
         assert cfg.values == [None, 550]
 
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            pytest.param(["--users+", '["a", "b"]', "c"], id="space"),
+            pytest.param(['--users+=["a", "b"]', "c"], id="equals"),
+        ],
+    )
+    def test_a_token_after_a_json_array_append_is_a_stray(self, loader: ConfargLoader, argv: list[str]) -> None:
+        """An append's JSON array is its one token, so the token after it is the stray vanilla refuses (BUG-345).
+
+        argparse and cyclopts register ``--users+`` greedily and bind the ``c`` to it; the loop
+        asks the host about the token after an append's run as after a value flag's.
+        argparse's ``=`` binds the one token, and its parser refuses the rest itself.
+        """
+        with pytest.raises((UnknownArgumentError, SystemExit)) as exc_info:
+            loader.merge(_WithUsers, argv=argv, env={})
+        if exc_info.type is UnknownArgumentError:
+            assert "Unexpected positional argument: 'c'" in str(exc_info.value)
+
     def test_union_seq_json_array(self, loader: ConfargLoader) -> None:
         """--input '["a", "b"]' fills the list variant of str | list[str]."""
         cfg = loader.load(_WithStrList, argv=["--input", '["a", "b"]'], env={})
