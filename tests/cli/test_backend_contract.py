@@ -6270,6 +6270,100 @@ class TestKeyOfAPositionContract:
         assert result.foo == {"api": _KeyNamed("api")}
 
 
+@dataclass
+class _ClassPort:
+    """A struct value of a dict keyed by classes."""
+
+    port: int = 0
+
+
+@dataclass
+class _ClassKeyed:
+    """Dicts keyed by classes, of a leaf, a list and a struct, beside one whose key type also reads text."""
+
+    w: dict[type[Exception], int] = dataclasses_field(default_factory=dict)
+    ls: dict[type[Exception], list[int]] = dataclasses_field(default_factory=dict)
+    s: dict[type[Exception], _ClassPort] = dataclasses_field(default_factory=dict)
+    u: dict[type[Exception] | str, int] = dataclasses_field(default_factory=dict)
+
+
+class TestClassKeyedDictContract:
+    """A dict keyed by classes is set whole on argv and in the environment, and read alike everywhere (FEAT-73)."""
+
+    def test_from_a_whole_value_flag(self, loader: ConfargLoader) -> None:
+        """The JSON object's keys are dotted paths, each read as the class it names."""
+        result = loader.load(_ClassKeyed, argv=["--w", '{"json.JSONDecodeError": 1, "builtins.KeyError": 2}'], env={})
+        assert result.w == {json.JSONDecodeError: 1, KeyError: 2}
+
+    def test_from_a_whole_value_variable(self, loader: ConfargLoader) -> None:
+        """The variable's value is read as the flag's is."""
+        env = {"APP_W": '{"json.JSONDecodeError": 1}'}
+        assert loader.load(_ClassKeyed, argv=[], env=env, env_prefix="APP_").w == {json.JSONDecodeError: 1}
+
+    def test_a_file_and_a_flag_meet_at_one_class(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """The flag's path to the class the file's re-export names is the same key."""
+        cfg = tmp_yaml("w: {json.JSONDecodeError: 1, builtins.KeyError: 2}\n")
+        argv = ["--config", str(cfg), "--w", '{"json.decoder.JSONDecodeError": 9}']
+        assert loader.load(_ClassKeyed, argv=argv, env={}).w == {json.JSONDecodeError: 9, KeyError: 2}
+
+    @pytest.mark.parametrize(
+        ("argv", "whole"),
+        [
+            pytest.param(["--w.json.JSONDecodeError", "1"], "w", id="a-path"),
+            pytest.param(["--w.json", "1"], "w", id="a-cast-word-is-a-key"),
+            pytest.param(["--w.json.JSONDecodeError-"], "w", id="a-delete"),
+            pytest.param(["--ls.json.JSONDecodeError+", "1"], "ls", id="an-append"),
+            pytest.param(["--s.json.JSONDecodeError.port", "1"], "s", id="a-field-of-the-value"),
+        ],
+    )
+    def test_a_key_flag_is_refused_with_the_whole_value(
+        self,
+        loader: ConfargLoader,
+        argv: list[str],
+        whole: str,
+    ) -> None:
+        """No segment is a key: the refusal shows the flag that sets the dict whole, with a placeholder key.
+
+        The segments cannot tell a class path from a path and a field of its value, so none is shown as the key.
+        """
+        with pytest.raises(UnknownArgumentError) as exc_info:
+            loader.load(_ClassKeyed, argv=argv, env={})
+        assert str(exc_info.value) == (
+            f"Unknown argument: {argv[0]!r} ('{whole}' is a dict keyed by classes, each key a class's whole dotted"
+            f""" path: set the dict whole, --{whole} '{{"<module>.<Class>": ...}}')"""
+        )
+
+    @pytest.mark.parametrize(
+        ("variable", "whole"),
+        [
+            pytest.param("APP_W__JSON.JSONDECODEERROR", "W", id="a-path"),
+            pytest.param("APP_W__JSON", "W", id="a-cast-word-is-a-key"),
+            pytest.param("APP_W__X__STR", "W", id="a-cast-below-a-key"),
+            pytest.param("APP_W__JSON.JSONDECODEERROR-", "W", id="a-delete"),
+            pytest.param("APP_LS__JSON.JSONDECODEERROR+", "LS", id="an-append"),
+            pytest.param("APP_S__JSON.JSONDECODEERROR__PORT", "S", id="a-field-of-the-value"),
+        ],
+    )
+    def test_a_key_variable_is_refused_with_the_whole_value(
+        self,
+        loader: ConfargLoader,
+        variable: str,
+        whole: str,
+    ) -> None:
+        """The channel lowercases a key, where a class path holds case: the refusal shows the dict's variable."""
+        with pytest.raises(ConfargError) as exc_info:
+            loader.load(_ClassKeyed, argv=[], env={variable: "1"}, env_prefix="APP_")
+        assert str(exc_info.value) == (
+            f"Environment variable {variable!r} has no matching field ('{whole.lower()}' is a dict keyed by classes,"
+            " each key a class's whole dotted path: set the dict whole,"
+            f""" APP_{whole}='{{"<module>.<Class>": ...}}')."""
+        )
+
+    def test_a_key_type_that_reads_text_takes_a_key_flag(self, loader: ConfargLoader) -> None:
+        """Beside ``str`` a segment is a key, the text a class path does not take."""
+        assert loader.load(_ClassKeyed, argv=["--u.other", "1"], env={}).u == {"other": 1}
+
+
 # ---------------------------------------------------------------------------
 # Expressions into value-restricted and registered-leaf fields
 # ---------------------------------------------------------------------------

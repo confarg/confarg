@@ -57,6 +57,7 @@ from confarg._types import (
     _subclassed_builtin,
     _type_ref_admits,
     _type_ref_bounds,
+    _union_args,
     _union_args_no_none,
 )
 from confarg.dictexpr import contains_expression
@@ -772,6 +773,30 @@ def _is_coercible_leaf(tp: Any) -> bool:
         or _is_enum(tp)
         or _is_registered_leaf(tp)
     )
+
+
+def _is_read_from_text(tp: Any) -> bool:
+    """True if a value of the resolved type *tp* is read from one value: a type reference or a coercible leaf.
+
+    ``dump()`` writes a value of a type outside it nowhere it would not read back; a key type
+    is asked it variant by variant (:func:`_reads_as_a_key`).
+
+    Dev Notes:
+        docs-dev/architecture/pipeline/deep-merge.md#which-keys-are-one-key
+    """
+    return _is_type_ref(tp) or _is_coercible_leaf(tp)
+
+
+def _reads_as_a_key(kt: Any) -> bool:
+    """True if a dict keyed by the resolved type *kt* reads its keys: every variant of it is :func:`_is_read_from_text`.
+
+    The one answer to which types a dict's key may be: construction reads a key as such a
+    value, and ``dump()`` writes a key only where it would read back.
+
+    Dev Notes:
+        docs-dev/architecture/pipeline/deep-merge.md#which-keys-are-one-key
+    """
+    return all(_is_read_from_text(v) for v in (_union_args(kt) if _is_union(kt) else [kt]))
 
 
 #: How a registration refusal names the shape that claims a class before the registry is asked.

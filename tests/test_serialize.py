@@ -2112,7 +2112,6 @@ class TestAnAliasedUnionVariantDumps:
 class _UnreadKeys:
     pair: dict[tuple[int, int], int] = field(default_factory=dict)
     maybe: dict[int | tuple[int, int], int] = field(default_factory=dict)
-    kind: dict[type, int] = field(default_factory=dict)
 
 
 class TestDumpRefusesAKeyTypeConstructionRefuses:
@@ -2123,7 +2122,6 @@ class TestDumpRefusesAKeyTypeConstructionRefuses:
         [
             pytest.param("pair", (1, 2), r"tuple\[int, int\]", id="tuple"),
             pytest.param("maybe", 1, r"int \| tuple\[int, int\]", id="union-with-a-variant-no-key-is"),
-            pytest.param("kind", int, "type", id="type-reference"),
         ],
     )
     def test_refused_naming_the_key_type(self, name: str, key: Any, spelled: str) -> None:
@@ -2131,11 +2129,51 @@ class TestDumpRefusesAKeyTypeConstructionRefuses:
         with pytest.raises(ConfargError, match=rf"Cannot serialize {spelled} keys at '{name}'"):
             confarg.dump(_UnreadKeys(**{name: {key: 5}}))
 
-    @pytest.mark.parametrize("name", ["pair", "maybe", "kind"])
+    @pytest.mark.parametrize("name", ["pair", "maybe"])
     def test_construction_refuses_the_same_key_type(self, name: str) -> None:
         """The refusal is construction's: such a dict does not build either."""
         with pytest.raises(confarg.exceptions.TypeCoercionError, match="Unsupported leaf type"):
             confarg.build(_UnreadKeys, {name: {"1": 5}})
+
+
+@_dc
+class _ClassKeyed:
+    kind: dict[type[Exception], int] = field(default_factory=dict)
+    t: type = int
+
+
+def _local_class() -> type[Exception]:
+    class Inner(Exception):
+        pass
+
+    return Inner
+
+
+class TestAClassKeyDumps:
+    """A ``type[X]`` key is written as a ``type[X]`` value is: by the path that imports back as it (FEAT-73)."""
+
+    def test_a_key_is_written_by_its_path_and_reads_back(self, tmp_path) -> None:
+        """The path names the module that publishes the class, which the file loads back."""
+        held = _ClassKeyed(kind={json.JSONDecodeError: 1, ValueError: 2})
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConfargWarning)
+            assert confarg.dump(held) == {
+                "kind": {"json.JSONDecodeError": 1, "builtins.ValueError": 2},
+                "t": "builtins.int",
+            }
+            path = tmp_path / "held.yaml"
+            confarg.dump_file(held, path)
+        assert confarg.load(_ClassKeyed, files=[path], argv=[], env={}) == held
+
+    def test_a_key_that_does_not_import_back_is_refused_as_a_key(self) -> None:
+        """A class defined in a function has no path: the refusal names the dict it keys."""
+        with pytest.raises(ConfargError, match=r"Cannot serialize class .*Inner'> as a key of the dict at 'kind': "):
+            confarg.dump(_ClassKeyed(kind={_local_class(): 1}))
+
+    def test_a_value_that_does_not_import_back_is_refused_at_its_field(self) -> None:
+        """A ``type[X]`` value's refusal names its field, as every other refusal of ``dump()`` does."""
+        with pytest.raises(ConfargError, match=r"Cannot serialize class .*Inner'> at 't': "):
+            confarg.dump(_ClassKeyed(t=_local_class()))
 
 
 @_dc

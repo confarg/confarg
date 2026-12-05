@@ -57,3 +57,9 @@ The environment still spells each segment by the walk of the path above it (`_en
 Rejected: handing the walk the question as a callback, which answers one verdict where the questions read what each way stood on and where it ended.
 Rejected: carrying a question's history in the state (a "stood on a dict" bit), which keeps the states as few, but gives the walk a field per caller's question.
 Rejected: threading the data's naming into every walker, which narrows a union to the variant it names but leaves a path nothing names exponential, and cannot reach a walk that runs before argv is read (`_tags`) or with no data at all (the adapters' registration).
+
+## A dict keyed by classes is set whole
+
+A dict whose key type holds only `type[X]` variants takes no key segment by segment: a class key is a whole dotted path, which argv splits at its dots and the environment lowercases.
+`_class_key_at` asks the walk for the first segment below the root at which every way stands on such a dict (`_is_keyed_by_classes`), and the CLI loop and the environment refuse that path at parse, naming the flag or the variable that sets the dict whole, with the placeholder key `<module>.<Class>` ([design decisions](../design-decisions/a-dict-keyed-by-classes-is-set-whole.md#a-dict-keyed-by-classes-is-set-whole-on-argv-and-in-the-environment)).
+It is a question asked of the walk, not a step the walk refuses: the walk over a file's data steps into such a key as the one segment it is there.

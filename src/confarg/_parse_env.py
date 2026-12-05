@@ -46,6 +46,7 @@ from confarg._parse_cli import (
     NamingView,
     _appended_element_type,
     _check_mount_subpath,
+    _class_key_at,
     _collect_append_items,
     _delete_index,
     _EqValue,
@@ -84,6 +85,7 @@ from confarg.exceptions import (
     ConfargWarning,
     _bare_value_on_a_struct_root,
     _field_not_found,
+    _keyed_by_classes,
     _merge_suffix_on_the_root,
     _missing_field_name,
     _no_element,
@@ -235,6 +237,35 @@ def _refuse_unreached_variable(
     raise ConfargError(msg)
 
 
+def _refuse_a_class_key(  # noqa: PLR0913  # the variable, then the walk that types it
+    orig_key: str,
+    path: list[str],
+    target: Any,
+    *,
+    separator: str,
+    named: NamingView | None = None,
+    cast: bool = False,
+) -> None:
+    """Refuse a variable whose spelled *path* keys a dict keyed by classes segment by segment, as its flag is refused.
+
+    *cast* tells that the variable spells a cast segment beyond *path*. The key is no
+    segment of the variable's: the refusal shows the dict's own variable set whole, with a
+    placeholder key, as the flag's does.
+
+    Raises:
+        ConfargError: If a segment of *path* would key such a dict (:func:`~confarg._parse_cli._class_key_at`).
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/type-guided-parsing.md#a-dict-keyed-by-classes-is-set-whole
+    """
+    if (at := _class_key_at(target, path, named)) is None:
+        return
+    variable = orig_key.rsplit(separator, len(path) + cast - at)[0]
+    reason = _keyed_by_classes(".".join(path[:at]), f"{variable}=")
+    msg = f"Environment variable {orig_key!r} has no matching field ({reason})."
+    raise ConfargError(msg)
+
+
 def _refuse_reserved_key(orig_key: str, parts: list[str]) -> None:
     """Refuse a variable whose path spells a key confarg reserves, as its flag is refused.
 
@@ -356,6 +387,7 @@ def _apply_env_cast(  # noqa: PLR0913, PLR0917  # root and nested placement need
     *,
     kind: RootKind,
     root_at: MergeAt,
+    separator: str,
     named: NamingView | None = None,
 ) -> bool:
     """Apply a force-cast variable (``FOO__S__str``, ``FOO__DB__json``, or ``FOO_JSON`` at the root).
@@ -375,6 +407,7 @@ def _apply_env_cast(  # noqa: PLR0913, PLR0917  # root and nested placement need
     if (cast := _env_cast(parts, walk_target, named)) is None:
         return False
     path, cast_name = cast
+    _refuse_a_class_key(orig_key, path, walk_target, separator=separator, named=named, cast=True)
     decoded = resolve_forced_value(cast_name, value, flag=orig_key, at=path)
     if path:
         _open_callable_shorthand(data, path, walk_target, named)
@@ -708,6 +741,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
             root_json,
             kind=kind,
             root_at=root_at,
+            separator=separator,
             named=named,
         ):
             continue
@@ -728,6 +762,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
         if is_locals:
             ft = None
         else:
+            _refuse_a_class_key(orig_key, path, walk_target, separator=separator, named=named)
             _refuse_unreached_variable(orig_key, path, walk_target, separator=separator, named=named)
         if is_delete:
             _handle_env_delete(orig_key, path, data, walk_target, at=at, named=named)

@@ -78,6 +78,8 @@ A key a higher layer writes meets every key below it that the type reads as the 
   A YAML file read `{1: 5}` with an integer key (a plain key is its text since BUG-254, a tagged `!!int 1` still is one) and argv spells `--d.1-` as text, so the delete met nothing until BUG-244, and `--d.1 9` put `'1'` beside `1`, which built right only because construction let the later win.
   `RED` and `1` are one key of a `dict[Color, int]` whose `RED` is 1, and `yes` meets YAML's `true` on a `dict[bool, int]`.
   A key that does not coerce matches by equality, and construction refuses it as before: YAML's `!!int 1` under a `dict[str, V]` stays apart from `'1'`.
+  A `type[X]` key reads as the class its path names, so a re-export and the defining module's path are one key: `json.JSONDecodeError` and `json.decoder.JSONDecodeError` of a `dict[type[Exception], V]` (FEAT-73).
+  Which key types a key is read as at all is `_coerce._reads_as_a_key`: every variant a type reference, or a leaf construction coerces (`_is_read_from_text`).
 - **A fixed-length sequence's key is its position.**
   A namedtuple's field name and its indices, a fixed tuple's two indices, are one key (`_types._fixed_position`): `--pt.0 9` over a file's `pt: {x: 7, y: 8}` writes `x`.
 - **With no key type, a key is what JSON writes.**
