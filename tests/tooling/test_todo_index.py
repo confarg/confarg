@@ -350,6 +350,75 @@ class TestWorkOrder:
         assert "FEAT-2" not in out
 
 
+class TestReach:
+    """A ticket only an exotic configuration reaches is flagged, capped at ``minor``, and listed apart."""
+
+    def test_an_exotic_ticket_above_minor_is_refused(self, boards, capsys):
+        """The cap is the point of the flag: a symptom however silent does not lift it."""
+        text = _ticket("REF-1", sizing=_sized("critical") + "exotic: true\n")
+        err = _errors(boards, capsys, "REF-1-a.md", text)
+        assert "an exotic ticket is minor at most, and this one is critical" in err
+
+    def test_the_flag_must_be_a_boolean(self, boards, capsys):
+        """``exotic: somewhat`` would read as true and say nothing."""
+        err = _errors(boards, capsys, "REF-1-a.md", _ticket("REF-1", sizing=SIZING + "exotic: somewhat\n"))
+        assert "exotic must be true or false" in err
+
+    def test_a_question_carries_no_reach(self, boards, capsys):
+        """Reach caps a severity, and a question has none of its own."""
+        _write(boards / "questions" / "Q-1-a.md", _ticket("Q-1", sizing="exotic: true\n"))
+        assert todo_index.main([]) == 1
+        assert "must not carry exotic" in capsys.readouterr().err
+
+    def test_the_table_marks_an_exotic_ticket(self, boards):
+        """The severity cell says so, since that cell is what the cap explains."""
+        _write(boards / "refactors" / "REF-1-a.md", _ticket("REF-1", sizing=_sized("minor") + "exotic: true\n"))
+        _write(boards / "refactors" / "REF-2-a.md", _ticket("REF-2", sizing=_sized("minor")))
+
+        assert todo_index.main([]) == 0
+        table = (boards / "refactors" / "README.md").read_text(encoding="utf-8")
+        assert "(REF-1-a.md) | minor, exotic |" in table
+        assert "(REF-2-a.md) | minor |" in table
+
+    def test_exotic_lists_the_flagged_tickets_only(self, boards, capsys):
+        """``--exotic`` is the list a reach review goes through."""
+        _write(boards / "refactors" / "REF-1-a.md", _ticket("REF-1", sizing=_sized("minor") + "exotic: true\n"))
+        _write(boards / "refactors" / "REF-2-a.md", _ticket("REF-2", sizing=_sized("major")))
+
+        assert todo_index.main(["--exotic"]) == 0
+        out = capsys.readouterr().out
+        assert " 1. REF-1 — " in out
+        assert "minor, exotic · S · refactors/REF-1-a.md" in out
+        assert "REF-2" not in out
+
+
+class TestRelease:
+    """``--release`` lists the bugs above ``minor`` and what they wait for, and says so in its exit code."""
+
+    def test_a_bug_above_minor_and_its_blockers_stand_before_a_release(self, boards, capsys):
+        """A blocker stands with the bug it blocks, on whatever board, however mild its own severity."""
+        _write(boards / "bugs" / "BUG-1-a.md", _ticket("BUG-1", sizing=_sized("major", blocked_by="Q-1"), repro=True))
+        _write(boards / "bugs" / "BUG-2-a.md", _ticket("BUG-2", sizing=_sized("minor"), repro=True))
+        _write(boards / "questions" / "Q-1-a.md", _ticket("Q-1", sizing=""))
+        _write(boards / "features" / "FEAT-1-a.md", _ticket("FEAT-1", sizing=_sized("critical")))
+
+        assert todo_index.main(["--release"]) == 1
+        out = capsys.readouterr().out
+        assert "BUG-1 — " in out
+        assert "Q-1 — " in out
+        # A minor bug does not hold a release, and neither does a feature, whose severity is
+        # what its absence costs.
+        assert "BUG-2" not in out
+        assert "FEAT-1" not in out
+
+    def test_boards_with_no_bug_above_minor_hold_nothing(self, boards, capsys):
+        """The run that reads this exit code has a place to stop."""
+        _write(boards / "bugs" / "BUG-1-a.md", _ticket("BUG-1", sizing=_sized("minor"), repro=True))
+
+        assert todo_index.main(["--release"]) == 0
+        assert "nothing before a release" in capsys.readouterr().out
+
+
 class TestQuery:
     """``--where PATH`` lists the open tickets that touch a path."""
 

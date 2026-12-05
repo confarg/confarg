@@ -8,6 +8,8 @@ needs_design: true  # the effort sizes the design pass: is a module's bound meth
 risk: medium  # every bound method's dump goes through the answer
 impact: behavior  # random.random starts dumping; calendar.month may dump as its path
 severity: minor  # refused at dump(), and the merged dict keeps the spec that produced it
+exotic: true  # a value construction cannot produce: a method a module publishes off a private instance, handed to dump()
+blocked_by: [Q-14]  # whether a bound method is in the domain the dump promises at all
 introduced_by: [PR-5]  # the initial version writes a callable as __module__ plus __qualname__, which a C method bound to an instance lacks
 ---
 

@@ -1,0 +1,23 @@
+---
+filed: 2026-11-14
+where:
+  - docs/  # a new docs/limitations.md, linked from docs/index.md and docs/reference.md
+  - docs-dev/architecture/limitations.md  # the internal list it is drawn from
+  - zensical.toml  # the site's navigation
+effort: M  # a selection and a rewrite for a reader who has not seen the code, not a copy
+risk: low
+impact: none
+severity: minor  # a user meets a limit as a refusal, or as a surprise, with nothing to read beforehand
+---
+
+# FEAT-69 — Users have no page saying what confarg does not support
+
+[limitations.md](../../architecture/limitations.md) holds about a hundred accepted limits, in nine areas, and all of them are internal: the user documentation under `docs/` names none, except one "caveats" line in `docs/how-to/derived-values.md`.
+A user learns a limit by meeting it.
+It is also what keeps a limit from being accepted: closing a ticket by documenting a limit needs a place a user reads ([todo/README.md § Reach](../README.md#reach)), and the [release gate](../README.md#release-gate) asks for that place.
+
+Write `docs/limitations.md`: what confarg does not support and does not intend to, by area, each as one sentence a user of the library can act on, with the spelling that works instead where there is one.
+Select rather than copy: a bullet of the internal list that describes a refusal with a clear message of its own needs no entry, one that describes a silent or surprising reading does.
+Comparable libraries keep such a page in their user documentation: Hydra's "Structured Configs Limitations", tyro's "What's not supported", and the limits jsonargparse states beside each feature (unvalidated Callable argument types, which dumped values round-trip).
+
+The answers to [Q-12](../questions/Q-12-how-far-must-an-adapter-match-vanilla.md), [Q-13](../questions/Q-13-where-should-a-union-stop-picking-a-variant-and-refuse.md) and [Q-14](../questions/Q-14-what-does-dump-promise-and-for-which-values.md) each add or remove a section, so the page is cheaper to write once they are settled; it does not wait for them.

@@ -9,6 +9,7 @@ effort: M
 risk: medium
 impact: behavior
 severity: minor  # the value is invalid either way; only the error's type and text differ
+blocked_by: [Q-12]  # who words a refusal the host raises natively is one of the question's options
 introduced_by: [PR-5, PR-13, PR-26]  # argparse, click (typer through it) and cyclopts each handed the choices to their framework; each bisected
 ---
 

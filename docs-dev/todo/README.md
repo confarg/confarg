@@ -31,7 +31,7 @@ After filing, closing or re-sizing a ticket, run:
 uv run python docs-dev/todo/index.py
 ```
 
-It rewrites the table between the `tickets:start` and `tickets:end` markers, leaving the prose around them alone, and checks what it reads on the way past: a filename that disagrees with its heading, a board holding another board's prefix, a missing, unknown or misspelled front matter field, a bug ticket with no reproduction or no [origin](#origin), two tickets claiming one ID, a `where` naming a file or symbol that no longer exists, and a `blocked_by` naming a ticket that is closed or closing a cycle.
+It rewrites the table between the `tickets:start` and `tickets:end` markers, leaving the prose around them alone, and checks what it reads on the way past: a filename that disagrees with its heading, a board holding another board's prefix, a missing, unknown or misspelled front matter field, a bug ticket with no reproduction or no [origin](#origin), two tickets claiming one ID, a `where` naming a file or symbol that no longer exists, a `blocked_by` naming a ticket that is closed or closing a cycle, and an [exotic](#reach) ticket scored above `minor`.
 Validation gates the rewrite: one error anywhere leaves **every** table exactly as it was, because a table written beside an error is a table missing the row of a ticket that is still open.
 Fix what it reports, then run it again.
 `--check` writes nothing either way and exits non-zero on a stale table, which is the form for CI.
@@ -55,6 +55,9 @@ $ uv run python docs-dev/todo/index.py --next 1
  1. BUG-182 — An env delete naming no member is dropped without a warning
     critical · S · bugs/BUG-182-an-env-delete-naming-no-member-is-dropped-without-a-warning.md
 ```
+
+`--exotic` lists the tickets only an [exotic](#reach) configuration reaches, which is the list a reach review goes through.
+`--release` lists what stands before a first release, and exits non-zero while anything does: see the [release gate](#release-gate).
 
 Documentation defects go on these same boards, sorted the same way: documentation wrong about itself is a bug, documentation that is missing is a feature, documentation merely untidy is a refactor.
 There is no separate documentation board, because the boards sort by *what the entry is* and not by which files it touches — and `where` already says which files those are.
@@ -107,6 +110,8 @@ confarg.load(Config, argv=[], env={"MYAPP_PORT": "5432"}, env_prefix="MYAPP_")
 - **Effort, risk, impact and severity**: every ticket on `bugs/`, `features/` and `refactors/` carries all four.
   See [Effort](#effort), [Risk](#risk), [Impact](#impact) and [Severity](#severity).
   `questions/` is exempt — a question is answered, not implemented.
+- **Reach**: a ticket only an exotic configuration reaches says so with `exotic: true`, and is `minor` at most.
+  See [Reach](#reach).
 - **Ordering**: there is no priority field.
   The tables sort in [work order](#work-order), which `index.py` derives from severity, `blocked_by` and effort.
 - **Links** are relative to the ticket file, which sits one level deeper than the board: `../../architecture/…`.
@@ -128,6 +133,7 @@ A value is bare; what qualifies it goes in a YAML comment on the same line, wher
 | `impact` | sized, required | `none`, `behavior`, `api` or `config` — see [Impact](#impact). |
 | `severity` | sized, required | `critical`, `major`, `minor` or `trivial` — see [Severity](#severity). |
 | `needs_design` | sized | `true` when the effort sizes the design pass, not the implementation — see [Effort](#effort). Omitted otherwise. |
+| `exotic` | sized | `true` when no application plausibly writes the configuration that meets the ticket; the comment says which clause of [Reach](#reach) applies. Caps `severity` at `minor`. Omitted otherwise. |
 | `inferred` | all | `true` when the ticket rests on something nobody observed; the comment says what it rests on. Omitted otherwise. |
 | `blocked_by` | all | A list of open ticket IDs that must close first, on any board. Omitted when empty. |
 | `introduced_by` | bugs, required since 2026-10-07 | The revision that introduced the bug: a list of the ticket IDs it closed, open or not, or `PR-<n>` when it closed none, or `unknown` with a comment saying what was searched — see [Origin](#origin). |
@@ -288,9 +294,45 @@ The rungs run as impact's do, in order of how late the user finds out:
 | `minor` | **Slowed, not stopped.** A loud failure with a workaround, invalid input answered with a raw exception or a misleading message, a wrong usage or help line, a missing convenience. BUG-144, BUG-154, BUG-176. |
 | `trivial` | **No user of the library meets it.** Internal documentation, test hygiene, code structure. BUG-119, BUG-149. |
 
-Score what the user meets, not how often: frequency is a guess, the symptom is in the reproduction.
+Score the symptom from the reproduction, then cap it by [reach](#reach): a ticket only an exotic configuration reaches is `minor` at most, whatever it shows.
+Between two ordinary tickets, do not weigh how often each bites: that frequency is a guess, the symptom is in the reproduction.
 A feature's severity is what its *absence* costs — FEAT-14 (closed) was `major`, because an ordinary dataclass field crashed `build()`.
 A refactor is almost always `trivial`; when one matters, it is because it blocks something that does, and the [work order](#work-order) carries that through `blocked_by` without anyone re-scoring it.
+
+## Reach
+
+**Who writes the configuration that meets it.**
+Severity reads the symptom; reach asks whether an application would ever write the reproduction.
+A ticket is **ordinary** when each feature in its reproduction is used as its documentation shows it, and at most two of them meet: a cast beside an expression, a list flag on an adapter, a union read from a file.
+It is **exotic** when the reproduction needs any of these:
+
+- **Three or more advanced features meeting**: a cast word that is also an enum member's name, under a union holding a struct, on one front-end.
+- **A type or a name chosen to collide**: a type no type checker accepts, a field or a dict key spelled like one of confarg's own keys, two bindings of one generic in one union, a class that subclasses two variants of the union it is read under.
+- **Input only an adversary or an accident writes**: a configuration built to exhaust the host, or a malformed command line whose only defect is that the refusal is missing, late, worded by another layer or naming another flag.
+- **A value construction cannot produce**, handed to `dump()` or to a later step: an object mutated after `build()`, an instance of a class no channel can name.
+
+An exotic ticket carries `exotic: true`, with a YAML comment naming the clause, and is `minor` at most: `index.py` refuses one scored higher.
+When in doubt it is ordinary; the flag is for a reproduction the filer would be surprised to meet in an application, not for one that is merely uncommon.
+
+The cap is a queue position, not a verdict.
+An exotic ticket waits for a **reach review**, which goes through `index.py --exotic` and settles each one of three ways: the input is **refused** with a clear error (a fix like any other, usually small), the limit is **accepted** — one sentence in [limitations.md](../architecture/limitations.md) and one in the user documentation of the feature it bounds, and the ticket closes with no change to the code — or the case is judged worth supporting after all and the flag comes off.
+Nothing else picks an exotic ticket up: it is no drive-by to fold into a neighbouring fix, and no unattended run schedules one.
+
+The rationale and its precedents are in [design-decisions/ticket-severity-and-work-order.md](../architecture/design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity).
+
+## Release gate
+
+The boards never empty, so "no open ticket" cannot be what ends the work.
+What stands before a first release is finite, and `index.py --release` lists it:
+
+1. **No open bug above `minor`**, and nothing such a bug is `blocked_by`, on any board.
+   With the reach cap that means: no ordinary configuration loads to a wrong value, and no valid ordinary use fails without a workaround.
+2. **The generated differential suite passes** ([testing.md](../architecture/testing.md)): every channel and front-end builds the same object from the same logical value, and a dump reads back, over the type kinds the suite generates.
+   A cell it excludes names the open ticket that owns it.
+3. **Users can read what is not supported**: the limitations the project accepts are in the user documentation, not only in [limitations.md](../architecture/limitations.md).
+
+A `minor` or `trivial` ticket, an exotic one, a feature and a refactor do not hold a release.
+They are picked up when the maintainer chooses to, not because they are there.
 
 ## Work order
 

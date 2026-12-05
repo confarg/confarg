@@ -9,6 +9,8 @@ needs_design: true  # no note orders two refusals in one argv; the options below
 risk: medium  # no test spells two refusals in one argv
 impact: behavior
 severity: minor  # close call with trivial: every message is true, only which flag the refusal names differs
+exotic: true  # input only an adversary or an accident writes: two bare flags on one command line, and only which one the refusal names differs
+blocked_by: [Q-12]  # where a bare flag is refused, and by whom, follows from who reads argv first
 introduced_by: [BUG-51, BUG-233, BUG-236, BUG-110, BUG-114]  # cyclopts since BUG-51 (PR-222); vanilla since PR-447, which closed the other four
 ---
 

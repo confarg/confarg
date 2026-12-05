@@ -8,6 +8,7 @@ effort: S
 risk: medium  # the default layer feeds expression resolution and construction alike
 impact: behavior
 severity: minor  # a raw AttributeError, but `__root__: [1]` or `__root__: {__append__: [1]}` spells the same root
+exotic: true  # three or more advanced features meeting: an append op at the top of a root file, for a root that is a list-or-struct union
 introduced_by: [PR-458]  # BUG-219/220: read a pending list op as its list
 ---
 

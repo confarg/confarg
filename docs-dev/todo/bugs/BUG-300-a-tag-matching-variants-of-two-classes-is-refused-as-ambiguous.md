@@ -8,7 +8,9 @@ where:
 effort: M  # one decision-maker for three sites that each spell the question their own way
 risk: high  # the naming walk types every channel's keys below a tag; a mistake there is silent everywhere
 impact: behavior  # a refusal becomes a build
-severity: major  # a valid configuration is refused, and nothing in it can avoid the refusal
+severity: minor  # capped by reach; the symptom alone is major: a valid configuration is refused, and nothing in it can avoid the refusal
+exotic: true  # a type or a name chosen to collide: a class that subclasses two variants of the union it is read under
+blocked_by: [Q-13]  # whether a tag two variants admit builds or is refused is one of the question's cases
 introduced_by: [PR-5, FEAT-13]  # PR-5: a tag matching two variants is ambiguous; FEAT-13: one class's bindings tried in order
 ---
 

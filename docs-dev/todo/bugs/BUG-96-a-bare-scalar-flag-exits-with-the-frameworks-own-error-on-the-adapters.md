@@ -12,6 +12,7 @@ needs_design: true  # the choice is who words a refusal the framework raises nat
 risk: low
 impact: behavior
 severity: minor
+blocked_by: [Q-12]  # who words a refusal the host raises natively is one of the question's options
 introduced_by: [PR-5, PR-13, PR-26, BUG-179]  # the argparse, click and cyclopts adapters, typer on click's seam; BUG-179 for element flags
 ---
 

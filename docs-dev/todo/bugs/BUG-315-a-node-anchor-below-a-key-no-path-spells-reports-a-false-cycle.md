@@ -8,7 +8,8 @@ effort: M  # the design pass: may a constant subscript of such a key spell a seg
 needs_design: true
 risk: high  # the expression engine, on every channel
 impact: behavior  # an anchor that fails today resolves
-severity: major  # a valid reference fails loudly, and a date or None key has no absolute spelling to fall back on
+severity: minor  # capped by reach; the symptom alone is major: a valid reference fails loudly, and a date or None key has no absolute spelling to fall back on
+exotic: true  # three or more advanced features meeting: a node anchor, below a dict key no path spells (a date, None), read by a reference
 introduced_by: [BUG-127]  # spelled an anchor's position back as an expression, which reads no such key
 ---
 
