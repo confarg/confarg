@@ -281,6 +281,8 @@ def _split(
     lower: dict[str, Any] = {}
     higher: dict[str, Any] = {}
     for name, child in zip(node.names, node.children, strict=True):
+        if name not in value:
+            continue  # a TypedDict's absent key, which neither layer holds
         choices = ["lower", "upper"]
         if child.shape is Shape.STRUCT:
             choices.append("both")

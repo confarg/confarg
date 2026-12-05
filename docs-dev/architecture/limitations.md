@@ -128,6 +128,12 @@ A field default is the layer below every source only where the class declares it
   Declare the variant that should win first, or tag the items ([types](types/construction.md#an-ambiguity-met-inside-a-variant-ends-the-walk)); no spelling selects the dict variant itself yet ([FEAT-62](../todo/features/FEAT-62-a-cast-selects-a-collection-variant-of-a-union.md)).
 - Where declaration order breaks a tie (two `Enum`s of one rank sharing a value, the struct fallback, a tag's first binding), a union inside a subscript typing caches (`Optional[...]`, `Annotated[...]`, a generic class) follows the order of the first equal spelling the process created: `Optional[Union[Paint, Color]]` reads `'red'` as `Color.RED` once any annotation wrote `Optional[Union[Color, Paint]]` ([types](types/introspection.md#a-unions-order-is-the-one-typing-hands-back)).
 - A tag names a class, not its arguments: under `Any` or a bare generic field, a tagged generic class reads its parameters' defaults, else `Any` ([types](types/introspection.md#a-tag-binds-the-class-it-names-through-its-bases)).
+- A class key at a TypedDict field names that TypedDict alone: a TypedDict extending it (`class Sub(Base)`) is refused there, though a type checker accepts it, since the dict it builds carries no class to dump back ([design decisions](design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-class-key-names-the-typeddict-itself)).
+
+## TypedDicts
+
+- A TypedDict reads closed: a key it does not declare is refused, and `extra_items` (PEP 728) is not read (FEAT-72) ([design decisions](design-decisions/a-typeddict-is-a-struct-of-its-keys.md#not-read-yet)).
+- A TypedDict declaring a key that is no Python name or is a keyword (`class`, `Content-Type`, `x.y`, only its functional form can) is refused wherever it is read ([design decisions](design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-key-is-a-python-name)).
 
 ## Callables and serialization
 

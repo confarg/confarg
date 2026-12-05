@@ -65,6 +65,7 @@ from confarg._types import (
     _is_set,
     _is_struct,
     _is_type_ref,
+    _is_typeddict,
     _is_union,
     _is_varlen_collection,
     _KeywordOfAParameterError,
@@ -84,6 +85,7 @@ from confarg._types import (
     _struct_defaults,
     _struct_fields,
     _struct_member_names,
+    _struct_omissible,
     _struct_required,
     _tagged_struct,
     _tuple_types,
@@ -1003,12 +1005,15 @@ def _construct_struct(tp: Any, data: MergeDict, path: FieldPath) -> Any:
         var = _var_params(tp).keyword
         raise TypeCoercionError.unknown_fields(extra, tp.__name__, _spell_field_path(path), sorted(flds), var)
 
+    omissible = _struct_omissible(tp)
     for name, ft in flds.items():
         fp = (*path, name)
         if name in data:
             kwargs[name] = construct(ft, data[name], path=fp)
         elif name in defs:
             kwargs[name] = defs[name]
+        elif name in omissible:
+            continue
         elif builds_from_nothing(ft):
             kwargs[name] = build_from_nothing(lambda ft=ft, fp=fp: _construct_struct(ft, {}, fp), ft, fp)
         else:
@@ -1918,6 +1923,12 @@ def _construct_by_class_path(tp: type, data: MergeDict, path: FieldPath) -> Any:
     tag = data[_defaults.CLASS_KEY]
     cls = _import_class_by_path(tag, _spell_field_path(path))
     bound = _tagged_struct(cls, tp)
+    if bound is None and _is_typeddict(tp):
+        raise TypeCoercionError.tag_names_another_than_the_typeddict(
+            tag,
+            dotted_name(_class_of(tp)),
+            _spell_field_path(path),
+        )
     if bound is None:
         call = _defaults.CALL_KEY
         # A parameterized field names its arguments: the class may subclass its class, but never be one bound so.

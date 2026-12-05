@@ -12,6 +12,7 @@ import functools
 import inspect
 import itertools
 import json
+import keyword
 import types
 import typing
 import weakref
@@ -44,12 +45,12 @@ from typing import (
     get_args,
     get_origin,
     get_type_hints,
-    is_typeddict,
 )
 
 from confarg import _defaults
 from confarg._listops import _list_index
 from confarg._registry import LEAF_COERCIONS
+from confarg.exceptions import ConfargError
 
 type TagPolicy = Literal["auto", "always"]
 
@@ -235,10 +236,12 @@ def _per_class_cache[R](fn: Callable[[Any], R]) -> Callable[[Any], R]:
 
 
 def _resolve_type(tp: Any) -> Any:
-    """Unwrap the TypeAliasType, Annotated, Final and NewType wrappers, nested in any order.
+    """Unwrap the TypeAliasType, Annotated, Final, NewType and TypedDict key qualifier wrappers, nested in any order.
 
     ``Final[T]`` is ``T`` to every walk, and a bare ``Final`` is ``Any``: the qualifier says
-    the attribute is not reassigned, which no channel, merge or construction step reads. A
+    the attribute is not reassigned, which no channel, merge or construction step reads.
+    ``Required``, ``NotRequired`` and ``ReadOnly`` are ``T`` too: whether a key may be left out
+    is :func:`_typeddict_optional_keys`'s to read, and a built dict is not reassigned. A
     ``NewType`` is its supertype: at runtime its values are the supertype's. ``None`` is
     ``NoneType``, as PEP 484 reads it: ``type N = None`` keeps the value ``None``.
 
@@ -256,7 +259,7 @@ def _resolve_type(tp: Any) -> Any:
     while True:
         if _is_type_alias(tp):
             tp = tp.__value__
-        elif get_origin(tp) is Annotated or get_origin(tp) is Final:
+        elif (origin := get_origin(tp)) is Annotated or origin is Final or _is_key_qualifier(origin):
             tp = get_args(tp)[0]
         elif isinstance(tp, NewType):
             tp = tp.__supertype__
@@ -575,7 +578,7 @@ def _subclassed_builtin(cls: Any) -> type | None:
     """
     if not isinstance(cls, type) or cls in _BUILTIN_BASES or cls is bool:
         return None
-    if dataclasses.is_dataclass(cls) or _is_namedtuple(cls) or is_typeddict(cls) or issubclass(cls, enum.Enum):
+    if dataclasses.is_dataclass(cls) or _is_namedtuple(cls) or _is_typeddict(cls) or issubclass(cls, enum.Enum):
         return None
     return next((base for base in _BUILTIN_BASES if issubclass(cls, base)), None)
 
@@ -848,6 +851,10 @@ def _tagged_struct(cls: Any, declared: Any) -> Any:
         docs-dev/architecture/types/introspection.md#a-tag-binds-the-class-it-names-through-its-bases
     """
     target = _class_of(_resolve_type(declared))
+    if _is_typeddict(target) or _is_typeddict(cls):
+        # A TypedDict extends another structurally, never as a runtime subclass, which
+        # issubclass refuses to test: a tag names the TypedDict a node declares, or none.
+        return declared if cls is target else None
     if not (isinstance(cls, type) and isinstance(target, type) and issubclass(cls, target)):
         return None
     if target is declared:
@@ -1112,6 +1119,96 @@ def _is_namedtuple(tp: Any) -> bool:
     """True if tp is a namedtuple class (collections.namedtuple or typing.NamedTuple), or a parameterized one."""
     tp = _class_of(tp)
     return isinstance(tp, type) and issubclass(tp, tuple) and hasattr(tp, "_fields") and hasattr(tp, "_make")
+
+
+def _is_typeddict(tp: Any) -> bool:
+    """True if *tp* is a ``TypedDict`` class, ``typing``'s or ``typing_extensions``'s, or a parameterized one.
+
+    Tested by the metaclass's name, as :func:`_is_type_alias` tests an alias: before 3.15,
+    ``typing_extensions`` builds its TypedDicts with a metaclass of its own, which
+    ``typing.is_typeddict`` does not know.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-typeddict-is-a-struct-of-its-keys
+    """
+    cls = _class_of(tp)
+    return isinstance(cls, type) and type(cls).__name__ == "_TypedDictMeta"
+
+
+#: The qualifiers a TypedDict's key annotation may wrap its type in, by name, ``typing``'s and ``typing_extensions``'s.
+_KEY_QUALIFIERS = frozenset({"Required", "NotRequired", "ReadOnly"})
+
+
+def _key_qualifier(tp: Any) -> str | None:
+    """Return the name of the TypedDict key qualifier *tp* is (``NotRequired`` for ``NotRequired[int]``), else None."""
+    origin = get_origin(tp)
+    return origin._name if _is_key_qualifier(origin) else None
+
+
+def _is_key_qualifier(origin: Any) -> bool:
+    """True if *origin*, an annotation's ``get_origin``, is ``Required``, ``NotRequired`` or ``ReadOnly``."""
+    return getattr(origin, "_name", None) in _KEY_QUALIFIERS
+
+
+def _typeddict_keys(cls: type) -> list[inspect.Parameter]:
+    """Return the keyword-only parameters calling the TypedDict *cls* takes, one per key, unannotated.
+
+    A type checker reads ``TD(a=1)`` so (PEP 589), and every struct question reads a TypedDict
+    through them. Its keys are inherited ones first, in declaration order.
+
+    Raises:
+        ConfargError: If a key is no Python name, or is a keyword, which no other struct's
+            member can be: the class key ``class`` among them.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-key-is-a-python-name
+    """
+    params = []
+    for key in cls.__annotations__:
+        if not key.isidentifier() or keyword.iskeyword(key):
+            raise ConfargError.typeddict_key_is_no_name(cls.__qualname__, key)
+        params.append(inspect.Parameter(key, inspect.Parameter.KEYWORD_ONLY))
+    return params
+
+
+def _typeddict_optional_keys(tp: Any) -> frozenset[str]:
+    """Return the keys of the TypedDict *tp* a value may leave out, which no default fills.
+
+    ``__optional_keys__`` corrected by the qualifier each resolved annotation spells, so a
+    postponed ``NotRequired`` is read; where the annotations do not resolve, the class's own
+    answer stands.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#an-absent-key-stays-absent
+    """
+    cls = _class_of(tp)
+    try:
+        return _annotated_optional_keys(cls)
+    except _UnresolvedHintsError:
+        return frozenset(cls.__optional_keys__)
+
+
+@_per_class_cache
+def _annotated_optional_keys(cls: Any) -> frozenset[str]:
+    """Return :func:`_typeddict_optional_keys` of the TypedDict *cls* when every annotation resolves, cached per class.
+
+    Raises:
+        _UnresolvedHintsError: If an annotation does not resolve (nothing is cached).
+    """
+    optional = set(cls.__optional_keys__)
+    hints = _type_hints(cls, include_extras=True, owner=cls)
+    for key, hint in hints.items():
+        qualifiers = set()
+        wrapped = hint
+        while (qualifier := _key_qualifier(wrapped)) is not None or get_origin(wrapped) is Annotated:
+            if qualifier is not None:
+                qualifiers.add(qualifier)
+            wrapped = get_args(wrapped)[0]
+        if "NotRequired" in qualifiers:
+            optional.add(key)
+        elif "Required" in qualifiers:
+            optional.discard(key)
+    return frozenset(optional)
 
 
 class _UnresolvedHintsError(Exception):
@@ -1548,7 +1645,7 @@ def _is_plain_class(tp: Any) -> bool:
     # It is not a struct; _type_kind names it ANY before asking any shape.
     if tp is Any or not isinstance(tp, type):
         return False
-    if _is_dc(tp):
+    if _is_dc(tp) or _is_typeddict(tp):
         return False
     if tp in _PLAIN_CLASS_BUILTINS or tp.__module__ == "builtins":
         return False
@@ -1820,11 +1917,17 @@ def _constructor_parameters(tp: type) -> tuple[list[inspect.Parameter], Any]:
     Raises:
         ValueError: If the signature cannot be read, or the class is built by a C ``__new__``.
         TypeError: If the signature cannot be read.
+        ConfargError: If a TypedDict declares a key that is no Python name or is a keyword.
+
+    A TypedDict takes a keyword per key, declared by the class itself, whose annotations
+    type them (:func:`_typeddict_keys`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-structs-members-are-its-constructors-parameters.md#which-signature-is-read
         docs-dev/architecture/design-decisions/a-structs-members-are-its-constructors-parameters.md#a-class-built-by-a-c-__new__-reads-no-signature
     """
+    if _is_typeddict(tp):
+        return _typeddict_keys(tp), tp
     if tp.__init__ is not object.__init__:
         constructor = tp.__init__
     elif tp.__new__ is not object.__new__:
@@ -1853,6 +1956,8 @@ def _init_params(tp: Any) -> _InitParams:
     Raises:
         ValueError: If the signature cannot be read (nothing is cached).
         TypeError: If the signature cannot be read (nothing is cached).
+        ConfargError: If a TypedDict declares a key that is no Python name or is a keyword
+            (nothing is cached).
 
     Dev Notes:
         docs-dev/architecture/types/introspection.md#introspection-is-cached-per-class
@@ -2000,7 +2105,7 @@ def _var_params(tp: Any) -> _VarParams:
 
 
 def _is_struct(tp: Any) -> bool:
-    """True if tp is a dataclass or a plain class, one taking nothing included, or a parameterized generic one."""
+    """True if tp is a dataclass, a TypedDict or a plain class, one taking nothing included, or a generic one bound."""
     tp = _class_of(_resolve_type(tp))
     return isinstance(tp, type) and _is_struct_class(tp)
 
@@ -2012,7 +2117,7 @@ def _is_struct_class(cls: type) -> bool:
     Dev Notes:
         docs-dev/architecture/types/introspection.md#introspection-is-cached-per-class
     """
-    return _is_dc(cls) or _is_plain_class(cls)
+    return _is_dc(cls) or _is_typeddict(cls) or _is_plain_class(cls)
 
 
 def _struct_subclasses(tp: Any) -> list[Any]:
@@ -2060,6 +2165,8 @@ def _demands_tag(tp: Any) -> bool:
 
 def _struct_fields(tp: Any) -> Mapping[str, Any]:
     """Return {name: type} for the members every channel sets on a struct: its constructor's parameters, read-only.
+
+    A TypedDict's are its keys (:func:`_typeddict_keys`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-structs-members-are-its-constructors-parameters.md#a-structs-members-are-its-constructors-parameters
@@ -2175,9 +2282,21 @@ def _struct_defaults(tp: Any) -> dict[str, Any]:
 def _struct_required(tp: Any) -> frozenset[str]:
     """Return the names of a struct's members that have no default, building none of the defaults.
 
-    The members :func:`_struct_defaults` leaves out, without calling a ``default_factory``.
+    The members :func:`_struct_defaults` leaves out, without calling a ``default_factory``,
+    and that a value may not leave out (:func:`_struct_omissible`).
     """
-    return _init_params(tp).required
+    return _init_params(tp).required - _struct_omissible(tp)
+
+
+def _struct_omissible(tp: Any) -> frozenset[str]:
+    """Return the members of struct *tp* a value may leave out with no default filling them: absent, they stay absent.
+
+    A TypedDict's keys that are not required; no other struct has any.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#an-absent-key-stays-absent
+    """
+    return _typeddict_optional_keys(tp) if _is_typeddict(tp) else frozenset()
 
 
 def _struct_declared_defaults(tp: Any) -> dict[str, Any]:

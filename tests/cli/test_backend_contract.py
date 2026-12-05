@@ -34,10 +34,25 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum, Flag, IntEnum, StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, NamedTuple, NewType, Protocol, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    NamedTuple,
+    NewType,
+    NotRequired,
+    Protocol,
+    Required,
+    TypedDict,
+    Unpack,
+    runtime_checkable,
+)
 from uuid import UUID
 
 import pytest
+import typing_extensions
 
 import confarg
 import confarg.cli._build as build_mod
@@ -13690,3 +13705,158 @@ class TestAVariantsChoicesGateNoOtherVariant:
         """``--v.kind`` is no Enum gate once another variant reads it as text or a Flag."""
         argv = ["--v.class", dotted_name(cls), "--v.kind", token]
         assert loader.load(_KindVariants, argv=argv, env={}).v == cls(kind=expected)
+
+
+class _TdLimits(TypedDict):
+    """A TypedDict field's keys: one required, one ``NotRequired`` (postponed, so read off the resolved hints)."""
+
+    cpu: int
+    mem: NotRequired[str]
+
+
+class _TdPartial(TypedDict, total=False):
+    """A TypedDict whose keys are all optional but one ``Required``."""
+
+    a: int
+    b: Required[str]
+
+
+class _TdMoreLimits(_TdLimits):
+    """A TypedDict extending ``_TdLimits``."""
+
+    gpu: int
+
+
+class _TdPage[T](TypedDict):
+    """A generic TypedDict."""
+
+    items: list[T]
+
+
+class _TdExt(typing_extensions.TypedDict):
+    """A ``typing_extensions`` TypedDict, with its ``ReadOnly`` and ``NotRequired``."""
+
+    cpu: typing_extensions.ReadOnly[int]
+    mem: typing_extensions.NotRequired[str]
+
+
+@dataclass
+class _TdDc:
+    """A dataclass variant beside a TypedDict one."""
+
+    x: int
+
+
+@dataclass
+class _WithTd:
+    """A TypedDict field, an optional one, a union of a dataclass and a TypedDict, a generic and an extension one."""
+
+    limits: _TdLimits
+    partial: _TdPartial | None = None
+    u: _TdDc | _TdLimits | None = None
+    page: _TdPage[int] | None = None
+    ext: _TdExt | None = None
+
+
+class _TdKwargs:
+    """A class whose ``**kwargs`` is a TypedDict (PEP 692)."""
+
+    def __init__(self, a: int, **kw: Unpack[_TdLimits]) -> None:
+        self.a = a
+        self.kw = kw
+
+
+@dataclass
+class _WithTdKwargs:
+    """A struct field whose class takes ``**kw: Unpack[_TdLimits]``."""
+
+    k: _TdKwargs
+
+
+_TdClassKey = TypedDict("_TdClassKey", {"class": str, "level": int})  # 'class' is no class-syntax key
+
+
+@dataclass
+class _WithTdClassKey:
+    """A TypedDict declaring the class key."""
+
+    t: _TdClassKey
+
+
+class TestATypedDictIsAStructOfItsKeys:
+    """A TypedDict reads as a struct whose members are its keys, built as a plain dict, on every front-end (FEAT-45)."""
+
+    def test_each_key_is_set_by_its_flag(self, loader: ConfargLoader) -> None:
+        """``--limits.cpu 3`` is typed by the key's annotation; an absent ``NotRequired`` key stays absent."""
+        assert loader.load(_WithTd, argv=["--limits.cpu", "3"], env={}).limits == {"cpu": 3}
+        cfg = loader.load(_WithTd, argv=["--limits.cpu", "3", "--limits.mem", "2G"], env={})
+        assert cfg.limits == {"cpu": 3, "mem": "2G"}
+        assert type(cfg.limits) is dict
+
+    def test_a_key_is_set_by_its_variable(self, loader: ConfargLoader) -> None:
+        """``APP_LIMITS__CPU=3`` reaches the key as its flag does."""
+        cfg = loader.load(_WithTd, argv=[], env={"APP_LIMITS__CPU": "3"}, env_prefix="APP_")
+        assert cfg.limits == {"cpu": 3}
+
+    def test_a_whole_json_value_is_read_key_by_key(self, loader: ConfargLoader) -> None:
+        """``--limits '{"cpu": 3}'`` is the TypedDict's keys, as a struct's whole value is."""
+        assert loader.load(_WithTd, argv=["--limits", '{"cpu": 3}'], env={}).limits == {"cpu": 3}
+
+    def test_a_missing_required_key_offers_its_flag(self, loader: ConfargLoader) -> None:
+        """A required key nothing sets is a missing field, ``Required`` inside a ``total=False`` one too."""
+        with pytest.raises(MissingFieldError, match=re.escape("--partial.b")):
+            loader.load(_WithTd, argv=["--limits.cpu", "1", "--partial.a", "2"], env={})
+        cfg = loader.load(_WithTd, argv=["--limits.cpu", "1", "--partial.b", "x"], env={})
+        assert cfg.partial == {"b": "x"}
+
+    def test_an_undeclared_key_is_refused(self, loader: ConfargLoader) -> None:
+        """A key the TypedDict does not declare is unknown, as a struct's is."""
+        with pytest.raises((UnknownArgumentError, SystemExit)):
+            loader.load(_WithTd, argv=["--limits.cpu", "1", "--limits.gpu", "2"], env={})
+        with pytest.raises(TypeCoercionError, match=re.escape("Unknown field(s) ['gpu'] for _TdLimits at 'limits'")):
+            loader.load(_WithTd, argv=["--limits", '{"cpu": 1, "gpu": 2}'], env={})
+
+    def test_a_union_reads_it_by_its_keys_or_its_class_key(self, loader: ConfargLoader) -> None:
+        """Beside a dataclass, the keys select the TypedDict, and a class key naming it does too."""
+        base = ["--limits.cpu", "1"]
+        assert loader.load(_WithTd, argv=[*base, "--u.cpu", "2"], env={}).u == {"cpu": 2}
+        assert loader.load(_WithTd, argv=[*base, "--u.x", "2"], env={}).u == _TdDc(2)
+        argv = [*base, "--u.class", dotted_name(_TdLimits), "--u.cpu", "2"]
+        assert loader.load(_WithTd, argv=argv, env={}).u == {"cpu": 2}
+
+    def test_a_class_key_names_no_other_typeddict(self, loader: ConfargLoader) -> None:
+        """A class key at a TypedDict field names that TypedDict alone, not even one extending it."""
+        value = json.dumps({"class": dotted_name(_TdMoreLimits), "cpu": 1, "gpu": 2})
+        message = f"Class '{dotted_name(_TdMoreLimits)}' at 'limits' is not {dotted_name(_TdLimits)}:"
+        with pytest.raises(TypeCoercionError, match=re.escape(message)):
+            loader.load(_WithTd, argv=["--limits", value], env={})
+
+    def test_a_generic_typeddict_reads_its_bound_parameters(self, loader: ConfargLoader) -> None:
+        """``_TdPage[int]`` types its ``list[T]`` key as ``list[int]``."""
+        cfg = loader.load(_WithTd, argv=["--limits.cpu", "1", "--page.items", "[1, 2]"], env={})
+        assert cfg.page == {"items": [1, 2]}
+
+    def test_a_typing_extensions_typeddict_reads_alike(self, loader: ConfargLoader) -> None:
+        """A ``typing_extensions`` TypedDict, ``ReadOnly`` and ``NotRequired`` keys included, reads as ``typing``'s."""
+        cfg = loader.load(_WithTd, argv=["--limits.cpu", "1", "--ext.cpu", "2"], env={})
+        assert cfg.ext == {"cpu": 2}
+
+    def test_a_typeddict_root(self, loader: ConfargLoader) -> None:
+        """A TypedDict target loads as the dict of its keys."""
+        assert loader.load(_TdLimits, argv=["--cpu", "4"], env={}) == {"cpu": 4}
+
+    def test_an_unpacked_kwargs_is_typed_key_by_key(self, loader: ConfargLoader) -> None:
+        """``**kw: Unpack[TD]`` is a ``TD`` member: ``--k.kw.cpu 2`` reaches the constructor as an int."""
+        cfg = loader.load(_WithTdKwargs, argv=["--k.a", "1", "--k.kw.cpu", "2"], env={})
+        assert (cfg.k.a, cfg.k.kw) == (1, {"cpu": 2})
+
+    def test_a_key_no_member_can_be_refuses_the_typeddict(self, loader: ConfargLoader) -> None:
+        """A key spelled ``class`` is the class key on every node, so the TypedDict declaring it is refused."""
+        with pytest.raises(ConfargError, match=re.escape("declares the key 'class'")):
+            loader.load(_WithTdClassKey, argv=["--t.level", "1"], env={})
+
+    def test_help_lists_each_key(self, populating_loader: ConfargLoader) -> None:
+        """Registration lists a flag per key, as it lists a struct's fields."""
+        flags = populating_loader.registered_flags(_WithTd)
+        assert flags is not None
+        assert {"limits.cpu", "limits.mem"} <= flags

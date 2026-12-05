@@ -9,7 +9,7 @@ An entry carrying `needs_design: true` is an unvetted idea: it has no design yet
 **The surface is frozen until the [release gate](../README.md#release-gate) is met.**
 A feature that adds a type kind, a channel, a front-end, a file format or an in-band spelling to what confarg reads is not proposed, picked or scheduled by an agent before then, whatever its severity: each one multiplies the cells every other feature must be decided for ([why](../../architecture/design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity)).
 The maintainer may ask for any of them at any time; a ticket asked for is worked on like any other.
-Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, FEAT-53, FEAT-54, FEAT-57, FEAT-59, FEAT-62, FEAT-63 and FEAT-70; the rule decides, not this list.
+Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, FEAT-57, FEAT-59, FEAT-62, FEAT-63, FEAT-70 and FEAT-72; the rule decides, not this list.
 
 <!-- tickets:start -->
 
@@ -37,6 +37,7 @@ Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, F
 | [FEAT-68 — A tag's refusal names each binding's reason](FEAT-68-a-tags-refusal-names-each-bindings-reason.md) | minor |  | M | medium | behavior |
 | [FEAT-69 — Users have no page saying what confarg does not support](FEAT-69-users-have-no-page-saying-what-confarg-does-not-support.md) | minor |  | M | low | none |
 | [FEAT-71 — The differential suite draws no index patch in a layer above](FEAT-71-the-differential-suite-draws-no-index-patch-in-a-layer-above.md) | minor |  | M | low | none |
+| [FEAT-72 — A TypedDict's `extra_items` are read as its type](FEAT-72-a-typeddicts-extra-items-are-read-as-its-type.md) | minor |  | M | medium | behavior |
 | [FEAT-1 — Uneven shell-completion coverage](FEAT-1-uneven-shell-completion-coverage.md) | minor |  | L | low | behavior |
 | [FEAT-6 — `Annotated` field metadata read by all three channels](FEAT-6-annotated-field-metadata.md) | minor |  | L | medium | behavior |
 | [FEAT-9 — A `confarg check` command to validate a configuration against a target](FEAT-9-confarg-check-command.md) | minor |  | L | low | behavior |
@@ -45,7 +46,6 @@ Today that holds FEAT-2, FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-45, FEAT-50, F
 | [FEAT-21 — Expression functions supplied by the application](FEAT-21-app-supplied-expression-functions.md) | minor |  | L | high | behavior |
 | [FEAT-22 — The process environment as an expression namespace](FEAT-22-environment-namespace-in-expressions.md) | minor |  | L | high | behavior |
 | [FEAT-35 — Let `${...}` read a `call:` result](FEAT-35-expressions-read-call-results.md) | minor |  | L | high | behavior |
-| [FEAT-45 — `TypedDict` fields](FEAT-45-typeddict-fields.md) | minor |  | L | high | behavior |
 | [FEAT-47 — A confarg object holding the target and its sources](FEAT-47-a-confarg-object-holding-the-target-and-its-sources.md) | minor |  | L | low | behavior |
 | [FEAT-62 — A cast selects a collection variant of a union](FEAT-62-a-cast-selects-a-collection-variant-of-a-union.md) | minor |  | L | medium | behavior |
 | [FEAT-23 — A post-resolve transform layer](FEAT-23-post-resolve-transform-layer.md) | minor |  | XL | high | config |

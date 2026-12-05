@@ -12,6 +12,7 @@ inspect.Parameter("class", ...)         -> ValueError: 'class' is not a valid pa
 ```
 
 A Protocol's members come from its class body, which cannot spell `class` either.
+A TypedDict's functional form can, and confarg refuses one that does ([a TypedDict is a struct of its keys](a-typeddict-is-a-struct-of-its-keys.md#a-key-is-a-python-name)).
 `type` was rejected as a common field name.
 Cost: unusual for users expecting `type`, and reads slightly oddly in files.
 
@@ -37,9 +38,9 @@ Rejected:
   It fits a union of structs, but not the opener of a lone `Callable` or `Any`, which has no class of its own to carry the option.
 - **A process-wide setting.**
   It is global state: two libraries in one process configuring with confarg would disagree.
-- **Keep the shadowed-key machinery dormant until FEAT-45.**
+- **Keep the shadowed-key machinery dormant for a TypedDict.**
   Nothing reachable would exercise it, so its tests could only call internals.
-  A TypedDict accepts a `class` key (`TypedDict("T", {"class": str})`), but is no struct yet: FEAT-45's design pass chooses between refusing that key, the way Hydra and jsonargparse reserve theirs everywhere, and bringing a real-field-wins rule back for it.
+  A TypedDict accepts a `class` key (`TypedDict("T", {"class": str})`); FEAT-45 refuses such a TypedDict, the way Hydra and jsonargparse reserve their key everywhere, rather than bring a real-field-wins rule back for it ([a TypedDict is a struct of its keys](a-typeddict-is-a-struct-of-its-keys.md#a-key-is-a-python-name)).
 - **Keep "union tag" as the internal name.**
   Less churn, but two names for one key, and the internal name describes the narrowest of its roles.
 

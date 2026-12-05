@@ -30,7 +30,7 @@ Nesting keeps the one rule that makes a typo an error: a key is a parameter's na
 
 ## An unpacked TypedDict is the member
 
-`**kwargs: Unpack[TD]` makes `kwargs` itself a `TD`, as PEP 692 reads it, not a mapping of `TD` values, so the member is `TD` and reads as a `TD` field does: until FEAT-45 gives a `TypedDict` its keys, it is refused as a `TD` field is.
+`**kwargs: Unpack[TD]` makes `kwargs` itself a `TD`, as PEP 692 reads it, not a mapping of `TD` values, so the member is `TD` and reads as a `TD` field does, key by key ([a TypedDict is a struct of its keys](a-typeddict-is-a-struct-of-its-keys.md#a-typeddict-is-a-struct-of-its-keys)): `--k.kwargs.depth 3` hands the constructor the int `3`.
 The same reading of `*args: *tuple[int, str]` (PEP 646) is open as BUG-356.
 
 Rejected:
@@ -38,6 +38,6 @@ Rejected:
 - **Flat extra keys on both routes** (`{a: 1, b: 2}`, `--k.b 2`), as a call site spells them and as pydantic's `validate_call` and a model's typed `__pydantic_extra__` read them (run: `validate_call(f)(a=1, b='2')` gives `{'b': 2}`), and as Hydra's `instantiate` passes every key beside `_target_`.
   A struct with `**kwargs` would then take any typo as an extra key, argv and `--help` would need names no signature lists, and a key spelled like the parameter (`kwargs: …`) would change meaning.
 - **Keeping both readings and typing the flat one**: it closes the silent `str`, but one signature keeps two spellings depending on the opener that reaches it.
-- **An untyped `dict[str, Any]` for `Unpack[TD]` until FEAT-45**: it keeps loading, but hands an argv token to the callee as a `str`, the defect this decision closes.
+- **An untyped `dict[str, Any]` for `Unpack[TD]`**: it keeps loading, but hands an argv token to the callee as a `str`, the defect this decision closes.
 
 Precedent: jsonargparse 4.53 (run) refuses an extra key in `init_args` (`Option 'b' is not accepted`) and `--k.kwargs` alike, and takes extras under a separate reserved key, `dict_kwargs: {b: x}`, passed untyped; confarg nests under the parameter's own name instead, which needs no reserved word, and types the values.
