@@ -10,7 +10,6 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 | Ticket | Severity | Blocked by | Effort | Risk | Impact | Introduced by |
 |---|---|---|---|---|---|---|
 | [BUG-345 — A token after a JSON-array append is dropped on argparse and cyclopts](BUG-345-a-token-after-a-json-array-append-is-dropped-on-argparse-and-cyclopts.md) | critical |  | S | medium | config | PR-72 |
-| [BUG-347 — cyclopts accepts a delete flag with an `=` value](BUG-347-cyclopts-accepts-a-delete-flag-with-an-equals-value.md) | critical |  | S | medium | config | PR-72 |
 | [BUG-327 — An argv scalar cast leaves its expression unresolved](BUG-327-an-argv-scalar-cast-leaves-its-expression-unresolved.md) | critical |  | M | high | config | PR-50 |
 | [BUG-331 — A tag's later binding reads a key as the first binding types it](BUG-331-a-tags-later-binding-reads-a-key-as-the-first-binding-types-it.md) | critical |  | M | high | config | FEAT-13 |
 | [BUG-332 — A token the host framework bound as a value is read again as a confarg flag](BUG-332-a-token-the-host-bound-as-a-value-is-read-again-as-a-confarg-flag.md) | critical |  | M | medium | config | PR-72, REF-72 |

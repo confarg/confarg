@@ -988,7 +988,8 @@ class _EqValue(str):
 
     Shape alone cannot tell ``--x`` the value from ``--x`` the flag, so the one token
     whose position already proved it is a value carries that proof forward.
-    :func:`_looks_like_flag` is the only reader; every consumption site rewraps the
+    :func:`_looks_like_flag` reads it, and so does :func:`_parse_cli`'s host mode, which
+    never leaves one to the host as a positional; every consumption site rewraps the
     token (``_StrToken``, ``json.loads``, ``Path``), so the marker never reaches a
     merged dict.
 
@@ -2182,7 +2183,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             beside parameters of its own.  A token the host owns -- a positional or
             subcommand token no flag consumes, a flag outside *cli_prefix*, or, with no
             prefix, a flag whose first segment names no member of *target* -- is
-            skipped with its values instead of refused.  Everything in confarg's
+            skipped with its values instead of refused.  The value half of a confarg
+            flag's ``--key=value`` is that flag's, never the host's, so one the flag
+            does not take is refused as in vanilla.  Everything in confarg's
             namespace is parsed exactly as vanilla parses it, so the adapters' CLI
             channel is this loop's own output.
         host_binds_run: Asked of a flag's path and the type it consumed for when the
@@ -2230,7 +2233,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     while i < len(argv):
         token = argv[i]
         if not _looks_like_flag(token):
-            if host_parsed:
+            # The value half of a `--key=value` is that flag's by construction, never the host's:
+            # left over, it is the stray vanilla refuses (BUG-347).
+            if host_parsed and not (isinstance(token, _EqValue) and i and _looks_like_flag(argv[i - 1])):
                 i += 1  # a positional or subcommand token of the host's own
                 continue
             raise UnknownArgumentError.unexpected_positional(token)
