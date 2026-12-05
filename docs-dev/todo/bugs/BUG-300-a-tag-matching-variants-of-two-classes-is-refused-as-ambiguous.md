@@ -10,15 +10,16 @@ risk: high  # the naming walk types every channel's keys below a tag; a mistake 
 impact: behavior  # a refusal becomes a build
 severity: minor  # capped by reach; the symptom alone is major: a valid configuration is refused, and nothing in it can avoid the refusal
 exotic: true  # a type or a name chosen to collide: a class that subclasses two variants of the union it is read under
-blocked_by: [Q-13]  # whether a tag two variants admit builds or is refused is one of the question's cases
 introduced_by: [PR-5, FEAT-13]  # PR-5: a tag matching two variants is ambiguous; FEAT-13: one class's bindings tried in order
 ---
 
 # BUG-300 — A tag matching variants of two classes is refused as ambiguous
 
-A tag naming a class that two variants of a union admit is refused with `AmbiguousUnionError` when the variants are of different classes, even where both would build the very same object: `AB(A, B)` under `A | B`, or a class implementing two Protocol variants once [FEAT-57](../features/FEAT-57-protocol-typed-fields.md) lands (`Structural` under `Greeter | Named`).
+A tag naming a class that two variants of a union admit is refused with `AmbiguousUnionError` when the variants are of different classes, even where both would build the very same object: `AB(A, B)` under `A | B`, or a class implementing two Protocol variants once [FEAT-57](../features/FEAT-57-protocol-typed-fields.md) lands: `Buffer`, defining `read` and `write`, under `Reader | Writer`, which it satisfies without inheriting either.
 Two variants of one class are not refused: `Box[int] | Box[str]` with `{class: Box, item: 'x'}` tries `Box[int]`, which refuses `'x'`, then builds `Box[str]` (`_construct_bound_tag`).
 So "several bindings" has two answers by whether the variants share a class, and the configuration has no way to pick a variant the tag names already.
+
+The question this ticket waited on was answered with the status quo ([a union offers a mapping to every variant](../../architecture/design-decisions/a-union-offers-a-mapping-to-every-variant.md#a-union-offers-a-mapping-to-every-variant)): a tag two variant classes admit is a cell to fix on its own, as below.
 
 Three sites answer which bindings a tag selects, each its own way: construction groups them by variant class and refuses two classes, `_naming.named_variant` takes the first binding of one class and none for two, and `_default_layer._union` lays defaults only for exactly one binding.
 
