@@ -23,6 +23,10 @@ A token that spells a confarg flag ends up taken twice, once by the host and onc
   With `--name --host x`, the host gets `name='--host'` and the positional `x`, and confarg gets `host='x'`.
 - **A positional after `--`** on argparse, click and typer, which all honor the separator.
   With `-- --host y`, the host gets `rest=['--host', 'y']`, and confarg gets `host='y'`.
+- **A positional after an argparse `=` value**: argparse binds the text after `=` and nothing more ([whole-value flags](../../architecture/cli-adapters/whole-value-flags.md#whole-value-flags), BUG-75), so with a host positional the tokens that continue the run are the host's, while vanilla's loop continues the run over them.
+  With `--xs=1 2` on `xs: list[int]`, the host gets `rest=['2']`, and confarg gets `xs=[1, 2]` (second reproduction below).
+  This one is no flag read twice but a value: the loop learning what the host bound is the same fix.
+  BUG-345 already taught the loop the other half, that the token after such a run is not a stray to refuse there (`binds_equals_runs`).
 
 Vanilla is not affected, since it has no host. cyclopts was not checked: a host cannot add a positional to confarg's default command.
 The fix needs the loop to know what the host bound.
@@ -33,6 +37,9 @@ That is not evident:
 
 Related: [FEAT-17](../features/FEAT-17-end-of-options-separator.md), vanilla's own `--`, whose design pass has to agree with whatever the loop does with the host's `--`.
 A pre-parse refusal scan such as the one [BUG-96](BUG-96-a-bare-scalar-flag-exits-with-the-frameworks-own-error-on-the-adapters.md) would add on click reads argv the same way, so it would inherit this bug and not add a new one.
+
+Since BUG-347, a host-bound token spelling a confarg delete with an `=` value is refused instead of applied in silence: the loop reads `--xs-` as the delete, then meets the `1`, which a `--key=value` gives its flag and the loop no longer leaves to the host.
+So `-- --xs-=1` on argparse and click, and `--name --xs-=1` on click (whose `--name` takes the token), went from deleting `xs` with no word (the environment's `APP_XS=[5]` built `T(xs=[])`) to `Unexpected positional argument: '1'`: still wrong, since the host owns the token, but no longer silent.
 
 Origin: REF-72 (PR-274) replaced the adapters' collector, which read field values off the framework's parse result, with vanilla's loop over argv.
 That made the loop the only writer for every flag, and from then on it took a token the host had bound.
@@ -85,4 +92,70 @@ run(["--", "--host", "y"])
 #   argparse ['--', '--host', 'y'] host: {'rest': ['--host', 'y']} confarg: {'host': 'y'}
 #   click    ['--name', '--host', 'x'] host: {'name': '--host', 'rest': ('x',)} confarg: {'host': 'x'}
 #   click    ['--', '--host', 'y'] host: {'name': None, 'rest': ('--host', 'y')} confarg: {'host': 'y'}
+```
+
+The third mechanism, and BUG-347's effect on the first two (run at BUG-347's parent and at its child):
+
+```python
+import argparse
+from dataclasses import dataclass, field
+
+import click
+
+import confarg
+from confarg.cli.argparse import merge_namespace, populate_parser
+from confarg.cli.click import merge_context, populate_command
+
+
+@dataclass
+class T:
+    xs: list[int] = field(default_factory=list)
+
+
+def on_argparse(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("rest", nargs="*")
+    populate_parser(T, parser, argv=argv)
+    ns = parser.parse_args(argv)
+    try:
+        print("argparse", argv, "host:", {"rest": ns.rest}, "confarg:", merge_namespace(T, ns, argv=argv, env={}))
+    except confarg.exceptions.ConfargError as e:
+        print("argparse", argv, "host:", {"rest": ns.rest}, "confarg:", e)
+
+
+def on_click(argv: list[str]) -> None:
+    def callback(name: str | None, rest: tuple[str, ...]) -> None:
+        host = {"name": name, "rest": rest}
+        try:
+            print(
+                "click   ",
+                argv,
+                "host:",
+                host,
+                "confarg:",
+                merge_context(T, click.get_current_context(), argv=argv, env={}),
+            )
+        except confarg.exceptions.ConfargError as e:
+            print("click   ", argv, "host:", host, "confarg:", e)
+
+    cmd = click.Command("cli", callback=callback, params=[click.Option(["--name"]), click.Argument(["rest"], nargs=-1)])
+    populate_command(T, cmd, argv=argv)
+    cmd.main(argv, standalone_mode=False)
+
+
+on_argparse(["--xs=1", "2"])
+on_argparse(["--", "--xs-=1"])
+on_click(["--", "--xs-=1"])
+on_click(["--name", "--xs-=1"])
+
+# expected: confarg: {} on every line (the host bound those tokens)
+# actual, before BUG-347:
+#   argparse ['--xs=1', '2'] host: {'rest': ['2']} confarg: {'xs': [1, 2]}
+#   argparse ['--', '--xs-=1'] host: {'rest': ['--xs-=1']} confarg: {}
+#   click    ['--', '--xs-=1'] host: {'name': None, 'rest': ('--xs-=1',)} confarg: {}
+#   click    ['--name', '--xs-=1'] host: {'name': '--xs-=1', 'rest': ()} confarg: {}
+# actual, since BUG-347 (the first line unchanged):
+#   argparse ['--', '--xs-=1'] host: {'rest': ['--xs-=1']} confarg: Unexpected positional argument: '1'. All arguments must be named flags (e.g. --fieldname value).
+#   click    ['--', '--xs-=1'] host: {'name': None, 'rest': ('--xs-=1',)} confarg: Unexpected positional argument: '1'. All arguments must be named flags (e.g. --fieldname value).
+#   click    ['--name', '--xs-=1'] host: {'name': '--xs-=1', 'rest': ()} confarg: Unexpected positional argument: '1'. All arguments must be named flags (e.g. --fieldname value).
 ```
