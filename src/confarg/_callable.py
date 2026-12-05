@@ -25,13 +25,16 @@ from confarg._conformance import call_conforms
 from confarg._depth import MAX_DEPTH, Copies, refuse_overflow
 from confarg._import import _import_dotted, dotted_name, has_dotted_name, imports_back
 from confarg._types import (
+    _VARIADIC_KINDS,
+    _CallShape,
     _expected_call_signature,
     _is_struct,
+    _KeywordOfAParameterError,
     _PositionalGapError,
-    _PositionalParams,
     _resolve_type,
     _spell_type,
     _src_type,
+    _variadic_member_type,
 )
 from confarg.exceptions import (
     ConfargError,
@@ -41,6 +44,7 @@ from confarg.exceptions import (
     TypeCoercionError,
     _spell_field_path,
     _spelled_where,
+    var_keyword_hint,
 )
 
 
@@ -152,8 +156,9 @@ def target_parameter_types(path_str: str) -> dict[str, Any]:
     """Return the annotation of each parameter a dotted ``bind:`` or ``call:`` target takes, building nothing.
 
     The parameters :func:`_target_signature` lists, read from the object :func:`_hints_source`
-    names, as :func:`argument_types` reads them off a built target. A parameter with no
-    annotation is left out: its argument is read as ``Any``.
+    names, as :func:`argument_types` reads them off a built target, a ``*args`` or ``**kwargs``
+    as its member (:func:`_argument_members`). A parameter with no annotation is left out: its
+    argument is read as ``Any``.
 
     Raises:
         SymbolImportError: If *path_str* does not import.
@@ -162,32 +167,51 @@ def target_parameter_types(path_str: str) -> dict[str, Any]:
         NameError: If an annotation names nothing.
     """
     params = _target_signature(path_str).parameters
-    return _annotated_parameters(params, get_type_hints(_hints_source(_import_dotted(path_str))))
+    return _argument_members(params, get_type_hints(_hints_source(_import_dotted(path_str))))
 
 
 def argument_types(target: Any) -> dict[str, Any]:
     """Return the type each argument of the callable *target* under ``args`` is read as, by its name.
 
     The annotation of each parameter a caller fills, read from the object :func:`_hints_source`
-    names. A name it leaves out is read as ``Any``: one no annotation types, one ``**kwargs``
-    takes, and every one of a target whose signature or annotations cannot be read.
-    Construction builds an argument by it (:func:`_coerce_kwargs`) and the dump writes one by it
-    (:func:`_serialize_callable`), so an argument reads back as what it was written as.
+    names, and the member type of its ``*args`` and ``**kwargs`` (:func:`_argument_members`). A
+    name it leaves out is read as ``Any``: one no annotation types, every non-variadic one of a
+    target whose annotations cannot be read, and every one of a target whose signature cannot
+    be. Construction builds an argument by it
+    (:func:`_coerce_kwargs`) and the dump writes one by it (:func:`_serialize_callable`), so an
+    argument reads back as what it was written as.
 
     Dev Notes:
         docs-dev/architecture/callables.md#one-coercion-route
     """
     try:
         params = inspect.signature(target).parameters
+    except (ValueError, TypeError):
+        return {}
+    try:
         hints = get_type_hints(_hints_source(target))
     except (ValueError, TypeError, NameError, AttributeError):
-        return {}
-    return _annotated_parameters(params, hints)
+        hints = {}
+    return _argument_members(params, hints)
 
 
-def _annotated_parameters(params: Mapping[str, inspect.Parameter], hints: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the annotation in *hints* of each parameter in *params* a caller fills, the unannotated left out."""
-    return {p.name: hints[p.name] for p in _fillable_params(params) if p.name in hints}
+def _argument_members(params: Mapping[str, inspect.Parameter], hints: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the type of each member of *params* the annotations in *hints* type, by its name.
+
+    A parameter a caller fills is typed by its annotation, an unannotated one left out; a
+    ``*args`` or a ``**kwargs`` is always a member, typed as a struct reads it
+    (:func:`~confarg._types._variadic_member_type`), its values ``Any`` when unannotated.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
+    """
+    out: dict[str, Any] = {}
+    for p in params.values():
+        if p.kind in _VARIADIC_KINDS:
+            out[p.name] = _variadic_member_type(p.kind, _resolve_type(hints.get(p.name, Any)))
+        elif p.name in hints:
+            out[p.name] = hints[p.name]
+    return out
 
 
 def _maybe_bind_method(func: Any, path_str: str, where: str) -> Any:
@@ -417,28 +441,20 @@ def _unproducible_return(cls: type, callable_tp: Any) -> str | None:
     return ret.__qualname__
 
 
-def _acceptable_kwarg_names(params: Mapping[str, inspect.Parameter]) -> set[str] | None:
-    """Return the names *params* can be filled by keyword, or None when anything goes.
-
-    None means "unanswerable": a ``**kwargs`` parameter accepts every name, so no name
-    can be called invalid.
-    """
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
-        return None
-    return {p.name for p in _fillable_params(params)}
-
-
 def _unknown_argument_names(target: Any, names: Iterable[str]) -> tuple[list[str], set[str]]:
     """Return those of *names* the callable *target* takes no argument by, sorted, and the names it takes.
 
-    Nothing is unknown where *target* takes ``**kwargs`` or its signature cannot be read.
+    The names it takes are its parameters', ``*args`` and ``**kwargs`` included, each a member
+    of its own; nothing is unknown where the signature cannot be read.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
     """
     try:
-        valid = _acceptable_kwarg_names(inspect.signature(target).parameters)
+        params = inspect.signature(target).parameters
     except (ValueError, TypeError):
         return [], set()
-    if valid is None:
-        return [], set()
+    valid = set(params)
     return sorted(set(names) - valid), valid
 
 
@@ -447,7 +463,8 @@ def _coerce_kwargs(target: Any, kwargs: dict, ctx: _SpecContext, *, kind: str, s
 
     Shared by 'call', the class key (factory), and 'bind' kwargs: unknown keys raise, and
     each value is built through *ctx*, one key below its path, as the type
-    :func:`argument_types` reads it as.
+    :func:`argument_types` reads it as. Where the target takes ``**kwargs``, the refusal says
+    an extra keyword goes under it.
 
     Dev Notes:
         docs-dev/architecture/callables.md#one-coercion-route
@@ -456,6 +473,9 @@ def _coerce_kwargs(target: Any, kwargs: dict, ctx: _SpecContext, *, kind: str, s
     if invalid:
         where = _spelled_where(ctx.where)
         msg = f"Unknown {kind} {invalid} for {subject} at {where}. Valid parameters: {sorted(valid)}."
+        var = _CallShape.of(inspect.signature(target).parameters.values()).var.keyword
+        if var is not None:
+            msg += var_keyword_hint(subject, var, invalid[0])
         raise TypeCoercionError(msg)
     types = argument_types(target)
     return {k: ctx.at(k).construct(_resolve_type(types.get(k, Any)), v) for k, v in kwargs.items()}
@@ -464,12 +484,15 @@ def _coerce_kwargs(target: Any, kwargs: dict, ctx: _SpecContext, *, kind: str, s
 def _split_arguments(target: Any, kwargs: dict, ctx: _SpecContext) -> tuple[list[Any], dict[str, Any]]:
     """Return the built *kwargs* of a ``bind:`` or ``call:`` as the arguments *target* takes by position and by keyword.
 
-    :meth:`~confarg._types._PositionalParams.split` decides, so a positional-only parameter is
-    reached by name (BUG-156). A target whose signature cannot be read takes them all by keyword.
+    :meth:`~confarg._types._CallShape.arguments` decides, as it does for a struct's members, so
+    a positional-only parameter is reached by name (BUG-156), the ``*args`` list follows the
+    positional ones and the ``**kwargs`` mapping joins the keywords. A target whose signature
+    cannot be read takes them all by keyword.
 
     Raises:
-        TypeCoercionError: If a positional-only parameter before a set one is unset and has no
-            default, so that no call reaches the later one.
+        TypeCoercionError: If a positional parameter before a set positional-only one or a
+            non-empty ``*args`` is unset and has no default, so that no call reaches the later
+            one, or if a key under ``**kwargs`` names a parameter of its own.
 
     Dev Notes:
         docs-dev/architecture/callables.md#arguments-go-by-position-where-they-can
@@ -478,15 +501,14 @@ def _split_arguments(target: Any, kwargs: dict, ctx: _SpecContext) -> tuple[list
         sig = inspect.signature(target)
     except (ValueError, TypeError):
         return [], kwargs
+    subject = getattr(target, "__qualname__", None) or repr(target)
     try:
-        return _PositionalParams.of(sig.parameters.values()).split(kwargs)
+        return _CallShape.of(sig.parameters.values()).arguments(kwargs)
     except _PositionalGapError as e:
-        subject = getattr(target, "__qualname__", None) or repr(target)
-        msg = (
-            f"Positional-only parameter {e.unset!r} of {subject} at {_spelled_where(ctx.where)} is unset and has no"
-            f" default, so no call reaches {e.later!r} after it: set {e.unset!r} too."
-        )
-        raise TypeCoercionError(msg) from None
+        raise TypeCoercionError.positional_gap(e.unset, e.later, subject, ctx.where) from None
+    except _KeywordOfAParameterError as e:
+        where = ctx.at(e.var).at(e.name).where
+        raise TypeCoercionError.keyword_of_a_parameter(e.name, e.var, subject, where) from None
 
 
 def _resolve_call_kwargs(func: Any, kwargs: dict, ctx: _SpecContext) -> dict:
@@ -1034,10 +1056,13 @@ def _serialize_callable(value: Any, path: FieldPath, writer: _SpecWriter) -> str
 
 
 def _partial_arguments(value: functools.partial) -> dict[str, Any]:
-    """Return every argument the partial *value* holds, keyed by the parameter it fills.
+    """Return every argument the partial *value* holds, keyed by the member it fills.
 
-    The positional arguments are named by :func:`_named_partial_args`; the keywords are their
-    own names.
+    The inverse of :func:`_split_arguments`, so the partial reads back: the positional
+    arguments are named by the parameters they fill, those past them gathered under ``*args``
+    (:func:`_named_partial_args`); a keyword a parameter takes is its own name, any other is
+    gathered under ``**kwargs``. A target whose signature cannot be read keeps its keywords as
+    they are.
 
     Raises:
         ConfargError: If :func:`_named_partial_args` refuses a positional argument, or a keyword
@@ -1047,41 +1072,55 @@ def _partial_arguments(value: functools.partial) -> dict[str, Any]:
     Dev Notes:
         docs-dev/architecture/callables.md#round-trip
     """
-    unknown, _ = _unknown_argument_names(value.func, value.keywords)
-    if unknown:
+    try:
+        shape = _CallShape.of(inspect.signature(value.func).parameters.values())
+    except (ValueError, TypeError):
+        return {**_named_partial_args(value, None), **value.keywords}
+    out = _named_partial_args(value, shape)
+    extra = {k: v for k, v in value.keywords.items() if k not in shape.by_keyword}
+    if extra and shape.var.keyword is None:
         target = getattr(value.func, "__qualname__", None) or type(value.func).__qualname__
-        reason = f"it binds {', '.join(map(repr, unknown))}, which {target} takes no parameter for"
+        reason = f"it binds {', '.join(map(repr, sorted(extra)))}, which {target} takes no parameter for"
         raise ConfargError.callable_not_spelled(value, reason)
-    return {**_named_partial_args(value), **value.keywords}
+    out.update((k, v) for k, v in value.keywords.items() if k in shape.by_keyword)
+    if extra:
+        out[str(shape.var.keyword)] = extra
+    return out
 
 
-def _named_partial_args(value: functools.partial) -> dict[str, Any]:
-    """Return the positional arguments of the partial *value*, keyed by the parameters they fill.
+def _named_partial_args(value: functools.partial, shape: _CallShape | None) -> dict[str, Any]:
+    """Return the positional arguments of the partial *value*, keyed by the members they fill.
 
     ``args`` holds a target's arguments by name, and a ``bind:`` passes them back by position
-    (:func:`_split_arguments`), so naming them is what lets the partial read back.
+    (:func:`_split_arguments`), so naming them is what lets the partial read back. *shape* is
+    the target's, None when its signature cannot be read; those past its positional parameters
+    are its ``*args`` member, a list.
 
     Raises:
         ConfargError: If the target's signature cannot be read, or if an argument fills no
-            named parameter, such as one that spills into ``*args``.
+            parameter, the target taking no ``*args``.
 
     Dev Notes:
         docs-dev/architecture/callables.md#round-trip
     """
     if not value.args:
         return {}
-    try:
-        names = _PositionalParams.of(inspect.signature(value.func).parameters.values()).names
-    except (ValueError, TypeError):
+    if shape is None:
         reason = "it holds positional arguments, and the signature of its target, which would name them, cannot be read"
-        raise ConfargError.callable_not_spelled(value, reason) from None
-    if len(value.args) > len(names):
+        raise ConfargError.callable_not_spelled(value, reason)
+    names = shape.positional.names
+    out: dict[str, Any] = dict(zip(names, value.args, strict=False))
+    spilled = value.args[len(names) :]
+    if not spilled:
+        return out
+    if shape.var.positional is None:
         reason = (
             f"it holds {len(value.args)} positional arguments, and its target names {len(names)}"
-            " parameters to hold them: 'args' takes arguments by name"
+            " parameters to hold them and no *args: 'args' takes arguments by name"
         )
         raise ConfargError.callable_not_spelled(value, reason)
-    return dict(zip(names, value.args, strict=False))
+    out[shape.var.positional] = list(spilled)
+    return out
 
 
 def _instance_spec(instance: Any, owner_fields: Callable[[Any], dict[str, Any]]) -> dict:

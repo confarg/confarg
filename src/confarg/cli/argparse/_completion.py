@@ -26,7 +26,6 @@ from confarg._types import (
     _struct_defaults,
     _union_args_no_none,
     _unwrap_optional,
-    _var_params,
 )
 from confarg.cli._build import (
     _build_class_key_spec,
@@ -207,13 +206,12 @@ def _extend_walk_specs(  # noqa: PLR0913
         return []
     tp, flds, hints = setup
 
-    var_params = _var_params(tp).names
     docstrings = _get_field_docstrings(tp)
     defaults = _struct_defaults(tp)
 
     specs: list[FlagSpec] = []
     for name in flds:
-        if name == _defaults.CLASS_KEY or name in var_params:
+        if name == _defaults.CLASS_KEY:
             continue
         raw_type = hints.get(name, Any)
         flag = f"{prefix}.{name}" if prefix else name

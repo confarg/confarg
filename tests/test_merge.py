@@ -1259,14 +1259,25 @@ class TestTheTypeDecidesWhetherAKeyReplaces:
         cfg = _layered(tmp_path, lower, "fn: {args: {labels: {class: x}}}\n")
         assert cfg.fn() == {"team": "ml", "class": "x"}
 
-    @pytest.mark.parametrize("name", ["x", "extra"])
-    def test_an_untyped_argument_merges_as_an_any_node(self, tmp_path, name: str) -> None:
-        """An unannotated or ``**kwargs`` argument is built as ``Any``, so an opener above replaces the dict below."""
-        others = "" if name == "x" else "x: 0, "
-        lower = f"fn: {{bind: {__name__}._untyped, args: {{{others}{name}: {{a: 1}}}}}}\n"
-        cfg = _layered(tmp_path, lower, f"fn: {{args: {{{name}: {{bind: {__name__}._g}}}}}}\n")
+    @pytest.mark.parametrize(
+        ("lower", "upper"),
+        [
+            pytest.param("x: {a: 1}", "x: {bind: %s._g}", id="unannotated"),
+            pytest.param("x: 0, extra: {y: {a: 1}}", "extra: {y: {bind: %s._g}}", id="var-keyword-value"),
+        ],
+    )
+    def test_an_untyped_argument_merges_as_an_any_node(self, tmp_path, lower: str, upper: str) -> None:
+        """An unannotated argument, or a value of an unannotated ``**kwargs``, is built as ``Any``.
+
+        So an opener above replaces the dict below.
+        """
+        cfg = _layered(
+            tmp_path,
+            f"fn: {{bind: {__name__}._untyped, args: {{{lower}}}}}\n",
+            f"fn: {{args: {{{upper % __name__}}}}}\n",
+        )
         x, extra = cfg.fn()
-        assert (x if name == "x" else extra[name]) is _g
+        assert (extra["y"] if extra else x) is _g
 
 
 class TestALowerShorthandOpensUnderTheArgumentsAbove:

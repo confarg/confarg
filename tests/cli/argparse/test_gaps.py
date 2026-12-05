@@ -136,15 +136,15 @@ class TestArgparseBranches:
         flags = {s for a in parser._actions for s in a.option_strings}
         assert "--nums" in flags
 
-    def test_walk_struct_var_param_field_skipped(self) -> None:
-        """*args fields are not included in static flag specs."""
+    def test_walk_struct_var_param_field_listed(self) -> None:
+        """A ``*args`` member is listed as the list it is, as argv sets it (FEAT-58)."""
 
         class PlainWithArgs:
             def __init__(self, x: int, *extras: str):
                 pass
 
         specs = _collect_struct_specs(PlainWithArgs, "")
-        assert not any(s.name == "extras" for s in specs)
+        assert any(s.name == "extras" for s in specs)
 
     def test_register_subconfig_flags_non_struct(self) -> None:
         """_collect_subconfig_specs returns empty list for non-struct types."""
@@ -253,11 +253,13 @@ class TestBuildCallableSpecs:
         result = _collect_callable_argument_specs("myopt", f"{_COV_MOD}._CovUninspectable", set())
         assert result == []
 
-    def test_collect_callable_argument_specs_varargs_skipped(self) -> None:
-        """_collect_callable_argument_specs skips *args/**kwargs parameters."""
+    def test_collect_callable_argument_specs_lists_varargs(self) -> None:
+        """_collect_callable_argument_specs lists *args/**kwargs as the members they are (FEAT-58)."""
         specs = _collect_callable_argument_specs("myfn", f"{_COV_MOD}._cov_fn_with_varargs", set())
-        names = [s.name for s in specs]
-        assert names == ["myfn.args.key"]  # neither *args nor **kwargs buys a flag
+        assert [(s.name, s.note) for s in specs] == [
+            ("myfn.args.args", "list[int]"),
+            ("myfn.args.key", "str, default: 'default'"),
+        ]
 
     def test_collect_callable_factory_specs_fields_raises(self) -> None:
         """_collect_callable_factory_specs returns [] when _init_fields raises."""
@@ -588,14 +590,13 @@ class TestCompletionGaps:
         dests = {a.dest for a in parser._actions}
         assert "fn.args.x" in dests
 
-    def test_extend_walk_var_params_skipped(self) -> None:
-        """_extend_walk skips var_params fields like **kwargs in plain classes."""
+    def test_extend_walk_var_params_listed(self) -> None:
+        """_extend_walk offers a ``**kwargs`` member's whole-value flag, as a dict field's (FEAT-58)."""
         parser = argparse.ArgumentParser()
         ctx = _WalkCtx(parser=parser, existing_dests={a.dest for a in parser._actions})
         _extend_walk(_CovWithKwargs, ctx, parser, "")
         dests = {a.dest for a in parser._actions}
-        # "extra" is a **kwargs param → skipped
-        assert "extra" not in dests
+        assert "extra" in dests
 
     def test_extend_walk_struct_group_already_exists(self) -> None:
         """_extend_walk reuses an existing group when the struct field was already walked."""

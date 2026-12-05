@@ -583,7 +583,7 @@ class TestInitParams:
     def test_record_lists_positional_names(self) -> None:
         """The names a positional argument fills, in order; ``self`` and the variadics excluded."""
         params = _init_params(_Gapped)
-        assert params.positional.names == ("a", "b")
+        assert params.shape.positional.names == ("a", "b")
         assert params.required == frozenset()
 
     def test_positional_only_parameter_before_args(self) -> None:
@@ -593,13 +593,18 @@ class TestInitParams:
 
     def test_positional_gap_goes_by_keyword(self) -> None:
         """A later positional value never slides into an earlier unfilled parameter."""
-        built = _call_struct(_Gapped, {"b": 5}, "rest", {})
+        built = _call_struct(_Gapped, {"b": 5}, ("g",))
         assert (built.a, built.b, built.rest) == (1, 5, ())
 
-    def test_positional_gap_before_args_is_refused(self) -> None:
-        """No call reaches ``*args`` past an unfilled positional parameter."""
-        with pytest.raises(TypeError, match="positional parameter 'a' is unset"):
-            _call_struct(_Gapped, {"b": 5, "rest": [6]}, "rest", {})
+    def test_positional_gap_before_args_takes_its_default(self) -> None:
+        """``*args`` follows every positional parameter, so an unfilled one takes its default, as under ``args``."""
+        built = _call_struct(_Gapped, {"b": 5, "rest": [6]}, ("g",))
+        assert (built.a, built.b, built.rest) == (1, 5, (6,))
+
+    def test_positional_gap_with_no_default_before_args_is_refused(self) -> None:
+        """No call reaches ``*args`` past an unfilled positional parameter with no default."""
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match=r"At 'g': positional parameter 'a' .*'rest'"):
+            _call_struct(_PositionalOnlyWithRest, {"rest": [6]}, ("g",))
 
     def test_positional_only_parameter_without_args(self) -> None:
         """A positional-only parameter is passed by position with no ``*args`` beside it (BUG-152)."""

@@ -9,7 +9,7 @@ Every choice below is the maintainer's.
 What a key is, mirroring construction:
 
 - below an object opener or a tag, a member of the class it names, `_struct_member_type` (a `**kwargs` is the field `kwargs`, as construction reads it); the tag's and the opener's own value is a dotted-path leaf, below which nothing lies (`--leaf.class.junk` is refused, BUG-110);
-- below `bind` or `call`, the target spec one key below (a Callable target), and under `args` the target's parameters, any name when it takes `**kwargs`; a nested target spec's outer `args` are the parameters of the callable it yields (`_callable.yielded_callable_path`), and a `call` whose target is a spec yields none, so its outer `args` are untyped;
+- below `bind` or `call`, the target spec one key below (a Callable target), and under `args` the target's parameters, a `*args` and a `**kwargs` as their members ([a variadic parameter is a member named by it](a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it)); a nested target spec's outer `args` are the parameters of the callable it yields (`_callable.yielded_callable_path`), and a `call` whose target is a spec yields none, so its outer `args` are untyped;
 - a key the class does not declare is refused at parse, `UnknownArgumentError` naming the flag, as a typo below a struct is.
   The environment leaves it to construction, as it does below a struct.
 

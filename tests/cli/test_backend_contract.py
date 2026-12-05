@@ -6640,7 +6640,7 @@ class TestAnUnannotatedArgumentContract:
         ("target", "argument"),
         [
             pytest.param("_kind_of", "x", id="unannotated"),
-            pytest.param("_kinds_of", "extra", id="kwargs-extra"),
+            pytest.param("_kinds_of", "kwargs.extra", id="kwargs-extra"),
         ],
     )
     def test_a_cast_below_an_untyped_argument_casts_it(self, loader: ConfargLoader, target: str, argument: str) -> None:
@@ -6660,6 +6660,80 @@ def _kinds_of(**kwargs):  # the extra keys **kwargs takes are the subject
     """Name the class of the one value ``**kwargs`` receives."""
     (value,) = kwargs.values()
     return type(value).__name__
+
+
+def _with_extras(a: int, **kwargs: int) -> tuple[int, dict[str, int]]:
+    return a, kwargs
+
+
+def _summed(*xs: int) -> int:
+    return sum(xs)
+
+
+class _Extras:
+    def __init__(self, a: int, **kwargs: int) -> None:
+        self.a, self.kwargs = a, kwargs
+
+
+@dataclass
+class _VariadicHolder:
+    value: Any = None
+    f: Callable[..., Any] | None = None
+    obj: _Extras | None = None
+
+
+class TestAVariadicParameterIsAMemberContract:
+    """``*args`` and ``**kwargs`` are members named by their parameter under ``args`` too, typed (FEAT-58, BUG-240)."""
+
+    @pytest.mark.parametrize("opener", ["bind", "call"])
+    def test_a_var_keyword_value_is_typed_by_its_annotation(self, loader: ConfargLoader, opener: str) -> None:
+        """``--f.args.kwargs.b 2`` reaches ``**kwargs: int`` as an int, on every front-end."""
+        field = "value" if opener == "call" else "f"
+        argv = [f"--{field}.{opener}", f"{__name__}._with_extras", f"--{field}.args.a", "1"]
+        argv += [f"--{field}.args.kwargs.b", "2"]
+        cfg = loader.load(_VariadicHolder, argv=argv, env={})
+        assert cfg.f is not None or opener == "call"
+        assert (cfg.value if opener == "call" else cfg.f()) == (1, {"b": 2})
+
+    def test_a_var_keyword_value_is_typed_from_the_environment(self, loader: ConfargLoader) -> None:
+        """A variable below the ``**kwargs`` member is typed as a flag is."""
+        env = {"APP__VALUE__CALL": f"{__name__}._with_extras", "APP__VALUE__ARGS__A": "1"}
+        env["APP__VALUE__ARGS__KWARGS__B"] = "2"
+        assert loader.load(_VariadicHolder, argv=[], env=env, env_prefix="APP").value == (1, {"b": 2})
+
+    def test_a_var_keyword_value_its_annotation_refuses_is_refused(self, loader: ConfargLoader) -> None:
+        """The text never reaches the callee as a ``str``: the annotation refuses it, naming its path."""
+        argv = ["--value.call", f"{__name__}._with_extras", "--value.args.a", "1", "--value.args.kwargs.b", "x"]
+        with pytest.raises(TypeCoercionError, match=r"Cannot coerce str 'x' to int at 'value\.args\.kwargs\.b'"):
+            loader.load(_VariadicHolder, argv=argv, env={})
+
+    def test_an_extra_key_beside_the_parameters_is_refused(self, loader: ConfargLoader) -> None:
+        """A key no parameter names is no argument, whatever the target takes by ``**kwargs``."""
+        argv = ["--value.call", f"{__name__}._with_extras", "--value.args.a", "1", "--value.args.b", "2"]
+        with pytest.raises(ConfargError, match=r"value\.args\.b"):
+            loader.load(_VariadicHolder, argv=argv, env={})
+
+    def test_a_var_positional_is_a_list_member(self, loader: ConfargLoader) -> None:
+        """``--f.args.xs '[1, 2]'`` fills ``*xs`` as the struct route fills its ``*args`` (BUG-240)."""
+        argv = ["--f.bind", f"{__name__}._summed", "--f.args.xs", "[1, 2]"]
+        cfg = loader.load(_VariadicHolder, argv=argv, env={})
+        assert cfg.f is not None
+        assert cfg.f() == 3
+
+    def test_both_routes_spell_a_signature_alike(self, loader: ConfargLoader) -> None:
+        """A struct's ``**kwargs`` and a target's are set by the same path below their member."""
+        argv = ["--obj.a", "1", "--obj.kwargs.b", "2", "--value.call", f"{__name__}._Extras"]
+        argv += ["--value.args.a", "1", "--value.args.kwargs.b", "2"]
+        cfg = loader.load(_VariadicHolder, argv=argv, env={})
+        assert cfg.obj is not None
+        assert vars(cfg.obj) == vars(cfg.value) == {"a": 1, "kwargs": {"b": 2}}
+
+    def test_both_routes_register_their_variadic_members(self, populating_loader: ConfargLoader) -> None:
+        """``--help`` lists a struct's ``**kwargs`` and a target's ``*args`` and ``**kwargs``, as argv sets them."""
+        argv = ["--f.bind", f"{__name__}._summed", "--value.call", f"{__name__}._with_extras"]
+        flags = populating_loader.registered_flags(_VariadicHolder, argv=argv)
+        assert flags is not None
+        assert {"obj.kwargs", "f.args.xs", "value.args.kwargs"} <= set(flags)
 
 
 def _value_of(x):  # the parameter no annotation types is the subject
@@ -6897,7 +6971,8 @@ class TestCallableOpenerRegistrationContract:
     def test_a_declared_self_is_an_argument_flag(self, populating_loader: ConfargLoader, opener: str) -> None:
         """A function that declares ``self`` takes it as an argument, so ``--fn.args.self`` is registered (BUG-218).
 
-        Construction counts parameters through ``_fillable_params``, which drops no name.
+        Construction and the argument flags list the target's parameters and members, which drop
+        no ``self`` (``_argument_members``).
         """
         flags = populating_loader.registered_flags(
             _CallableConfig,

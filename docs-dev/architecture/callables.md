@@ -195,6 +195,7 @@ A subtree is how a nested target spec is spelled (`--f.bind.class pkg.H --f.bind
 ## One coercion route
 
 `bind` and `call` arguments go through `_coerce_kwargs`: unknown names raise, and every value is built with `construct`, the same route as any other configuration element (enums, dataclasses, unions work in bound arguments).
+A target's `*args` and `**kwargs` are members named by them, a list and a mapping typed by their annotations, as a struct's are: `args: {a: 1, kwargs: {b: 2}}`, never a key `b` beside `a` ([a variadic parameter is a member named by it](design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it)).
 `class` and `classfn` constructor arguments go through `ctx.instantiate`, the struct construction that builds exactly the named class ([class builds an instance](#class-builds-an-instance)), which refuses unknown names and builds each value the same way.
 Signature and annotations are taken from different objects when needed: `inspect.signature(cls)` gives constructor parameters, but annotations live on `cls.__init__`; for a callable instance they live on `type(obj).__call__`.
 
@@ -256,12 +257,13 @@ Precedent: `ty` answers every row of the table above as confarg does (run); json
 
 ## Arguments go by position where they can
 
-`args` holds a target's arguments by name, but a call does not pass them all by keyword: `_types._PositionalParams.split` decides, the same rule construction applies to a plain class's `__init__` ([types](types/introspection.md#introspection-is-cached-per-class)).
+`args` holds a target's arguments by name, but a call does not pass them all by keyword: `_types._CallShape.arguments` decides, the same rule construction applies to a plain class's `__init__` ([types](types/introspection.md#introspection-is-cached-per-class)).
 `_callable._split_arguments` asks it for `bind:` and `call:` alike.
 
 1. A positional-only parameter left unset before a set one takes its declared default, since no keyword reaches the later one past it: with `def f(a=1, b=2, /)`, `{b: 5}` binds `partial(f, 1, 5)`.
    With no default to take, the spec is refused at load, naming both parameters.
-2. Then the longest run of set positional names from the first goes by position, and every other argument by keyword.
+   A non-empty `*args` member is such a later one for every positional parameter: with `def h(a, b=2, *xs)`, `{a: 1, xs: [5]}` binds `partial(h, 1, 2, 5)`.
+2. Then the longest run of set positional names from the first goes by position, the `*args` list after them, and every other argument by keyword, the `**kwargs` mapping's keys among them.
    With `def g(v, factor)`, `{v: 3}` binds `partial(g, 3)`, `{factor: 2}` binds `partial(g, factor=2)`, and `{v: 3, factor: 2}` binds `partial(g, 3, 2)`.
 
 Why: a positional-only parameter takes no keyword, so it needs a position (BUG-156), as `{call: math.sqrt, args: {x: 16}}` does.
@@ -271,9 +273,9 @@ It also lets a `Callable[[int], int]` bound by `{bind: g, args: {v: 3}}` be call
 Hydra's `instantiate` passes every named argument by keyword and reaches a positional parameter only through a separate `_args_` list; confarg keeps one mapping by name.
 
 Cost: a parameter a `bind:` passed by position cannot be passed again by keyword when the partial is called, as one bound by keyword could be.
-A name under `args` always means the declared parameter, never a key of the target's `**kwargs` ([limitations](limitations.md#callables-and-serialization)).
+A name under `args` always means the declared parameter, and a key of the target's `**kwargs` sits under its member: with `def f(a, /, **kw)`, `{a: 1, kw: {a: 2}}` binds `partial(f, 1, a=2)`.
 
-The kwarg check, the constructor listing a failed auto-instantiation prints and the CLI's `--f.args.<param>` flags for a `bind:` or `call:` target all count parameters the same way, through `_fillable_params`: every parameter a signature lists except `*args` and `**kwargs`.
+The kwarg check and the CLI's `--f.args.<param>` flags for a `bind:` or `call:` target count the same members, every parameter a signature lists, `*args` and `**kwargs` included ([a variadic parameter is a member named by it](design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it)); the constructor listing a failed auto-instantiation prints counts the ones a caller fills one argument each, through `_fillable_params`.
 Registration reads the signature of the callable construction calls, `_target_signature`: an instance method bound off its receiver, whatever the receiver is named, without building the owner (BUG-218).
 None of them drops a parameter named `self`.
 A signature already leaves out the receiver of a class or of a bound method, so a `self` still in one is a parameter the function really declares: `def handler(self, event)` takes two arguments, and `{bind: handler, args: {self: …}}` fills one of them.
@@ -288,7 +290,7 @@ A callable therefore dumps as what it is, opener by opener:
 |---|---|
 | a function, a class, a static or class method | its dotted path through the module that publishes it ([dotted imports](types/dotted-imports.md#a-path-names-the-module-that-publishes-the-object)), when it reads back as the callable |
 | an instance method, whoever built its owner | the path through its owner's class beside the fields the owner holds, as a `classfn:` spec; the bare path when the owner's constructor takes no argument ([an object dumps the state it holds](#an-object-dumps-the-state-it-holds)) |
-| `bind:` | `{bind: <target>, args: {<arguments>}}`, whatever the keywords spell, each positional argument named by the parameter it fills (`_named_partial_args`), each argument written as that parameter is typed ([below](#an-argument-dumps-as-its-parameter-is-typed)); a bare path when nothing is bound. The target is serialized by these same rules. A positional argument no name holds, one spilling into `*args` or one of a target whose signature cannot be read, cannot be dumped, nor can a keyword the target takes no parameter for |
+| `bind:` | `{bind: <target>, args: {<arguments>}}`, whatever the keywords spell, each positional argument named by the parameter it fills (`_named_partial_args`), those past them gathered under `*args`, each keyword no parameter takes gathered under `**kwargs`, each argument written as its member is typed ([below](#an-argument-dumps-as-its-parameter-is-typed)); a bare path when nothing is bound. The target is serialized by these same rules. A positional argument no member holds, one past the parameters of a target taking no `*args` or one of a target whose signature cannot be read, cannot be dumped, nor can a keyword a target taking no `**kwargs` has no parameter for |
 | a callable instance, `class:` or whoever built it | its class's path beside the fields it holds, as a `class:` spec ([an object dumps the state it holds](#an-object-dumps-the-state-it-holds)) |
 | `classfn:` | the instance method it yields, by the row above |
 | `call:` | the callable it returned, by the rows above |
@@ -302,14 +304,14 @@ An object an `Any` field holds is written by the same rules, a bare path opened 
 
 ### An argument dumps as its parameter is typed
 
-A partial's arguments are written by the type each one was built by: `_callable.argument_types`, the annotation of the parameter it fills, read from the object `_hints_source` names, is what `_coerce_kwargs` constructs an argument by and what `_serialize_callable` hands the serializer to write it by, at `<path>.args.<name>` (BUG-194).
+A partial's arguments are written by the type each one was built by: `_callable.argument_types`, the annotation of the parameter it fills, read from the object `_hints_source` names, a `*args` or `**kwargs` as its member type, is what `_coerce_kwargs` constructs an argument by and what `_serialize_callable` hands the serializer to write it by, at `<path>.args.<name>` (BUG-194).
 An argument is therefore written as a field of that type is: a struct as its fields, a union's variant tagged where reading back needs it or where the tag policy asks, a Callable as its spec, an `int` under `float` widened, a value its annotation does not hold written as an `Any` node holds it with a `ConfargWarning` ([serialization](types/serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)).
 
-An argument no annotation types — an unannotated parameter, a key `**kwargs` takes, any argument of a target whose signature or annotations cannot be read — is `Any` both ways: construction builds it as an `Any` field holds it, a class spec built into its object and an argv token handed over as a `str`, and the dump writes it as an `Any` node does, an object as the spec that rebuilds it (BUG-308).
+An argument no annotation types — an unannotated parameter, a value of an unannotated `*args` or `**kwargs`, any argument of a target whose signature or annotations cannot be read — is `Any` both ways: construction builds it as an `Any` field holds it, a class spec built into its object and an argv token handed over as a `str`, and the dump writes it as an `Any` node does, an object as the spec that rebuilds it (BUG-308).
 The argv walk lands on `Any` below such an argument too (`_parse_cli._step`), so `--f.args.x.int 5` is a cast there as `--a.int 5` is on an `Any` field and `__cast__` is in a file, and so does the typed merge (`_typed_merge._ArgsAt`), so an opener a higher layer writes there replaces the dict below, as it does on an `Any` field.
 This is how a struct reads an unannotated constructor parameter, and how Hydra's `instantiate` reads a nested `_target_` dict whatever the parameter's annotation, with its default `_recursive_=True`.
 
-A keyword the target takes no parameter for, where it takes no `**kwargs`, is refused at `dump()`: construction would refuse the spec on read-back, as it refuses a positional argument no name holds.
+A keyword the target takes no parameter for, where it takes no `**kwargs`, is refused at `dump()`: construction would refuse the spec on read-back, as it refuses a positional argument no member holds.
 
 Rejected:
 
