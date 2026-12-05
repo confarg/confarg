@@ -99,3 +99,28 @@ A property that feeds arbitrary strings to the CLI spells the flag with the `=` 
 The refusal and the `=` escape are pinned per front-end by the contract suite, so the `=` form costs the property nothing ([The `=` form is the escape for a dashed value](design-decisions/equals-escapes-a-dashed-value.md#the--form-is-the-escape-for-a-dashed-value)).
 An explicit `@example("--A")` keeps the dashed draw in the test whatever the random seed and the example database replay; when a property only needs CLI-safe strings, it draws `cli_safe_strs` from `tests/conftest.py` instead.
 A multi-value collection spells one `--tags=<value>` occurrence per element rather than filtering its strategy: repeated occurrences accumulate, so empty and dashed elements both stay in the property (BUG-100, closed).
+
+## The differential suite
+
+`tests/test_differential.py` generates the matrix the contract suite writes out by hand.
+Hypothesis draws a typed target and a logical value for it together, from the table of type kinds in `tests/_differential.py`; the value is spelled on argv for each of the five front-ends, in the environment and in each file format; and the suite checks that every channel builds the object `build()` builds from the logical value, that a dump written in each format loads back to it, and that the value split between a file and a layer above merges to it.
+A failure names the channels that built each distinct result.
+
+**Why it exists.**
+A rule here is decided once and read by every channel, front-end and type kind, so a rule that misses one is a cell of a product nobody can enumerate by hand.
+For two months those cells were found one at a time, by whoever was fixing the cell beside them: 305 bug tickets, none reported from a use of the library, and a queue that refilled as fast as it emptied ([reach caps a severity](design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity)).
+A generated search finds a divergent cell without anyone looking for it, and it is bounded: it covers the kinds its table lists, and says so.
+
+**The tables are the scope.**
+`KINDS` lists the type kinds the suite draws, each with a switch; a kind is in when the suite passes with it on.
+Text is drawn from an alphabet that leaves out confarg's in-band syntax (a leading `-`, `+`, `[` or `{`, `${`, `=`, commas, the cast words), since the suite searches types against channels and the escapes have tests of their own.
+`KNOWN` lists the cells that fail today, each as a predicate with the open ticket that owns it: closing the ticket deletes the row, and the cell is searched again from then on.
+A cell excluded by anything other than a row of that table is a hole in the search, so an encoder follows a documented divergence, citing its note, rather than skipping the cell.
+
+**Two sizes.**
+The default run is derandomized and small, so it costs the suite a few seconds and gives the same answer on every run: a red default run is a regression, never a new draw.
+`CONFARG_DIFFERENTIAL_EXAMPLES=<n>` runs a random search of `n` examples per property instead, which is how new cells are looked for, deliberately and in one pass, rather than met by accident.
+A passing suite over the kinds it lists is one of the three conditions of the [release gate](../todo/README.md#release-gate).
+
+**What it does not cover** is the kinds still off or absent from `KINDS` (variable-length tuples, sets, namedtuples; then struct unions, `Any`, plain classes, generics and `Callable`), the second spelling of a value where a channel has two, and files and the environment delivered through an adapter rather than through `load()`.
+Each is switched on when the kinds before it pass.
