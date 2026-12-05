@@ -4634,6 +4634,20 @@ class _WithPair:
     input: tuple[int, int]
 
 
+class _KeyColor(Enum):
+    """An Enum key, spelled by name or by value."""
+
+    RED = "r"
+
+
+@dataclass
+class _WithSpelledKeyLists:
+    """Dicts of lists whose keys argv spells more than one way (BUG-349)."""
+
+    flags: dict[bool, list[int]] = dataclasses.field(default_factory=dict)
+    colors: dict[_KeyColor, list[int]] = dataclasses.field(default_factory=dict)
+
+
 @dataclass
 class _WithTriple:
     """Fixed-length 3-tuple field — completed from a shorter config base via index patch."""
@@ -5292,6 +5306,53 @@ class TestCollectionPatchContract:
             loader.merge(target, argv=argv, env={})
         if exc_info.type is UnknownArgumentError:
             assert "Unexpected positional argument: '1'" in str(exc_info.value)
+
+    def test_a_delete_below_an_item_appended_on_the_same_argv(self, space_sep_loader: ConfargLoader) -> None:
+        """A delete reads the list the appends before it built in the appended item (BUG-349)."""
+        argv = ["--items+", "{}", "--items.-1.tags+", "a", "b", "--items.-1.tags.0-"]
+        assert space_sep_loader.load(_WithTaggedItems, argv=argv, env={}).items == [_TaggedItem(tags=["b"])]
+
+    def test_a_delete_below_an_item_appended_on_the_same_argv_repeated(self, repeated_loader: ConfargLoader) -> None:
+        """The repeated-flag spelling of the same command line (BUG-349)."""
+        argv = ["--items+", "{}", "--items.-1.tags+", "a", "--items.-1.tags+", "b", "--items.-1.tags.0-"]
+        assert repeated_loader.load(_WithTaggedItems, argv=argv, env={}).items == [_TaggedItem(tags=["b"])]
+
+    def test_a_delete_below_the_last_of_two_appended_items(self, loader: ConfargLoader) -> None:
+        """A delete under ``-1`` reads the item appended last, not the one ``-2`` patches (BUG-349)."""
+        argv = [
+            *("--items+", "{}", "--items+", "{}"),
+            *("--items.-1.tags+", "a", "--items.-2.tags+", "b", "--items.-1.tags.0-"),
+        ]
+        expected = [_TaggedItem(tags=["b"]), _TaggedItem(tags=[])]
+        assert loader.load(_WithTaggedItems, argv=argv, env={}).items == expected
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            pytest.param(
+                ["--flags.true", "5", "--flags.true+", "7", "--flags.True.1-"],
+                _WithSpelledKeyLists(flags={True: [5]}),
+                id="bool-key",
+            ),
+            pytest.param(
+                ["--colors.RED", "5", "--colors.RED+", "7", "--colors.r.1-"],
+                _WithSpelledKeyLists(colors={_KeyColor.RED: [5]}),
+                id="enum-key-by-value",
+            ),
+        ],
+    )
+    def test_a_delete_after_an_append_reads_the_key_by_its_identity(
+        self,
+        loader: ConfargLoader,
+        argv: list[str],
+        expected: _WithSpelledKeyLists,
+    ) -> None:
+        """A delete spelling the key another way still counts the positions after the append (BUG-349).
+
+        The delete is written into the node the key reads to, so whether it follows an append is
+        read there too: ``--flags.True.1-`` deletes the appended ``7``, as ``--flags.true.1-`` does.
+        """
+        assert loader.load(_WithSpelledKeyLists, argv=argv, env={}) == expected
 
     def test_dict_key_delete_spelled_twice_is_one_delete(self, loader: ConfargLoader, tmp_yaml) -> None:
         """A repeated dict-key delete is the same delete too (BUG-78)."""

@@ -1481,7 +1481,14 @@ class _ParseCtx:
 
 
 def _handle_delete_token(ctx: _ParseCtx, token: str, path: list[str]) -> None:
-    """Apply a delete-mode flag (--foo.1- or --foo.bar-) to data, an index or a key delete (:func:`_delete_index`)."""
+    """Apply a delete-mode flag (--foo.1- or --foo.bar-) to data, an index or a key delete (:func:`_delete_index`).
+
+    An index delete that follows an append in the node it is written into, as the writes reach
+    it (:func:`_peek_nested`), counts the positions after that append.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/an-argv-delete-is-shaped-by-the-type.md#why-two-shapes
+    """
     if (unreached := _unreached(ctx.target, path, ctx.naming)) is not None:
         if unreached[0] is _Unreached.NOT_FOUND and _list_index(path[-1]) is not None:
             raise UnknownArgumentError.not_indexable(token, path[:-1])
@@ -1489,9 +1496,7 @@ def _handle_delete_token(ctx: _ParseCtx, token: str, path: list[str]) -> None:
     delete_idx = _delete_index(ctx.target, path, ctx.naming)
     if delete_idx is not None:
         parent_path = path[:-1]
-        node: Any = ctx.data
-        for _p in parent_path:
-            node = node[_p] if isinstance(node, dict) and _p in node else {}
+        node = _peek_nested(ctx.data, parent_path, ctx.at)
         del_key = ListOp.DELETE_AFTER if isinstance(node, dict) and ListOp.APPEND in node else ListOp.DELETE
         _accumulate_list_delete(ctx.data, parent_path, delete_idx, token, delete_key=del_key, at=ctx.at)
     else:

@@ -17,6 +17,9 @@ An index delete counts the positions of the list below, before any append (`__de
 | `--xs+ d --xs.-1-` | `[a, b, c]`: the appended item deleted |
 | `--xs.-1- --xs+ d` | `[a, b, d]`: the last item replaced |
 
+Whether an append came before is read in the node the delete is written into, by the descent the writes take (`_merge._peek_nested`): into an item appended above it, so `--items+ '{}' --items.-1.tags+ 7 8 --items.-1.tags.0-` builds `tags=[8]`, and to the key a differently spelled one reads as, so on a `dict[bool, list[int]]` `--f.true 5 --f.true+ 7 --f.True.1-` deletes the `7`.
+Until BUG-349 the parser walked the data by exact key, found no append there, and recorded `__delete__` against the list below.
+
 ## What it costs
 
 - A parser must tell a list from a dict without the data, so on a node no type describes, an `Any`, a callable's spec, a union whose list and dict variants both take the segment, the spelling decides.
