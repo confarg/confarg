@@ -47,7 +47,7 @@ Until BUG-276 the union read the key as the tag whatever its variants were, so `
 
 ### A variant that demands its tag takes no untagged value
 
-A struct with subclasses is built only through the class a tag names ([inheritance](#inheritance)), so structural matching never offers it a value carrying no tag: `{}` under `Base | AllDefaults`, where `Base` has a subclass, builds `AllDefaults`, and a value no other variant takes gets the union's refusal, whose line for `Base` says it wants the tag ([below](#a-union-refusal-names-each-variants-reason)).
+A struct with subclasses, and a Protocol whoever implements it ([a class conforms to a Protocol by its members](../design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into)), is built only through the class a tag names ([inheritance](#inheritance)), so structural matching never offers it a value carrying no tag: `{}` under `Base | AllDefaults`, where `Base` has a subclass, builds `AllDefaults`, and a value no other variant takes gets the union's refusal, whose line for `Base` says it wants the tag ([below](#a-union-refusal-names-each-variants-reason)).
 One predicate, `_types._demands_tag`, answers whether a struct requires its tag, and construction (`_construct_struct_dispatch`), flag registration (`cli._build._collect_struct_specs`), the default layer (`_struct_built_from`) and the structural match (`_construct._builds_by_fields`) all ask it; the dump's `_needs_tag` asks the structural match, so an `AllDefaults` beside `Base` is written untagged, and a `Base` is tagged, its untagged `{}` matching `AllDefaults` alone ([serialization](serialization.md#serialization)).
 The match asks it at every depth it reaches, a field's value included, so `{inner: {}}` tells `Holds(inner: Base)` from `Holds(inner: AllDefaults)`.
 
@@ -232,7 +232,7 @@ A node takes a value that is already what it names, as it is, in a caller's `bui
   A built instance takes no part in structural matching, which reads dicts: its class answers what a tag would.
 - A leaf with a coercion, a namedtuple, a tuple, a set, a Callable and a `type[X]` read a built value as they did.
 
-A Protocol class that is not `@runtime_checkable` holds no value for `_holds`, since `isinstance` raises for it (`typedload._holding._isinstance_answers`): construction refuses a value under it as it refuses any other a struct does not hold, and the dump writes one as foreign, with its warning, until the Protocol's conformance answers the question ([FEAT-57](../../todo/features/FEAT-57-protocol-typed-fields.md)).
+A Protocol holds what implements it, by its conformance rather than `isinstance`, which raises for a Protocol that is not `@runtime_checkable` (`typedload._holding._is_instance_of`, asking `_conformance.instance_conforms`: [a class conforms to a Protocol by its members](../design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#data-members-are-checked-on-the-built-instance)).
 Raising `isinstance`'s own `TypeError` was rejected: once construction asked `_holds` of every value that is no dict, a file's `5` under `P | int` raised it, where it had read as the `int`.
 
 ### A class built from nothing

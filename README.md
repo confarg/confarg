@@ -278,6 +278,10 @@ $ uv run myapp.py --dbpath db.sqlite --class myapp.SQLiteConfig
 SQLiteConfig(dbpath='db.sqlite')
 ```
 
+A field may also be typed by a `typing.Protocol`.
+Its `class` key then names any class that implements the Protocol, whether or not the class inherits it: the class needs every member the Protocol declares, and must accept each method call the way the Protocol makes it.
+A Protocol whose only member is `__call__` reads as a `Callable` instead, and takes a function, a `bind:` spec or a `class:` instance.
+
 ### Configuration hierarchies
 
 The configurations discussed so far has been rather simple, composed of values grouped together in a `dataclass`.

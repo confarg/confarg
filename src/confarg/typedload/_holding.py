@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from itertools import repeat
 from typing import TYPE_CHECKING, Any, Final
 
-from confarg._conformance import is_protocol
+from confarg._conformance import instance_conforms, is_protocol
 from confarg._depth import MAX_DEPTH
 from confarg._types import (
     _allows_none,
@@ -154,11 +154,7 @@ def _variant_holds(tp: Any, instance: Any) -> bool:  # noqa: C901, PLR0911  # on
             return _typeddict_holds(tp, instance)
         case _TypeKind.NAMEDTUPLE | _TypeKind.STRUCT:
             cls = _class_of(tp)
-            return (
-                _isinstance_answers(cls)
-                and isinstance(instance, cls)
-                and (_generic_origin(tp) is None or _holds_members(tp, instance))
-            )
+            return _is_instance_of(instance, cls) and (_generic_origin(tp) is None or _holds_members(tp, instance))
         case _TypeKind.LIST:
             return isinstance(instance, list)
         case _TypeKind.SET:
@@ -183,6 +179,9 @@ def _variant_holds(tp: Any, instance: Any) -> bool:  # noqa: C901, PLR0911  # on
             # ``Callable[..., X]``).
             origin = _origin(tp)
             checkable = origin if isinstance(origin, type) else tp
+            if is_protocol(checkable):
+                # A callback Protocol holds what Callable holds: anything callable.
+                return callable(instance)
             return isinstance(checkable, type) and isinstance(instance, checkable)
 
 
@@ -214,16 +213,18 @@ def _typeddict_holds(tp: Any, instance: Any) -> bool:
         _READING_KEYS.reset(token)
 
 
-def _isinstance_answers(cls: type) -> bool:
-    """Return whether ``isinstance`` answers for *cls*: anything but a Protocol class that is not runtime-checkable.
+def _is_instance_of(instance: Any, cls: type) -> bool:
+    """True if *instance* is a value of the class *cls*: an instance, or an implementer where *cls* is a Protocol.
 
-    ``isinstance`` raises for such a class, so it holds nothing here, construction refusing a
-    value under it and the dump writing one as foreign, until its conformance answers (FEAT-57).
+    A Protocol is answered by :func:`~confarg._conformance.instance_conforms`, its methods on
+    the value's class and its data members on the value, never by ``isinstance``, which raises
+    for a Protocol that is not runtime-checkable and checks only names for one that is.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#a-built-instance-is-taken-as-it-is
+        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#data-members-are-checked-on-the-built-instance
     """
-    return not is_protocol(cls) or bool(getattr(cls, "_is_runtime_protocol", False))
+    return instance_conforms(instance, cls) is None if is_protocol(cls) else isinstance(instance, cls)
 
 
 def _holds_members(tp: Any, instance: Any) -> bool:

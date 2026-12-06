@@ -6,13 +6,23 @@
 
 from __future__ import annotations
 
+import abc
 import functools
 import inspect
-from typing import Any, Protocol
+from typing import Any, Protocol, overload
 
 import pytest
 
-from confarg._conformance import call_conforms, is_protocol
+from confarg._conformance import (
+    call_conforms,
+    class_conforms,
+    class_satisfies,
+    instance_conforms,
+    is_protocol,
+    is_synthetic_constructor,
+    protocol_members,
+    stub_constructor,
+)
 
 
 def _expected(stub: Any) -> inspect.Signature:
@@ -348,3 +358,383 @@ class TestIsProtocol:
 
         assert is_protocol(Greeter)
         assert not is_protocol(Implementer)
+
+
+# --- Protocol conformance (FEAT-57) -----------------------------------------------------------
+
+
+class _Named(Protocol):
+    name: str
+
+    def greet(self) -> str: ...
+
+
+class _BadSig:
+    def greet(self, loud: bool) -> str:  # noqa: FBT001  # the wrong call shape under test
+        return "bad"
+
+
+class _LaxSig:
+    def greet(self, *, other: int = 1) -> str:
+        return "lax"
+
+
+class _Partial(_Greeter):
+    """_Inherits _Greeter's stub."""
+
+
+class _WithDefault(Protocol):
+    def greet(self) -> str:
+        return "hi"
+
+
+class _Inherits(_WithDefault):
+    """_Inherits the Protocol's default implementation."""
+
+
+class _AbstractWithBody(Protocol):
+    @abc.abstractmethod
+    def greet(self) -> str:
+        return "body"
+
+
+class _InheritsAbstract(_AbstractWithBody):
+    pass
+
+
+class _AsProperty:
+    @property
+    def greet(self) -> str:
+        return "p"
+
+
+class _AsValue:
+    greet = 3
+
+
+class _OnInstance:
+    def __init__(self) -> None:
+        self.greet = lambda: "i"
+
+
+class _AsyncGreet:
+    async def greet(self) -> str:
+        return "a"
+
+
+class _Overloaded(Protocol):
+    @overload
+    def get(self, i: int) -> int: ...
+    @overload
+    def get(self, i: str) -> str: ...
+    def get(self, i: Any) -> Any: ...
+
+
+class _OverloadedStructural:
+    def get(self, i: Any) -> Any:
+        return i
+
+
+class _OverloadedNominal(_Overloaded):
+    pass
+
+
+class _SupportsLT(Protocol):
+    def __lt__(self, other: Any) -> bool: ...
+
+
+class _SupportsEq(Protocol):  # noqa: PLW1641  # an __eq__ Protocol needs no __hash__
+    def __eq__(self, other: object, /) -> bool: ...  # positional-only, as typeshed's object.__eq__
+
+
+class _Bare:
+    pass
+
+
+class _CallAndLabel(Protocol):
+    label: str
+
+    def __call__(self) -> int: ...
+
+
+class _StaticP(Protocol):
+    @staticmethod
+    def make(x: int) -> int: ...
+
+
+class _StaticImpl:
+    @staticmethod
+    def make(x: int) -> int:
+        return x
+
+
+class _InstanceForStatic:
+    def make(self, x: int) -> int:
+        return x
+
+
+class _ClassP(Protocol):
+    @classmethod
+    def make(cls, x: int) -> Any: ...
+
+
+class _ClassImpl:
+    @classmethod
+    def make(cls, x: int) -> Any:
+        return cls
+
+
+class _Empty(Protocol):
+    pass
+
+
+class _Configured(Protocol):
+    def __init__(self, name: str) -> None: ...
+
+
+class _InheritsStubInit(_Configured):
+    pass
+
+
+class _OwnInit(_Configured):
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+class TestTypingExtensionsProtocol:
+    """A ``typing_extensions.Protocol`` class conforms as a ``typing`` one does, a distinct class on 3.12."""
+
+    def test_conformance_and_its_synthetic_constructor(self) -> None:
+        """Conformance reads it, and its implementer's inherited constructor is synthetic."""
+        tx = pytest.importorskip("typing_extensions")
+
+        class TeGreeter(tx.Protocol):
+            def greet(self) -> str:
+                raise NotImplementedError  # ty cannot tell an importorskip module's Protocol for one
+
+        class TeNominal(TeGreeter):
+            def greet(self) -> str:
+                return "tx"
+
+        assert is_protocol(TeGreeter)
+        assert class_conforms(_Structural, TeGreeter) is None
+        assert class_conforms(_BadSig, TeGreeter) is not None
+        assert is_synthetic_constructor(TeNominal.__init__)
+
+
+class TestIsSyntheticConstructor:
+    """``is_synthetic_constructor`` knows typing's placeholder ``__init__``, and nothing a module lacks."""
+
+    def test_none_is_no_synthetic_constructor(self) -> None:
+        """A clobbered ``__init__ = None`` is none, though ``typing_extensions`` lacks ``_no_init`` on 3.13+."""
+        pytest.importorskip("typing_extensions")
+        assert not is_synthetic_constructor(None)
+
+
+class TestProtocolMembers:
+    """``protocol_members`` reads a Protocol's members and the call each method expects."""
+
+    def test_methods_and_data_members(self) -> None:
+        """A function is a method member, an annotation a data member, sorted by name."""
+        members = protocol_members(_Named).members
+        assert [(m.name, m.is_method) for m in members] == [("greet", True), ("name", False)]
+
+    def test_the_expected_signature_drops_the_receiver(self) -> None:
+        """A method's expected signature is the Protocol's, without self."""
+        (member,) = protocol_members(_Greeter).members
+        assert str(member.expected) == "() -> str"
+
+    def test_a_staticmethod_keeps_its_parameters_and_a_classmethod_drops_cls(self) -> None:
+        """A staticmethod has no receiver to drop; a classmethod's cls is dropped."""
+        assert str(protocol_members(_StaticP).members[0].expected) == "(x: int) -> int"
+        assert str(protocol_members(_ClassP).members[0].expected) == "(x: int) -> Any"
+
+    def test_callback(self) -> None:
+        """A Protocol whose only member is __call__ is a callback Protocol; one with another member beside it is not."""
+
+        class Scorer(Protocol):
+            def __call__(self, x: int) -> float: ...
+
+        assert protocol_members(Scorer).is_callback
+        assert not protocol_members(_CallAndLabel).is_callback
+
+    def test_a_call_declared_as_data_is_no_callback(self) -> None:
+        """A ``__call__`` annotated, set to None or made a property calls nothing: the Protocol stays struct-like."""
+
+        class Annotated(Protocol):
+            __call__: int
+
+        class Cleared(Protocol):
+            __call__: None = None
+
+        class Property(Protocol):
+            @property
+            def __call__(self) -> int:
+                raise NotImplementedError
+
+        for proto in (Annotated, Cleared, Property):
+            assert not protocol_members(proto).is_callback, proto
+
+    def test_the_guard_refuses_a_class_that_is_no_protocol(self) -> None:
+        """Asked of a nominal implementer, it raises its own TypeError on every version, never typing's."""
+        with pytest.raises(
+            TypeError,
+            match=r"protocol_members\(\) is asked of .*_Nominal.*, which is no Protocol class",
+        ):
+            protocol_members(_Nominal)
+
+    def test_eq_lists_hash_as_a_data_member(self) -> None:
+        """A Protocol defining __eq__ also lists __hash__ (set to None), a data member every instance has."""
+        members = {m.name: m.is_method for m in protocol_members(_SupportsEq).members}
+        assert members == {"__eq__": True, "__hash__": False}
+
+
+class TestClassConforms:
+    """``class_conforms`` answers by methods and their call shapes, annotations ignored."""
+
+    @pytest.mark.parametrize("cls", [_Nominal, _Structural, _LaxSig, _AsyncGreet])
+    def test_conforming(self, cls: type) -> None:
+        """Every member, each callable as the Protocol calls it, annotations ignored."""
+        assert class_conforms(cls, _Greeter) is None
+
+    def test_a_default_implementation_inherited_counts(self) -> None:
+        """A member inherited from a Protocol with a real body is an implementation."""
+        assert class_conforms(_Inherits, _WithDefault) is None
+
+    @pytest.mark.parametrize(
+        ("cls", "reason"),
+        [
+            (
+                _BadSig,
+                (
+                    "its 'greet' cannot be called as the Protocol calls it:"
+                    " parameter 'loud' is required, and the call never passes it"
+                ),
+            ),
+            (_Bare, "it has no method 'greet'"),
+            (_AsProperty, "its 'greet' is no method"),
+            (_AsValue, "its 'greet' is no method"),
+            (_OnInstance, "it has no method 'greet'"),
+            (_Partial, "it inherits _Greeter.greet, which has no body"),
+        ],
+    )
+    def test_refused(self, cls: type, reason: str) -> None:
+        """The reason names the member and what does not fit."""
+        assert class_conforms(cls, _Greeter) == reason
+
+    def test_an_abstract_member_with_a_body_does_not_count(self) -> None:
+        """An @abstractmethod inherited from a Protocol counts as missing whatever its body."""
+        reason = class_conforms(_InheritsAbstract, _AbstractWithBody)
+        assert reason == "it inherits _AbstractWithBody.greet, which has no body"
+
+    def test_an_overloaded_method(self) -> None:
+        """A structural implementer defining it conforms; a nominal one leaving it to the stub does not."""
+        assert class_conforms(_OverloadedStructural, _Overloaded) is None
+        assert class_conforms(_OverloadedNominal, _Overloaded) == "it inherits _Overloaded.get, which has no body"
+
+    def test_the_ordering_methods_object_only_returns_not_implemented_for(self) -> None:
+        """Object's __lt__ does not implement _SupportsLT; its __eq__ implements _SupportsEq."""
+        assert class_conforms(_Bare, _SupportsLT) == "it has no method '__lt__'"
+        assert class_conforms(_Bare, _SupportsEq) is None
+
+    def test_a_metaclass_call_is_no_instance_call(self) -> None:
+        """type.__call__ found on the metaclass does not make a class without __call__ an implementer."""
+        assert class_conforms(_Structural, _CallAndLabel) == "it has no method '__call__'"
+
+    def test_a_static_protocol_method(self) -> None:
+        """A staticmethod is implemented by a staticmethod; an instance method keeps its receiver, and is refused."""
+        assert class_conforms(_StaticImpl, _StaticP) is None
+        assert class_conforms(_InstanceForStatic, _StaticP) is not None
+
+    def test_a_class_protocol_method(self) -> None:
+        """A classmethod is compared without the cls each binds; an instance method keeps its receiver: refused."""
+        assert class_conforms(_ClassImpl, _ClassP) is None
+        assert class_conforms(_InstanceForStatic, _ClassP) is not None
+
+    def test_a_parameter_passable_by_name_must_keep_its_name(self) -> None:
+        """A parameter the Protocol lets a call pass by name keeps that name, as ty reads it."""
+
+        class Renamed:  # noqa: PLW1641  # an __eq__ Protocol needs no __hash__
+            def __eq__(self, x: object) -> bool:
+                return True
+
+        class KeywordEq(Protocol):  # noqa: PLW1641  # an __eq__ Protocol needs no __hash__
+            def __eq__(self, other: object) -> bool: ...
+
+        assert class_conforms(Renamed, _SupportsEq) is None
+        assert class_conforms(Renamed, KeywordEq) is not None
+
+    def test_a_protocol_with_no_members(self) -> None:
+        """Every class implements a Protocol with no members."""
+        assert class_conforms(_Bare, _Empty) is None
+
+    def test_the_same_reason_every_time(self) -> None:
+        """Members are walked sorted, so the one a refusal names never varies."""
+
+        class Two(Protocol):
+            def b(self) -> None: ...
+            def a(self) -> None: ...
+
+        assert class_conforms(_Bare, Two) == "it has no method 'a'"
+
+
+class TestClassSatisfies:
+    """``class_satisfies`` answers whether a class makes values of another, a Protocol by its methods."""
+
+    @pytest.mark.parametrize(
+        ("cls", "target", "expected"),
+        [
+            (_Nominal, _Greeter, True),
+            (_Structural, _Greeter, True),
+            (_Bare, _Greeter, False),
+            (_Greeter, _Greeter, False),
+            (bool, int, True),
+            (str, int, False),
+        ],
+    )
+    def test_subclass_or_concrete_implementer(self, cls: type, target: type, *, expected: bool) -> None:
+        """A subclass, or a class that is no Protocol and implements the Protocol's methods."""
+        assert class_satisfies(cls, target) is expected
+
+    def test_an_issubclass_that_raises_answers_false(self) -> None:
+        """A target ``issubclass`` refuses to test answers False, never raises."""
+
+        class Refusing(type):
+            def __subclasscheck__(cls, sub: type) -> bool:
+                raise TypeError
+
+        assert class_satisfies(int, Refusing("Odd", (), {})) is False
+
+
+class TestInstanceConforms:
+    """``instance_conforms`` adds the data members, checked on the built instance."""
+
+    def test_a_data_member_set_in_init(self) -> None:
+        """A data member is checked on the built instance, where __init__ set it."""
+
+        class InitAttr:
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def greet(self) -> str:
+                return self.name
+
+        assert instance_conforms(InitAttr("x"), _Named) is None
+
+    def test_a_missing_data_member(self) -> None:
+        """An instance lacking a declared data member is refused by its name."""
+        assert instance_conforms(_Structural(), _Named) == "it has no attribute 'name'"
+
+
+class TestStubConstructor:
+    """``stub_constructor`` names the Protocol whose stub ``__init__`` a class would call."""
+
+    def test_a_protocol_stub_init_inherited(self) -> None:
+        """A class whose constructor is a Protocol's __init__ stub cannot be built."""
+        assert stub_constructor(_InheritsStubInit) is _Configured
+        assert stub_constructor(_OwnInit) is None
+
+    def test_typing_synthetic_init_is_no_stub(self) -> None:
+        """Typing's own synthetic __init__ takes nothing; it is no stub, and is read as object's instead."""
+        assert stub_constructor(_Partial) is None
+        assert is_synthetic_constructor(_Partial.__init__)

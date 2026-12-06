@@ -1,6 +1,6 @@
 # Class names a subclass; call computes
 
-On a typed field the `class` key is the class key, and it names a class the annotation accepts: a subclass of it, or the annotation itself.
+On a typed field the `class` key is the class key, and it names a class the annotation accepts: a subclass of it, or the annotation itself; where the annotation is a Protocol, a class implementing it ([a class conforms to a Protocol by its members](a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members)).
 Any other class is refused at the field, and the message names `call:` to say what it does: it computes a value the annotation accepts, and does not get around the refusal.
 The two keys say different things: `class:` says "the type I want", and `call:` says "compute the value".
 

@@ -48,6 +48,13 @@ from typing import (
 )
 
 from confarg import _defaults
+from confarg._conformance import (
+    class_satisfies,
+    is_protocol,
+    is_synthetic_constructor,
+    protocol_members,
+    stub_constructor,
+)
 from confarg._listops import _list_index
 from confarg._registry import LEAF_COERCIONS
 from confarg.exceptions import ConfargError
@@ -841,21 +848,25 @@ def _constructor_owner(cls: type, constructor: Any) -> type | None:
 def _tagged_struct(cls: Any, declared: Any) -> Any:
     """Return the struct a class tag naming *cls* builds where *declared* is expected, None when it builds none there.
 
-    *cls* must be a subclass of the class *declared* builds, and one *declared*'s arguments
+    *cls* must be a subclass of the class *declared* builds, or implement it where it is a
+    Protocol (:func:`~confarg._conformance.class_satisfies`), and be one *declared*'s arguments
     can bind. Its type parameters are bound through its bases to those arguments, as a type
     checker infers ``Labeled(...)`` where a ``Box[int]`` is expected: ``Labeled[int]``; one its
-    bases do not reach reads its default. A class whose bases fix another argument
-    (``class IntBox(Box[int])`` where a ``Box[str]`` is expected) builds none.
+    bases do not reach reads its default, as a structural implementer's all do. A class whose
+    bases fix another argument (``class IntBox(Box[int])`` where a ``Box[str]`` is expected)
+    builds none.
 
     Dev Notes:
         docs-dev/architecture/types/introspection.md#a-tag-binds-the-class-it-names-through-its-bases
+        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-tag-under-a-parameterized-protocol-binds-through-the-bases
     """
     target = _class_of(_resolve_type(declared))
     if _is_typeddict(target) or _is_typeddict(cls):
         # A TypedDict extends another structurally, never as a runtime subclass, which
         # issubclass refuses to test: a tag names the TypedDict a node declares, or none.
         return declared if cls is target else None
-    if not (isinstance(cls, type) and isinstance(target, type) and issubclass(cls, target)):
+    # A structural implementer has no base reaching a Protocol target, so its parameters all read their defaults.
+    if not _extends(cls, target):
         return None
     if target is declared:
         return cls
@@ -873,6 +884,11 @@ def _tagged_struct(cls: Any, declared: Any) -> Any:
     for p in params:
         args.extend(bound[p]) if isinstance(p, TypeVarTuple) else args.append(bound[p])
     return cls[tuple(args)]
+
+
+def _extends(cls: Any, target: Any) -> bool:
+    """Return whether *cls* and *target* are classes and *cls* makes values of *target* (:func:`class_satisfies`)."""
+    return isinstance(cls, type) and isinstance(target, type) and class_satisfies(cls, target)
 
 
 def _unify(pattern: Any, actual: Any, solved: dict[Any, Any]) -> bool:
@@ -1645,7 +1661,8 @@ def _is_plain_class(tp: Any) -> bool:
     # It is not a struct; _type_kind names it ANY before asking any shape.
     if tp is Any or not isinstance(tp, type):
         return False
-    if _is_dc(tp) or _is_typeddict(tp):
+    if _is_dc(tp) or _is_typeddict(tp) or _is_callback_protocol(tp):
+        # A callback Protocol is a Callable, which _KIND_ORDER would ask after STRUCT.
         return False
     if tp in _PLAIN_CLASS_BUILTINS or tp.__module__ == "builtins":
         return False
@@ -1928,7 +1945,9 @@ def _constructor_parameters(tp: type) -> tuple[list[inspect.Parameter], Any]:
     """
     if _is_typeddict(tp):
         return _typeddict_keys(tp), tp
-    if tp.__init__ is not object.__init__:
+    # typing's synthetic constructor takes nothing, and replaces itself with object.__init__ on a
+    # class's first call: read as object's, both states give one answer, which the cache keeps.
+    if tp.__init__ is not object.__init__ and not is_synthetic_constructor(tp.__init__):
         constructor = tp.__init__
     elif tp.__new__ is not object.__new__:
         constructor = tp.__new__
@@ -2139,28 +2158,41 @@ def _struct_subclasses(tp: Any) -> list[Any]:
             continue
         seen.add(sub)
         queue.extend(sub.__subclasses__())
-        if _is_struct_class(sub) and (bound := _tagged_struct(sub, tp)) is not None:
+        if _buildable_struct_class(sub) and (bound := _tagged_struct(sub, tp)) is not None:
             found.append(bound)
     return found
 
 
 def _direct_struct_subclasses(tp: Any) -> list[Any]:
     """Return the direct struct subclasses of the class *tp* builds, bound as :func:`_struct_subclasses` binds them."""
-    subs = (_tagged_struct(s, tp) for s in _class_of(tp).__subclasses__() if _is_struct(s))
+    subs = (_tagged_struct(s, tp) for s in _class_of(tp).__subclasses__() if _buildable_struct_class(s))
     return [s for s in subs if s is not None]
+
+
+def _buildable_struct_class(cls: type) -> bool:
+    """True if *cls* is a struct class a tag could build: no Protocol, nor a class calling a Protocol stub ``__init__``.
+
+    Below a Protocol, ``__subclasses__`` lists the sub-Protocols beside the implementers, and
+    neither kind of class can be built.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/class-names-the-type-it-builds.md#a-protocol-class-is-refused-before-it-is-called
+    """
+    return _is_struct_class(cls) and not is_protocol(cls) and stub_constructor(cls) is None
 
 
 def _demands_tag(tp: Any) -> bool:
     """Return whether struct *tp* is built only through a class its class key names, never from its own fields.
 
-    A struct with subclasses is: a value names the class it builds. Read afresh on every
-    call, as the subclasses are.
+    A Protocol is, whoever implements it, and so is a struct with subclasses: a value names
+    the class it builds. Read afresh on every call, as the subclasses are.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/no-implicit-subclass-inference.md#no-implicit-subclass-inference
         docs-dev/architecture/types/construction.md#a-variant-that-demands-its-tag-takes-no-untagged-value
+        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into
     """
-    return bool(_direct_struct_subclasses(tp))
+    return is_protocol(_class_of(_resolve_type(tp))) or bool(_direct_struct_subclasses(tp))
 
 
 def _struct_fields(tp: Any) -> Mapping[str, Any]:
@@ -2380,13 +2412,30 @@ def _type_ref_admits(tp: Any, cls: type) -> bool:
         docs-dev/architecture/types/leaf-coercion.md#a-type-reference-takes-a-subclass-of-its-bound
     """
     bounds = _type_ref_bounds(tp)
-    return not bounds or issubclass(cls, bounds)
+    return not bounds or any(class_satisfies(cls, bound) for bound in bounds)
 
 
 def _is_callable(tp: Any) -> bool:
-    """Check whether a type is Callable[...] or bare Callable."""
+    """Check whether a type is Callable[...], bare Callable, or a callback Protocol (:func:`_is_callback_protocol`)."""
     tp = _resolve_type(tp)
-    return get_origin(tp) is Callable or tp is Callable
+    return get_origin(tp) is Callable or tp is Callable or _is_callback_protocol(tp)
+
+
+def _is_callback_protocol(tp: Any) -> bool:
+    """True if *tp* is a Protocol whose only member is ``__call__``: PEP 544's richer spelling of a Callable.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-callback-protocol-reads-as-a-callable.md#a-callback-protocol-reads-as-a-callable
+    """
+    cls = _class_of(_resolve_type(tp))
+    return is_protocol(cls) and protocol_members(cls).is_callback
+
+
+def _callback_signature(tp: Any) -> inspect.Signature:
+    """Return the signature the callback Protocol *tp* calls its value with: its ``__call__``'s, no receiver."""
+    (member,) = protocol_members(_class_of(_resolve_type(tp))).members
+    assert member.expected is not None  # noqa: S101  # __call__ is a method member
+    return member.expected
 
 
 def _expected_call_signature(tp: Any) -> inspect.Signature | None:
@@ -2395,13 +2444,17 @@ def _expected_call_signature(tp: Any) -> inspect.Signature | None:
     ``Callable[[A, B], R]`` calls it as ``(a, b, /)``, an unpacked tuple among the parameters
     spliced in (:func:`_spliced_positionals`). ``Callable[Concatenate[A, B, P], R]`` calls it
     as ``(a, b, /, *args, **kwargs)``, the pair unannotated, so whatever the ParamSpec
-    supplies is left open. A bare ``Callable``, ``Callable[..., R]``, ``Callable[P, R]`` and
-    anything that is no Callable check nothing.
+    supplies is left open. A callback Protocol calls it as its ``__call__`` is declared, without
+    its receiver. A bare ``Callable``, ``Callable[..., R]``, ``Callable[P, R]`` and anything
+    that is no Callable check nothing.
 
     Dev Notes:
         docs-dev/architecture/callables.md#a-callable-is-checked-by-its-call-shape
+        docs-dev/architecture/design-decisions/a-callback-protocol-reads-as-a-callable.md#a-callback-protocol-reads-as-a-callable
     """
     tp = _resolve_type(tp)
+    if _is_callback_protocol(tp):
+        return _callback_signature(tp).replace(return_annotation=inspect.Signature.empty)
     args = get_args(tp) if _is_callable(tp) else ()
     if not args:
         return None

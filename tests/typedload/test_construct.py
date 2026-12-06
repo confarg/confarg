@@ -13,6 +13,7 @@ import re
 import struct
 import sys
 import threading
+import warnings
 from collections.abc import Callable
 from dataclasses import InitVar, dataclass, field
 from datetime import date, datetime, time, timedelta
@@ -1962,8 +1963,8 @@ class _UnderAProtocol:
     greeter_or_n: _Greeter | int = 0
 
 
-class TestAProtocolIsinstanceCannotAskHoldsNothingYet:
-    """Until a Protocol's conformance answers (FEAT-57), one ``isinstance`` cannot ask holds no value (BUG-293).
+class TestAProtocolHoldsItsImplementers:
+    """A Protocol that ``isinstance`` cannot ask holds what implements it, by its conformance (BUG-293, FEAT-57).
 
     Asking ``_holds`` of every value that is no dict raised Python's own ``TypeError`` for a
     file's scalar under such a Protocol, where construction had refused it cleanly.
@@ -1973,13 +1974,19 @@ class TestAProtocolIsinstanceCannotAskHoldsNothingYet:
         """A file's ``5`` is the ``int``."""
         assert confarg.build(_UnderAProtocol, {"greeter_or_n": 5}).greeter_or_n == 5
 
-    @pytest.mark.parametrize("value", ["abc", _Greets()], ids=["text", "instance"])
-    def test_a_value_is_refused_cleanly(self, value: Any) -> None:
-        """A string or an implementer is refused as no ``_Greeter``, not with ``isinstance``'s ``TypeError``."""
+    def test_a_value_that_does_not_implement_it_is_refused_cleanly(self) -> None:
+        """A string has no ``greet``: it is refused as no ``_Greeter``, not with ``isinstance``'s ``TypeError``."""
         with pytest.raises(TypeCoercionError, match="which is no _Greeter"):
-            confarg.build(_UnderAProtocol, {"greeter": value})
+            confarg.build(_UnderAProtocol, {"greeter": "abc"})
 
-    def test_the_dump_writes_an_implementer_as_foreign(self) -> None:
-        """The dump asks the same predicate, so it warns instead of raising."""
-        with pytest.warns(ConfargWarning, match="no value of _Greeter"):
-            confarg.dump(_UnderAProtocol(greeter=_Greets()))
+    def test_an_implementer_is_taken(self) -> None:
+        """A built instance implementing it is taken as it is."""
+        greets = _Greets()
+        assert confarg.build(_UnderAProtocol, {"greeter": greets}).greeter is greets
+
+    def test_the_dump_writes_an_implementer_with_its_tag(self) -> None:
+        """The dump asks the same predicate, so it writes the implementer's class key, with no warning."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConfargWarning)
+            dumped = confarg.dump(_UnderAProtocol(greeter=_Greets()))
+        assert dumped["greeter"] == {"class": f"{__name__}._Greets"}

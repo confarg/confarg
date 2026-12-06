@@ -30,7 +30,7 @@ import re
 import sys
 from dataclasses import dataclass, make_dataclass
 from types import GenericAlias
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, Protocol, TypedDict, cast
 
 import tomli_w
 import yaml
@@ -176,9 +176,42 @@ CLASS_REFS: st.SearchStrategy[ByPath] = st.builds(
 )
 
 
+class Greets(Protocol):
+    """The Protocol a generated ``type[Greets]`` leaf is bound by (FEAT-57)."""
+
+    def greet(self) -> str: ...
+
+
+class StructuralGreeter:
+    """Implements :class:`Greets` by its shape alone."""
+
+    def greet(self) -> str:
+        return "structural"
+
+
+class NominalGreeter(Greets):
+    """Implements :class:`Greets` and inherits it."""
+
+    def greet(self) -> str:
+        return "nominal"
+
+
+# The classes a `type[Greets]` leaf is drawn from: one implementer by shape, one by inheritance.
+_GREETER_PATHS = (
+    ByPath(StructuralGreeter, f"{__name__}.StructuralGreeter"),
+    ByPath(NominalGreeter, f"{__name__}.NominalGreeter"),
+)
+
+GREETER_REFS: st.SearchStrategy[ByPath] = st.builds(
+    lambda ref, as_object: ByPath(ref.cls, ref.path, as_object=as_object),
+    st.sampled_from(_GREETER_PATHS),
+    st.booleans(),
+)
+
+
 def paths_to(cls: type) -> list[ByPath]:
-    """Every spelling of *cls* :data:`_CLASS_PATHS` holds."""
-    return [ref for ref in _CLASS_PATHS if ref.cls is cls]
+    """Every spelling of *cls* :data:`_CLASS_PATHS` and :data:`_GREETER_PATHS` hold."""
+    return [ref for ref in (*_CLASS_PATHS, *_GREETER_PATHS) if ref.cls is cls]
 
 
 def _class_keyed(values: st.SearchStrategy[Any]) -> st.SearchStrategy[dict[ByPath, Any]]:
@@ -240,6 +273,7 @@ _FLOATS = st.floats(allow_nan=False, allow_infinity=False)
 _LEAVES = (
     *("int", "float", "bool", "str", "enum", "flag", "literal", "literal_int", "int_or_str", "int_or_float"),
     "type_ref",
+    "protocol_ref",
 )
 
 # The one table of kinds. A container builds its type as `types.GenericAlias`, which is what `list[int]` is.
@@ -257,6 +291,8 @@ KINDS: dict[str, Kind] = {
     "int_or_str": _leaf(int | str, st.one_of(_INTS, TEXT)),
     "int_or_float": _leaf(int | float, st.one_of(_INTS, _FLOATS)),
     "type_ref": _leaf(type[Exception], CLASS_REFS),
+    # A class implementing a Protocol, by its shape or by inheritance (FEAT-57).
+    "protocol_ref": _leaf(type[Greets], GREETER_REFS),
     "optional": Kind(
         Shape.OPTIONAL,
         1,

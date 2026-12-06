@@ -28,8 +28,14 @@ To build a subclass, name it under `class:`.
 ## A Protocol class is refused before it is called
 
 A class a spec names must be buildable, and a `typing.Protocol` class never is: Python refuses to instantiate one whatever it is given, and its constructor is `typing`'s placeholder, whose parameters are `*args, **kwargs`.
-So `_construct_named`, the constructor openers and tags share, refuses a Protocol class (`_conformance.is_protocol`) before calling anything, under `Any`, under a Callable's `class:` or `classfn:`, and for a tag, which a `@runtime_checkable` Protocol field lets name its own Protocol: "is a Protocol, so it cannot be built: name a class that implements it".
+So `_construct_named`, the constructor openers and tags share, refuses a Protocol class (`_conformance.is_protocol`) before calling anything, under `Any`, under a Callable's `class:` or `classfn:`, and for a tag naming a Protocol field's own Protocol or a sub-Protocol: "is a Protocol, so it cannot be built: name a class that implements it".
 Calling it instead gave Python's `Protocols cannot be instantiated`, read as an empty call the user could fix by supplying fields, and a field supplied beside it was refused against `args` and `kwargs` (BUG-296).
+A tag asks it before conformance, since a sub-Protocol inherits its parent's stubs and would otherwise read as a class that does not implement it.
 A plain-class field never meets one, since a Protocol may only inherit Protocols.
+
+The same constructor refuses a class whose constructor is a Protocol's stub `__init__` (`_conformance.stub_constructor`): a nominal implementer with no `__init__` of its own, below a Protocol declaring `def __init__(self, name: str) -> None: ...`.
+Calling it sets nothing, so `{class: pkg.InheritsStub, name: x}` built an instance holding no `name`, the key silently dropped; ty and mypy both refuse `InheritsStub("x")` as an abstract class.
+The scans that list a struct's subclasses for the flags, the type walk and the tag's shadowing leave both kinds of class out (`_types._buildable_struct_class`).
+Rejected (maintainer's choice, FEAT-57): **building it**, which drops the keys; **reading it as taking nothing**, as `typing`'s own synthetic constructor is read, which builds a class the type checkers refuse to call.
 
 Precedent: jsonargparse 4.53 refuses a `class_path` naming one wherever it meets it, `Expected an instantiatable class, but protomod.Greeter is a protocol`.
