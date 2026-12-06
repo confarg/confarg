@@ -62,7 +62,7 @@ A dataclass holding a field of each type covers two sections, as jsonargparse's 
 
 - `merge_*` / `from_*` reuse a recorded option they are not given, and refuse one that differs from what registration read, its default included (`cli._sources.reconcile`, read by every adapter through `cli._sources.options_for`): the framework split argv by those sources.
   `argv` is each step's own, and an option registration read nothing by differs from nothing (the environment where no prefix and no `env_config` read it).
-  The environment is read again at the merge.
+  The environment is read again at the merge, and so are the config files: registration reads the config level with a `Reads` of its own (`_pipeline.below_argv`), and the merge reads it again, so a location is read twice per adapter run, once at each step (REF-26).
 - Registration runs vanilla's own loop over argv (`cli._build._collect_loop_typed_specs`) and registers each flag the naming typed apart from the declared types in the shape of its widest occurrence: argv restating a naming can type one flag twice, and the framework must bind at least what vanilla takes.
   Where the static walk registered the same flag by the declared type, narrower than the naming types it (a subclass widening `x: int` to `list[int]`), the static flag takes the wider shape before anything is loaded (`cli._build.widen_static`, BUG-272): every loader keeps the first spec of a name, so the one walk every adapter registers (`cli._build.registered_flags`: the static specs, then the dynamic ones) is loaded once, and the record of the tokens a framework binds to each flag is read off the specs it was given.
   Vanilla's loop then reads the flag by what registration registered, not by the type it consumes for (`cli._build.host_count`), so a token the framework bound and vanilla did not take is the stray vanilla refuses.
@@ -79,6 +79,12 @@ Rejected:
   The Namespace stays clean, but a merge-only option on it, today's usage, cannot be told from a foreign parser's, and types argv without that source silently.
 - **A snapshot of the environment taken at registration.**
   Registration and merge always agree, but a variable set after the parser is built is never read, unlike `load()`.
+- **The config files registration read kept on the `Registration`, for the merge to reuse** (REF-26).
+  One read of each location per run instead of two, which over a URL is one fetch fewer, and the flags and the values come from one copy of a file.
+  But the record outlives the run: `argv` is each step's own, so one parser is merged again (a reload, a test editing a file between two merges) and would be handed the copy registration read, silently stale.
+  It would also cache across two calls, which no other part of confarg does ([remote sources](../limitations.md#remote-sources)), and decide for the files alone what FEAT-47 asks of a stateful object.
+  A second fetch has a remedy the application owns, a caching handler registered through `register_scheme`; a stale copy has none.
+  pydantic-settings reads its sources at each instantiation, and click's `File` and jsonargparse's config action open a file when the parse reads it, never when the parser is built: none carries a file's contents from building the parser to parsing.
 
 ## Sides earlier fixes chose, reversed
 

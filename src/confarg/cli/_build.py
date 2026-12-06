@@ -45,6 +45,7 @@ from confarg._naming import named_variant, tag_named_class
 from confarg._tags import (
     _partial_config_from_argv,
     argv_document_positions,
+    argv_key_values,
     config_positions,
     import_tagged_classes,
 )
@@ -685,29 +686,14 @@ def _collect_fn_paths_from_argv(
     A match is kept only when the opener opens a spec at ``field_flag`` in *target*
     (:func:`_opens_spec_at`), so a plain struct field named like an opener
     (``bind``/``class``/``call``) is a value, not an opener (BUG-30).  The whole-value
-    blob walk already applies this type-guided rule; the scan now agrees with it.
+    blob walk already applies this type-guided rule; the scan now agrees with it. argv is
+    split as the other scans split it (:func:`~confarg._tags.argv_key_values`).
     """
     found: dict[str, tuple[str, str]] = {}
-    i = 0
-    while i < len(argv):
-        tok = argv[i]
-        if not tok.startswith("--"):
-            i += 1
-            continue
-        if "=" in tok:
-            key, _, val = tok[2:].partition("=")
-            matched = _match_opener_suffix(key)
-            if matched is not None and _opens_spec_at(target, *matched):
-                found[matched[0]] = (val, matched[1])
-            i += 1
-        else:
-            matched = _match_opener_suffix(tok[2:])
-            if matched is not None and i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-                if _opens_spec_at(target, *matched):
-                    found[matched[0]] = (argv[i + 1], matched[1])
-                i += 2
-            else:
-                i += 1
+    for key, val in argv_key_values(argv):
+        matched = _match_opener_suffix(key)
+        if matched is not None and _opens_spec_at(target, *matched):
+            found[matched[0]] = (val, matched[1])
     return found
 
 
@@ -2056,11 +2042,11 @@ def build_dynamic_flags(
         # A subclass is invisible to the walks below until its module has run, and the
         # tag is the only thing that says which module that is
         # (docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md).
+        # Read once, for the import and the walks below alike.
+        if below is None:
+            below = _partial_config_from_argv(argv_list, config_flag) if config_flag else {}
+        config_dict = below
         import_tagged_classes(argv_list, target, config_flag=config_flag, below=below)
-        if below is not None:
-            config_dict = below
-        else:
-            config_dict = _partial_config_from_argv(argv_list, config_flag) if config_flag else {}
 
         existing_names: set[str] = set()
         # First: the flags below a node naming a class are typed as vanilla's loop types them.

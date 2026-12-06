@@ -155,7 +155,7 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
             host_parsed=True,
             host_binds=binds,
             below=below,
-        )[0]
+        )
 
     configs = _config_pairs_in(options.argv, target, cli_prefix, options.config_flag, host_binds=binds)
     return _merge_sources(target, parse_cli, configs, options, reads=reads)

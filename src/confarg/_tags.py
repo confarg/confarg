@@ -13,6 +13,7 @@ Dev Notes:
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -57,33 +58,34 @@ def _tag_named_struct(class_tag: Any) -> Any:
 def _partial_config_from_argv(argv: Sequence[str], config_flag: str) -> MergeDict:
     """Return the merged contents of the root ``--<config_flag>`` files named in argv.
 
-    Only the root flag, not its ``--<config_flag>.<subpath>`` variants.  Missing files and
+    Only the root flag, not its ``--<config_flag>.<subpath>`` variants, each flag's paths the
+    run vanilla's loop reads (:func:`~confarg._parse_cli._value_run`).  Missing files and
     parse failures are ignored: callers run before the pipeline has had its say, and the real
     error belongs to the pipeline. The scan reads with a :class:`~confarg._files.Reads` of its own, as the
     pipeline reads the files again.
+
+    The fallback of registration and completion called with nothing below argv: a merge, and
+    an adapter's ``populate_*``, read the layers below argv through the pipeline instead
+    (:func:`~confarg._pipeline.below_argv`).
     """
+    # Imported here: _parse_cli imports this module.
+    from confarg._parse_cli import _looks_like_flag, _normalize_eq_args, _value_run  # noqa: PLC0415  # import cycle
+
     reads = Reads()
     merged: MergeDict = {}
-    flag_prefix = f"--{config_flag}"
+    flag = f"--{config_flag}"
+    args = _normalize_eq_args(argv)
     i = 0
-    while i < len(argv):
-        tok = argv[i]
-        if tok == flag_prefix:
-            # Space-separated form: --config file1 file2 ...
+    while i < len(args):
+        # Both tests: the value half of `--name=--config` is an _EqValue, which equals "--config" as a
+        # str does, and only _looks_like_flag tells it is no flag.
+        if not (_looks_like_flag(args[i]) and args[i] == flag):
             i += 1
-            while i < len(argv) and not argv[i].startswith("--"):
-                with ignoring_failures():
-                    merged = _deep_merge(merged, _load_file(argv[i], reads=reads))
-                i += 1
-        elif tok.startswith(f"{flag_prefix}="):
-            # Equals form: --config=file
-            path_str = tok.removeprefix(f"{flag_prefix}=")
-            if path_str:
-                with ignoring_failures():
-                    merged = _deep_merge(merged, _load_file(path_str, reads=reads))
-            i += 1
-        else:
-            i += 1
+            continue
+        paths, i = _value_run(args, i + 1)
+        for path in paths:
+            with ignoring_failures():
+                merged = _deep_merge(merged, _load_file(path, reads=reads))
     return merged
 
 
@@ -101,26 +103,20 @@ def _tag_prefix(flag: str) -> str | None:
 def argv_key_values(argv: Sequence[str]) -> Iterator[tuple[str, str]]:
     """Yield ``(key, value)`` for each ``--<key> <value>`` and ``--<key>=<value>`` of argv, *key* undashed.
 
-    The one lexical split of argv's flags the scans ahead of vanilla's loop share. A flag
-    with no value after it (the last word of a partial command line, or one another flag
-    follows) yields nothing.
+    The one lexical split of argv's flags the scans ahead of vanilla's loop share, over argv
+    as the loop reads it: ``--key=value`` split as :func:`~confarg._parse_cli._normalize_eq_args`
+    splits it, and a token a flag where :func:`~confarg._parse_cli._looks_like_flag` calls it
+    one. A flag with no value after it (the last word of a partial command line, or one
+    another flag follows) yields nothing; a flag's run yields its first value.
     """
-    i = 0
-    while i < len(argv):
-        tok = argv[i]
-        if not tok.startswith("--"):
-            i += 1
-            continue
-        if "=" in tok:
-            key, _, val = tok[2:].partition("=")
-            i += 1
-        elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-            key, val = tok[2:], argv[i + 1]
-            i += 2
-        else:
-            i += 1
-            continue
-        yield key, val
+    # Imported here: _parse_cli imports this module.
+    from confarg._parse_cli import _looks_like_flag, _normalize_eq_args  # noqa: PLC0415  # import cycle
+
+    args = _normalize_eq_args(argv)
+    for flag, value in itertools.pairwise(args):
+        if _looks_like_flag(flag) and not _looks_like_flag(value):
+            # A plain str: an _EqValue's mark is the split's, and must not reach a scan's data.
+            yield flag[2:], str(value)
 
 
 class _ArgvNaming:

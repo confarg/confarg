@@ -235,8 +235,8 @@ These bound [no constructor runs before every error is found](design-decisions/n
 
 - **Nothing is cached across configurations.**
   Within one, a location is read once, its document kept in what the configuration has read ([design decisions](design-decisions/a-configuration-copies-at-most-100000-positions.md#what-copies), BUG-259); across calls, a caching handler is three lines through `register_scheme`, which is why no cache is built in.
-  The class-key pre-scan in `_tags.py` reads with a budget of its own, so a root `--config` location is still read twice per run, once by it and once by the pipeline, as local files are (REF-26).
-  Over the network that is two fetches.
+  `load()` and `merge()` read each location once per run.
+  An adapter reads it twice, once when `populate_*` registers the flags and once at the merge, which over the network is two fetches: kept, so a parser merged again reads the files as they are then ([the adapters](design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters), REF-26).
 - **No retries, no timeouts you can configure, no authentication.**
   The built-in `http`/`https` reader is `urlopen` with a fixed timeout; anything more — a proxy, a bearer token, a retry policy — is a handler the application registers over the built-in one.
 - **Writing stays local.**

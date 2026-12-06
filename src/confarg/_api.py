@@ -102,7 +102,7 @@ def _merge(target: type | TypeAliasType | UnionType, options: _Options, reads: R
     prefix = _cli_prefix(options)
 
     def parse_cli(below: MergeDict) -> MergeDict:
-        return _parse_cli(options.argv, target, prefix, options.config_flag, below=below)[0]
+        return _parse_cli(options.argv, target, prefix, options.config_flag, below=below)
 
     configs = _config_pairs_in(options.argv, target, prefix, options.config_flag)
     return _merge_sources(target, parse_cli, configs, options, reads=reads)
