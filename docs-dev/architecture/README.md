@@ -72,6 +72,8 @@ Open the topics that match the code you are touching; the reading guide maps sou
   Five front-ends × three channels must behave identically.
 - **Merged dict / raw dict**: the plain nested `dict` produced by `merge()`, expressions still literal.
 - **Token**: a string from a channel that carries no types (`_StrToken`), eligible for coercion to the target type.
+- **Lone token's shape**: what the parser decided a single token stands for, apart from what type it is: the one-item fallback of a scalar-or-list union (`_UnionSeqText`) or the one-item run of an optional sequence (`_LoneRunText`); computed text keeps it and loses its typing ([token consumption](cli-parsing/token-consumption.md#a-lone-computed-token-keeps-its-shape)).
+  Not a type's shape (`_type_kind`), nor a flag's token shape.
 - **Leaf**: a scalar-like value (bool, int, float, str, None, Literal, Enum, `type[X]`, or a registered leaf type such as `Path`, `Decimal`, `UUID` or `datetime`).
   **Struct**: a dataclass, a TypedDict or a plain class: a class whose constructor signature reads, set through its constructor's parameters; a TypedDict's are its keys, built as a plain dict.
 - **Nominal / structural implementer** (of a Protocol): a class that inherits the Protocol, or one that only has its members, each method callable as the Protocol calls it; both are built under a Protocol field, and only a nominal one is found by a scan of subclasses ([a class conforms to a Protocol by its members](design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members)).
@@ -82,7 +84,7 @@ Open the topics that match the code you are touching; the reading guide maps sou
 ## Source map
 
 Dependencies flow downwards: the public API uses the pipeline, the pipeline uses the parsers and the merge core, and the two engines at the bottom (`typedload`, `dictexpr`) know nothing about channels.
-`dictexpr` imports only the standard library, `confarg.exceptions`, and the list-op markers and `MergeDict` of the leaf `confarg._listops`, a position in the data crossing a pending op; what the merge means stays with callers, handed in as hooks (`read`, `write`, `settle`).
+`dictexpr` imports only the standard library, `confarg.exceptions` and three leaves below it: the list-op markers and `MergeDict` of `confarg._listops`, a position in the data crossing a pending op, the reserved key names of `confarg._defaults`, and the copy budget of `confarg._depth`, which imports nothing else; what the merge means stays with callers, handed in as hooks (`read`, `write`, `leave`, `keep`, `settle`).
 
 ```text
 confarg/

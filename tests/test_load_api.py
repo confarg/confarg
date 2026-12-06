@@ -33,6 +33,7 @@ from tests.conftest import (
     Empty,
     Flat,
     WithDefaults,
+    make_target,
 )
 
 # ---------------------------------------------------------------------------
@@ -695,6 +696,11 @@ class TestFromDictReadsAnEscape:
     def test_an_escape_is_read_as_its_text(self, data: dict[str, Any], attr: str, built: Any) -> None:
         """Each string value is read as resolution reads it; a key is read as written."""
         assert getattr(confarg.from_dict(_Bug326, data), attr) == built
+
+    def test_a_lone_tokens_escape_keeps_its_one_item_fallback(self) -> None:
+        """``merge()``'s ``--p '$${x}'`` at ``bool | list[str]`` builds ``['${x}']``, as ``build()`` does (BUG-366)."""
+        Target = make_target("p", bool | list[str], default=False)
+        assert confarg.from_dict(Target, confarg.merge(Target, argv=["--p", "$${x}"], env={})).p == ["${x}"]
 
     def test_a_calls_argument_is_read_as_its_text(self) -> None:
         """The arguments of a ``call:`` are string values like any other."""

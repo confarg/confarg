@@ -71,6 +71,19 @@ Two refinements:
 - **no** token builds `[]` only if the union has a variable-length variant.
   For a fixed-tuple-only union an empty list can build nothing, so a bare flag is rejected at parse time — one of the few provable-at-parse-time errors; an empty variable is left to construction, which refuses it, since a variable has no flag to complete.
 
+### A lone computed token keeps its shape
+
+A lone token holding an interpolation or an escape keeps what the parser decided of it once resolution has computed its text (BUG-366, maintainer-chosen): `--p 'a-${name}'` builds `['a-n']` at `bool | list[str]` as `--p hello` builds `['hello']`, `--p '$${x}'` builds `['${x}']`, and `--xs 'a${d}'` at `list[int] | None` keeps the none remedy, on argv and in the environment alike.
+The computed text is a value, as every interpolation's is ([a cast resolves its value before it applies](../design-decisions/a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)): `--q '8${d}'` at `int | list[int]` is refused, as `--n '8${d}'` at an `int` is, and a computed `'none'` is no none word.
+
+So the shape and the typing are two classes: `_UnionSeqText` and `_LoneRunText` carry the shape, and `_UnionSeqToken` and `_LoneRunItem` are each the token holding it.
+`_types._computed_text` answers what a string resolution rewrote keeps — the shape class of the string as written, never a token — and reaches `dictexpr` as the `keep` hook, which resolution's interpolation asks and so does `unescape_data`, so `from_dict()` reads `merge()`'s escape as `build()` does.
+Construction asks the shape classes: the fallback (`_construct_union_leaf`) and the remedy (`_reads_none_word`); selecting `None` (`_selects_none`) asks for a token.
+
+- Until then resolution built a plain `str`, so a lone token holding `${...}` or `$${...}` lost both, since PR-78 keyed the fallback on the token's class.
+- Rejected: **rebuilding the result as the token's own class**, as `_map_strings` keeps it across a rewrite: computed text would have been a token at these unions only, so `--q '8${d}'` would build `80` at `int | list[int]` while an `int` field refuses it.
+- Rejected: **accepting it as a limitation**, spelled `--p '["a-${name}"]'`: the fallback is a fact of the token's shape on the command line, which a `${...}` inside it does not change.
+
 ## Callable paths
 
 `--f.bind`, `--f.class`, `--f.call`, `--f.classfn`, a nested target's `--f.bind.<key>` or `--f.call.<key>`, the arguments `--f.args.<p>`, a class's fields `--f.<p>`, and a typed call's `--n.call` and `--n.args.<p>` are parsed leniently as string leaves; whether a spec is well-formed is decided in `construct` ([callables](../callables.md)).

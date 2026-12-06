@@ -1481,3 +1481,45 @@ class TestAClassKeyNamingTheRunningScriptSaysSo:
             check=True,
         )
         assert _A_COPY.format(name=name, qualname="SQLiteConfig") in result.stdout
+
+
+@dataclass
+class _Inner:
+    """A struct whose name starts with a vowel, for the struct refusal's wording."""
+
+    q: int = 0
+
+
+class _Port(int):
+    """An int subclass whose constructor takes no lone int, for the subclass refusal's wording."""
+
+    def __new__(cls, value: int, unit: str) -> _Port:
+        """Build the port; *unit* is what makes a lone int no argument list it takes."""
+        del unit
+        return super().__new__(cls, value)
+
+
+class TestARefusalNeedsNoArticleBeforeAName:
+    """A refusal never puts a fixed "a" before a name it interpolates: "a Inner", "a int" (BUG-364).
+
+    No article is chosen at run time, as pydantic's "instance of X" and CPython's "must be str, not
+    int" choose none: a class name's spelling does not tell its sound ("a UserConfig", "an HTTPServer").
+    """
+
+    def test_a_struct_refusal_names_an_instance(self) -> None:
+        """The value is no struct: an instance of it, or a dict of its fields, builds one."""
+        Target = make_target("p", _Inner, default=None)
+        with pytest.raises(confarg.exceptions.TypeCoercionError) as info:
+            confarg.load(Target, argv=["--p", "abc"], env={})
+        assert str(info.value).endswith(
+            "which is no _Inner; an instance of _Inner, or a dict of its fields, builds one.",
+        )
+
+    def test_a_subclass_refusal_names_the_builtins_type(self) -> None:
+        """The subclass's constructor refuses the builtin's value: a value of type int."""
+        Target = make_target("port", _Port, default=None)
+        with pytest.raises(
+            confarg.exceptions.TypeCoercionError,
+            match=r"_Port at 'port' does not take a value of type int:",
+        ):
+            confarg.load(Target, argv=["--port", "8"], env={})

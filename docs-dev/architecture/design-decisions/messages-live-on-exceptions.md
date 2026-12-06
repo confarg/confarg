@@ -15,6 +15,10 @@ A factory that says where a value stands writes `at {_spelled_where(path)}` and 
 Where such a message reaches a user, the flag is **quoted** — `Unknown argument: '--no-value1'`.
 That matches the messages beside it (`Missing value for '--value1'`) and cyclopts; argparse and click leave it bare, and the divergence from them is deliberate, since confarg's flag paths are dotted and a bare `--db.hosts.0-` at the end of a sentence is hard to see the end of (maintainer-chosen).
 
+A message puts **no article before a name it interpolates** — a class, a builtin, a holder — since the name's spelling does not tell its sound (BUG-364, maintainer-chosen): `an instance of Inner, or a dict of its fields, builds one`, `does not take a value of type int`, `populate B on a second app`, `its member Ellipsis is of type ellipsis`, where a fixed `a` printed `a Inner`, `a int`, `a app` and `a ellipsis`.
+pydantic writes `instance of Inner` and CPython `must be str, not int` for the same reason; choosing `a` or `an` from the first letter, as the `inflect` package does, was rejected: `an UserConfig`, `a HTTPServer`.
+An article stays before a word drawn from a closed set that only ever takes it (`a {fmt} file`, `TOML`, `YAML` or `JSON`).
+
 The constraint on the factories is that **`exceptions.py` imports nothing from `confarg`**.
 `dictexpr` is allowed to depend on the standard library and this one module, and no more ([README § Source map](../README.md)), so an import here would pull the type machinery into `dictexpr`'s closure.
 A factory therefore cannot reach `_src_type` or `dotted_name`: either the caller formats the piece and passes it in, or — as for `root_cast_not_object`, whose value is always JSON the cast has just decoded — the argument provably cannot be a token and `type()` names it correctly unaided.

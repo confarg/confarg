@@ -189,14 +189,15 @@ def escape_data(data: Any) -> Any:
     return _map_text(data, lambda text, _path: escape_expressions(text))
 
 
-def unescape_data(data: Any) -> Any:
+def unescape_data(data: Any, keep: Keeper | None = None) -> Any:
     """Return *data* as resolution gives it back when it holds no ``${...}``: each escape read as its text.
 
     The inverse of :func:`escape_data`, for a reader that evaluates nothing: each ``$${...}``
     loses one ``$``, as resolution's interpolation takes it off, and each key is read as
     written. A part holding no escape is shared with *data*. A ``${...}`` is refused, since
     reading it as its text would build what resolution does not; a root set whole, under
-    ``__root__``, is named as the root.
+    ``__root__``, is named as the root. *keep* is resolution's hook of that name: what a
+    string holding an escape leaves, given it as written and its text; the text when omitted.
 
     Raises:
         ConfargError: If a string value holds a ``${...}``, naming its position.
@@ -204,6 +205,7 @@ def unescape_data(data: Any) -> Any:
     Dev Notes:
         docs-dev/architecture/design-decisions/a-configuration-dict-is-spelled-for-resolution.md#a-configuration-dict-is-spelled-for-resolution
     """
+    kept: Keeper = keep or _keep_text
 
     def read(text: str, path: _Path) -> str:
         spans = list(_find_expressions(text))
@@ -215,7 +217,7 @@ def unescape_data(data: Any) -> Any:
                 tuple(k if isinstance(k, int) else str(k) for k in at),
                 text[live.start : live.end],
             )
-        return _rewrite_spans(text, spans, lambda span: _escape_text(text, span))
+        return kept(text, _rewrite_spans(text, spans, lambda span: _escape_text(text, span)))
 
     return _map_text(data, read)
 
@@ -612,6 +614,16 @@ type Writer = Callable[[Any], Any]
 #: What a whole expression leaves in the data: given what it evaluated to and its position.
 type Leaver = Callable[[Any, _Path], Any]
 
+#: What an interpolation or an escape leaves in the data: given the string as written and the
+#: text it resolved to, the string to stand there.
+type Keeper = Callable[[str, str], str]
+
+
+def _keep_text(_written: str, text: str) -> str:
+    """The :data:`Keeper` a caller who names none gets: the text, whatever was written."""
+    return text
+
+
 #: What a node holding a pending list op becomes once every expression below it resolved: given
 #: the data, the node's position and the node, the value to stand there (the node itself for none).
 type Settler = Callable[[MergeDict, _Path, MergeDict], Any]
@@ -627,18 +639,21 @@ class _Namespace(dict[Any, Any]):
         docs-dev/architecture/expressions/values-and-references.md#a-typed-leaf-reads-as-its-object
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913  # each is one way the caller's types reach the engine
         self,
         data: MergeDict,
+        *,
         read: Reader | None = None,
         write: Writer | None = None,
         copies: Copies | None = None,
         leave: Leaver | None = None,
+        keep: Keeper | None = None,
     ) -> None:
         super().__init__(data)
         self.read = read
         self.write: Writer = write or (lambda value: value)
         self.leave: Leaver = leave or (lambda value, _: self.write(value))
+        self.keep: Keeper = keep or _keep_text
         #: The size of everything this resolution has computed so far (:func:`_charged`).
         self.spent = 0
         #: The copy budget of the configuration being resolved, which every read charges (:func:`_read_through`).
@@ -651,6 +666,7 @@ def resolve_expressions(  # noqa: PLR0913  # each is one way the caller's types 
     read: Reader | None = None,
     write: Writer | None = None,
     leave: Leaver | None = None,
+    keep: Keeper | None = None,
     settle: Settler | None = None,
     copies: Copies | None = None,
 ) -> MergeDict:
@@ -663,6 +679,8 @@ def resolve_expressions(  # noqa: PLR0913  # each is one way the caller's types 
             when omitted.
         leave: What a whole expression leaves in the data, given the value and its position;
             what *write* writes when omitted.
+        keep: What an interpolation or an escape leaves, given the string as written and the
+            text it resolved to; the text itself when omitted.
         settle: What a node holding a pending list op becomes once the last expression below
             it resolved, before anything reading the node does; left as it is when omitted.
         copies: The copy budget of the configuration being resolved, which each read charges;
@@ -687,7 +705,7 @@ def resolve_expressions(  # noqa: PLR0913  # each is one way the caller's types 
     if not expr_fields:
         return data
 
-    data = _Namespace(data, read, write, copies, leave)
+    data = _Namespace(data, read=read, write=write, copies=copies, leave=leave, keep=keep)
     _copy_written_paths(data, expr_fields)
 
     # 2. Extract references and build dependency graph
@@ -1517,7 +1535,7 @@ def _resolve_single(expr_str: str, namespace: _Namespace, node_path: _Path = ())
 
     text = _rewrite_spans(expr_str, spans, replace)
     try:
-        return _charged(namespace, text)
+        return namespace.keep(expr_str, _charged(namespace, text))
     except _RefusedError as exc:
         raise UnsafeExpressionError.refused(expr_str, str(exc)) from None
 

@@ -6265,6 +6265,66 @@ class TestLoneExpressionIsTheWholeValueContract:
         assert loader.load(_LoneExprCfg, files=[str(src)], argv=["--names", token], env={}).names == expected
 
 
+@dataclass
+class _ComputedLoneCfg:
+    """Scalar-or-list unions and an optional list a lone computed token reaches, and the values it interpolates."""
+
+    p: bool | list[str] = False
+    q: int | list[int] | None = None
+    xs: list[int] | None = None
+    name: str = "n"
+    d: str = "0"
+    e: str = "ne"
+
+
+class TestALoneComputedTokenKeepsItsShapeContract:
+    """A lone token holding ``${...}`` or ``$${...}`` keeps the shape the parser gave it, not its typing (BUG-366).
+
+    The fallback to a one-item list and the none remedy are what the parser decided of a lone token;
+    resolution used to drop them with the token's class. The text resolution computes is a value, as
+    at any field: an ``int`` refuses ``'80'``, and ``'none'`` is no none word.
+
+    (docs-dev/architecture/cli-parsing/token-consumption.md#unions-with-sequence-variants)
+    """
+
+    @pytest.mark.parametrize(
+        ("token", "expected"),
+        [("hello", ["hello"]), ("a-${name}", ["a-n"]), ("$${x}", ["${x}"])],
+        ids=["written", "interpolation", "escape"],
+    )
+    def test_no_scalar_variant_takes_it_so_it_is_one_item(
+        self,
+        loader: ConfargLoader,
+        token: str,
+        expected: list[str],
+    ) -> None:
+        """``--p 'a-${name}'`` builds ``['a-n']`` at ``bool | list[str]``, as ``--p hello`` builds ``['hello']``."""
+        assert loader.load(_ComputedLoneCfg, argv=["--p", token], env={}).p == expected
+
+    def test_computed_text_is_a_value_in_the_item(self, loader: ConfargLoader) -> None:
+        """``--q '8${d}'`` is refused at ``int | list[int] | None``, as ``--n '8${d}'`` is at an ``int``."""
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match=re.escape("cannot coerce str '80' to int")):
+            loader.load(_ComputedLoneCfg, argv=["--q", "8${d}"], env={})
+
+    def test_computed_none_is_no_none_word(self, loader: ConfargLoader) -> None:
+        """``--q 'no${e}'`` computes ``'none'``, a value, which nulls nothing."""
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match=re.escape("cannot coerce str 'none' to int")):
+            loader.load(_ComputedLoneCfg, argv=["--q", "no${e}"], env={})
+
+    @pytest.mark.parametrize(
+        ("flag", "token"),
+        [("--q", "abc"), ("--q", "a${d}"), ("--xs", "abc"), ("--xs", "a${d}")],
+        ids=["union-written", "union-computed", "optional-list-written", "optional-list-computed"],
+    )
+    def test_a_lone_token_keeps_the_none_remedy(self, loader: ConfargLoader, flag: str, token: str) -> None:
+        """A lone token could have been ``none``, computed or written: its refusal says how to spell ``None``."""
+        with pytest.raises(
+            confarg.exceptions.TypeCoercionError,
+            match=re.escape("To set this field to None, pass 'none'"),
+        ):
+            loader.load(_ComputedLoneCfg, argv=[flag, token], env={})
+
+
 class TestExpressionOverCliContract:
     """A config expression resolves against a CLI-overridden numeric field in every backend.
 
@@ -13156,7 +13216,7 @@ class TestALiteralMemberIsWhatPep586AllowsContract:
     @pytest.mark.parametrize("token", ["1", "1.0", "2.5"])
     def test_a_forbidden_member_refuses_every_value(self, loader: ConfargLoader, token: str) -> None:
         """``--x 1`` no longer builds the float member: confarg names it, on every front-end."""
-        with pytest.raises(TypeCoercionError, match=re.escape("member 1.0 is a float")):
+        with pytest.raises(TypeCoercionError, match=re.escape("member 1.0 is of type float")):
             loader.load(_ForbiddenLiteral, argv=["--x", token], env={})
 
     def test_an_untouched_forbidden_literal_keeps_its_default(self, loader: ConfargLoader) -> None:
@@ -13166,7 +13226,7 @@ class TestALiteralMemberIsWhatPep586AllowsContract:
     @pytest.mark.parametrize("token", ["1", "a"])
     def test_a_forbidden_member_refuses_its_union(self, loader: ConfargLoader, token: str) -> None:
         """The other branch never takes the value instead: the annotation is invalid, not a branch to skip."""
-        with pytest.raises(TypeCoercionError, match=re.escape("member 1.0 is a float")):
+        with pytest.raises(TypeCoercionError, match=re.escape("member 1.0 is of type float")):
             loader.load(_ForbiddenLiteralBranch, argv=["--x", token], env={})
 
     def test_a_bytes_member_is_skipped(self, loader: ConfargLoader) -> None:

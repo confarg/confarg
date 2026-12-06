@@ -50,7 +50,7 @@ The merge never meets one, since a file, a variable and a flag cannot spell one,
 | `build(D, {"a": Model(1)})` | `expected dict, got Model` | `D(a=Model(x=1))` |
 | `build(D, {"a": Model(1), "n": "${a.x}"})` | `MissingReferenceError: … cannot traverse into Model` | the same refusal |
 | `lock: threading.Lock`, `{call: threading.Lock}` | a fresh lock | a fresh lock |
-| `m: Model`, call returns `Other(3)` | `expected dict, got Other Other(x=3)` | refused: `got Other Other(x=3), which is no Model; a Model, or a dict of its fields, builds one` |
+| `m: Model`, call returns `Other(3)` | `expected dict, got Other Other(x=3)` | refused: `got Other Other(x=3), which is no Model; an instance of Model, or a dict of its fields, builds one` |
 
 So `_holds` answers "is this value one of that type?" for both directions, construction and the dump, from `typedload._holding`, which both import.
 A reference cannot read inside an instance a caller's data holds: it refuses with `cannot traverse into Model` rather than reading a wrong value, so `${a.b}` == built `a.b` is never broken silently ([limitations](../limitations.md#callables-and-serialization)); reading a built object is [FEAT-35](../../todo/features/FEAT-35-expressions-read-call-results.md)'s question, which meets it for a call's value.

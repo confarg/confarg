@@ -1492,7 +1492,10 @@ class TestABuiltinSubclassIsThatBuiltin:
     def test_a_constructor_refusing_the_value_is_named(self) -> None:
         """A class whose constructor takes no dict is refused naming it, and the registration that reads it."""
         Target = make_target("x", _KeywordOnlyDict, default=None)
-        with pytest.raises(TypeCoercionError, match=re.escape("_KeywordOnlyDict at 'x' does not take a dict")):
+        with pytest.raises(
+            TypeCoercionError,
+            match=re.escape("_KeywordOnlyDict at 'x' does not take a value of type dict"),
+        ):
             confarg.build(Target, {"x": {"a": 1}})
 
     @pytest.mark.parametrize(

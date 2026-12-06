@@ -797,7 +797,7 @@ class TestDumpSubscriptedUnionVariant:
     def test_a_forbidden_literal_member_is_refused(self, tp: object, value: object) -> None:
         """The annotation is invalid whatever the value, so no dump is written that could not load back."""
         Target = make_target("x", tp, default=value)
-        with pytest.raises(ConfargError, match=re.escape("member 1.0 is a float")):
+        with pytest.raises(ConfargError, match=re.escape("member 1.0 is of type float")):
             confarg.dump(Target(x=value))
 
     def test_a_bytes_literal_member_is_refused(self) -> None:

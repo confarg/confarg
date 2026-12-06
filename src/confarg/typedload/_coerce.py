@@ -102,6 +102,27 @@ def _coerce_uuid(value: Any) -> UUID:
     return UUID(value)
 
 
+_PATH_HINT = "an empty value names no path; '.' is the current directory"
+
+
+def _coerce_path(value: Any) -> Path:
+    """Read a ``Path`` from its text, or from any path-like object ``Path()`` takes.
+
+    The empty string is refused: ``Path('')`` is ``Path('.')``, where ``open('')`` and
+    ``os.stat('')`` find nothing, so a cleared value would silently name the working directory.
+
+    Raises:
+        _LeafRefusal: If *value* is the empty string.
+        TypeError: If *value* is nothing ``Path()`` takes.
+
+    Dev Notes:
+        docs-dev/architecture/types/leaf-coercion.md#an-empty-value-is-no-path
+    """
+    if value == "":
+        raise _refusal(_PATH_HINT, value)
+    return Path(value)
+
+
 class _LeafRefusal(ValueError):
     """A built-in leaf's refusal of a value, carrying the *hint* its error message ends with."""
 
@@ -301,7 +322,7 @@ def _format_offset(value: timezone) -> str:
 _LEAF_COERCIONS = LEAF_COERCIONS
 _LEAF_COERCIONS.update(
     {
-        Path: Path,
+        Path: _coerce_path,
         Decimal: _coerce_decimal,
         UUID: _coerce_uuid,
         date: _coerce_date,
