@@ -18,7 +18,6 @@ import contextlib
 import dataclasses
 import enum
 import inspect
-import json
 import operator
 import re
 import warnings
@@ -37,7 +36,7 @@ from confarg._callable import (
     target_parameter_types,
     yielded_callable_path,
 )
-from confarg._cast import SCALAR_CAST_TYPES, decode_json, holds_the_cast
+from confarg._cast import SCALAR_CAST_TYPES, holds_the_cast
 from confarg._conformance import is_protocol
 from confarg._import import _import_dotted, dotted_name
 from confarg._merge import (
@@ -45,8 +44,8 @@ from confarg._merge import (
     _peek_nested,
     _set_nested,
 )
-from confarg._naming import named_variant
-from confarg._tags import _partial_config_from_argv, class_named, config_positions, import_tagged_classes
+from confarg._naming import named_variant, tag_named_class
+from confarg._tags import _partial_config_from_argv, argv_values, config_positions, import_tagged_classes
 from confarg._types import (
     RootKind,
     _allows_none,
@@ -81,7 +80,6 @@ from confarg._types import (
     _spell_type,
     _struct_defaults,
     _struct_subclasses,
-    _tagged_struct,
     _union_args_no_none,
     _union_branches,
     _union_has_seq_variant,
@@ -89,7 +87,7 @@ from confarg._types import (
 )
 from confarg.cli._prefix import apply_prefix, in_prefix, strip_argv_prefix
 from confarg.cli._spec import FlagSpec, HelpParts, _build_help, _get_field_docstrings, _get_field_meta, _struct_doc
-from confarg.exceptions import ConfargError, ConfargWarning, SymbolImportError
+from confarg.exceptions import ConfargWarning, SymbolImportError
 from confarg.typedload._coerce import (
     _NONE_TOKENS,
     _enum_choices,
@@ -719,11 +717,10 @@ def _blob_document_from_argv(target: Any, argv: Sequence[str]) -> MergeDict:
     ``--config`` files.  That walk is type-guided, which is what keeps a mapping field
     whose value happens to carry a ``class`` key from being read as a callable spec.
 
-    Both whole-value shapes are collected, because a config file may spell a callable
-    either way and the walk already reads both: a ``{``-prefixed blob, where vanilla's loop
-    decodes one (:func:`~confarg._parse_cli._takes_whole_value`), and a bare string,
-    which is the shorthand for ``{bind: <string>}`` and must buy the same argument flags.  A
-    blob is decoded as the loop decodes it (:func:`~confarg._cast.decode_json`), and one it
+    Both whole-value shapes are collected, as :func:`~confarg._tags.argv_values` yields them,
+    because a config file may spell a callable either way and the walk already reads both: a
+    ``{``-prefixed blob, where vanilla's loop decodes one, and a bare string, the shorthand
+    for ``{bind: <string>}``, which must buy the same argument flags.  A blob the decoder
     refuses is skipped rather than raised on — registration is best-effort, and the real
     error belongs to the parse.  A key that would have to descend through a
     shorthand already collected is skipped too: it is the refinement, not a competitor.
@@ -731,37 +728,10 @@ def _blob_document_from_argv(target: Any, argv: Sequence[str]) -> MergeDict:
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
     """
-    from confarg._parse_cli import _resolve_field_type, _takes_whole_value  # noqa: PLC0415  # import cycle
-
     doc: MergeDict = {}
-    i = 0
-    while i < len(argv):
-        tok = argv[i]
-        if not tok.startswith("--"):
-            i += 1
-            continue
-        if "=" in tok:
-            key, _, val = tok[2:].partition("=")
-            i += 1
-        elif i + 1 < len(argv) and not argv[i + 1].startswith("--"):
-            key, val = tok[2:], argv[i + 1]
-            i += 2
-        else:
-            i += 1
-            continue
-        parts = key.split(".")
-        if any(isinstance(_peek_nested(doc, parts[:n]), str) for n in range(1, len(parts))):
-            continue
-        if val.startswith("{"):
-            # Read whole only where vanilla's loop decodes it; elsewhere it is text (BUG-216).
-            if not _takes_whole_value(_resolve_field_type(target, parts), val):
-                continue
-            with contextlib.suppress(json.JSONDecodeError, ConfargError):
-                decoded = decode_json(val, f"--{key}", parts)
-                if isinstance(decoded, dict):
-                    _set_nested(doc, parts, decoded)
-        else:
-            _set_nested(doc, parts, val)
+    for parts, value in argv_values(argv, target):
+        if not any(isinstance(_peek_nested(doc, parts[:n]), str) for n in range(1, len(parts))):
+            _set_nested(doc, parts, value)
     return doc
 
 
@@ -887,7 +857,12 @@ class _Descent:
     )
     #: The class paths the configuration's class keys name, by field path (:func:`_tag_registered_classes`).
     #: Fixed for one walk: no part of where the walk stands.
-    named_tags: Mapping[str, str] = dataclasses.field(default_factory=dict, compare=False, hash=False, repr=False)
+    named_tags: Mapping[str, Sequence[str]] = dataclasses.field(
+        default_factory=dict,
+        compare=False,
+        hash=False,
+        repr=False,
+    )
 
     def entering(self, tps: Iterable[Any]) -> _Descent:
         """Return the descent below a node walked as *tps*, entered whatever is on the path."""
@@ -1065,13 +1040,14 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
         specs = [whole, tag, *openers, *casts]
         by_name: dict[str, FlagSpec] = {s.name: s for s in specs}
         below = descent.into(flag, [resolved])
-        for variant in concrete if below is not None else []:
+        registered = [] if below is None else _tag_registered_variants(resolved, concrete, flag, below)
+        for variant, variant_descent in registered:
             for spec in _collect_struct_specs(
                 variant,
                 flag,
                 group=variant.__name__,
                 group_description=_struct_doc(variant),
-                descent=below,
+                descent=variant_descent,
             ):
                 _merge_or_append_spec(specs, by_name, spec)
         return specs
@@ -1181,13 +1157,13 @@ def _collect_union_root_specs(
     for spec in _opener_specs(prefix, tp, None, ""):
         result.append(spec)
         by_name[spec.name] = spec
-    for variant in variants:
+    for variant, variant_descent in _tag_registered_variants(tp, variants, prefix, descent):
         for spec in _collect_struct_specs(
             variant,
             prefix,
             group=variant.__name__,
             group_description=_struct_doc(variant),
-            descent=descent,
+            descent=variant_descent,
         ):
             _merge_or_append_spec(result, by_name, spec)
     return result
@@ -1248,7 +1224,7 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
         )
 
     # Handle inheritance-based dispatch: if this struct demands its tag, register
-    # a --class selector and the union of all subclass fields.
+    # a --class selector and the fields of the classes its tags name, else of every subclass.
     if _demands_tag(tp):
         all_subs = _struct_subclasses(tp)  # recursive, for tab-completion paths
         tag_name = f"{prefix}.{_defaults.CLASS_KEY}" if prefix else _defaults.CLASS_KEY
@@ -1275,9 +1251,9 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
             )
             result.append(tag_spec)
             by_name[tag_name] = tag_spec
-        for sub in _tag_registered_classes(tp, prefix, descent.named_tags):
-            # A subclass stands at its base's path, so the descent is the base's.
-            specs = _collect_struct_specs(sub, prefix, group, group_description, descent=descent)
+        for sub, sub_descent in _tag_registered_classes(tp, prefix, descent):
+            # A subclass stands at its base's path, so the descent is the base's, its tags aside.
+            specs = _collect_struct_specs(sub, prefix, group, group_description, descent=sub_descent)
             for spec in (s for s in specs if not _base_declares_path(tp, prefix, s.name)):
                 _merge_or_append_spec(result, by_name, spec)
 
@@ -1286,25 +1262,78 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
     return result
 
 
-def _tag_registered_classes(tp: Any, prefix: str, named_tags: Mapping[str, str]) -> list[Any]:
+def _tag_registered_classes(tp: Any, prefix: str, descent: _Descent) -> list[tuple[Any, _Descent]]:
     """Return the classes whose flags register below the struct *tp*, which demands its tag, at *prefix*.
 
-    Its direct subclasses, then the class the configuration's tag names there (*named_tags*,
-    by field path) when no subclass is it: a structural implementer of a Protocol inherits
-    nothing, so no scan of subclasses finds it, and only the tag says which class it is.
-    A tag naming *tp* itself adds nothing, since *tp*'s own flags are the ones registered:
-    listed, it registered them again without end (BUG-358). It is compared by equality, as
-    a generic base binds afresh to a type equal to *tp*.
+    The classes the configuration's tags name there (*descent*'s ``named_tags``, by field path),
+    as :func:`~confarg._naming.tag_named_class` reads each for the parse, and no other:
+    construction builds the class named, so a sibling's or a subclass's flags would be offered
+    and refused (BUG-360). argv restating the tag names one class after another, and types the
+    flags written under each by it, so each registers. A structural implementer of a Protocol
+    inherits nothing, so only the tag finds it. A tag naming *tp* itself registers no class
+    below it, *tp*'s own flags being the ones registered: listed, it registered them again
+    without end (BUG-358); it is compared by equality, as a generic base binds afresh to a type
+    equal to *tp*. Each named class is walked with the tags naming it alone, which name that
+    class itself there, so no class below it registers.
+
+    Where a tag names no class (no import, no subclass, an expression), the parse's walk folds
+    the subclasses, so *tp*'s direct subclasses register, beside what the other tags name.
 
     Dev Notes:
+        docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone
         docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration
     """
+    named, unnamed = _grouped_by_naming(descent, prefix, lambda tag: tag_named_class(tp, tag))
+    named = [(cls, below) for cls, below in named if cls != tp]
+    if not unnamed:
+        return named
     subs = _direct_struct_subclasses(tp)
-    named = class_named(named_tags.get(prefix))
-    if named is None or not _is_struct(named) or is_protocol(named):
-        return subs
-    bound = _tagged_struct(named, tp)
-    return subs if bound is None or bound in (tp, *subs) else [*subs, bound]
+    return [*((sub, descent) for sub in subs), *((cls, below) for cls, below in named if cls not in subs)]
+
+
+def _tag_registered_variants(
+    tp: Any,
+    variants: list[Any],
+    prefix: str,
+    descent: _Descent,
+) -> list[tuple[Any, _Descent]]:
+    """Return the struct *variants* of the union *tp* whose flags register at *prefix*, each with its descent.
+
+    The variants the configuration's tags select there, as :func:`~confarg._naming.named_variant`
+    reads each for the parse, each walked with the tags selecting it; none for a tag selecting
+    the variant that reads specs. Every variant where a tag selects none (BUG-360).
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone
+    """
+    named, unnamed = _grouped_by_naming(descent, prefix, lambda tag: named_variant(tp, {_defaults.CLASS_KEY: tag}))
+    if unnamed:
+        return [(v, descent) for v in variants]
+    selected = dict(named)
+    return [(v, selected[v]) for v in variants if v in selected]
+
+
+def _grouped_by_naming(
+    descent: _Descent,
+    prefix: str,
+    read: Callable[[str], Any],
+) -> tuple[list[tuple[Any, _Descent]], bool]:
+    """Return what the tags at *prefix* name, as *read* answers each, and whether the node names nothing.
+
+    Each class named comes once, with the descent whose tags at *prefix* are those naming it.
+    The node names nothing where no tag stands at *prefix*, or one answers ``None``.
+    """
+    tags = descent.named_tags.get(prefix, ())
+    grouped: dict[Any, list[str]] = {}
+    for tag in tags:
+        grouped.setdefault(read(tag), []).append(tag)
+    unnamed = not tags or None in grouped
+    named = [
+        (cls, dataclasses.replace(descent, named_tags={**descent.named_tags, prefix: naming}))
+        for cls, naming in grouped.items()
+        if cls is not None
+    ]
+    return named, unnamed
 
 
 def _copied_specs(specs: list[FlagSpec]) -> list[FlagSpec]:

@@ -44,8 +44,7 @@ from confarg._types import (
     _class_of,
     _is_struct,
     _resolve_type,
-    _struct_member_names,
-    _struct_member_type,
+    _struct_fields,
     _tagged_struct,
     _union_branches,
 )
@@ -174,6 +173,20 @@ def named_variant(tp: Any, node: MergeDict) -> Any:
     return spec_reading_variant(tp, node)
 
 
+def tag_named_class(tp: Any, class_path: str | None) -> Any:
+    """Return the class the class key *class_path* builds at a node of the non-union type *tp*, None when none.
+
+    The reading :func:`named_child` types a key by, for a node holding the tag alone: a
+    subclass of the struct or taggable leaf *tp*, or *tp* itself, bound as construction binds
+    it. A tag naming no class registration can read (no import, no subclass, an expression)
+    names none, and the node's keys are its type's.
+    """
+    if class_path is None:
+        return None
+    reading = _reading(tp, {_defaults.CLASS_KEY: class_path})
+    return None if reading is None or reading.key != _defaults.CLASS_KEY else reading.cls
+
+
 def named_child(tp: Any, key: str, node: MergeDict) -> Any:  # one return per kind
     """Return the type of *key* below a node of the non-union type *tp* holding *node*, or a :class:`Named`.
 
@@ -207,9 +220,16 @@ def _computation_child(key: str, target: Any) -> Any:
 
 
 def _member(cls: type, key: str) -> Any:
-    """Return the type the class *cls* builds its member *key* as, :attr:`Named.REFUSED` when it declares none."""
+    """Return the type the class *cls* builds its member *key* as, :attr:`Named.REFUSED` when it declares none.
+
+    The members are the named class's own: construction builds that class, not a subclass of
+    it, so a name only its subclasses declare is refused as a sibling's is (BUG-360).
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone
+    """
     try:
-        tp = _struct_member_type(cls, key)
+        tp = _struct_fields(cls).get(key)
     except UNREADABLE:
         return Named.UNTYPED
     return Named.REFUSED if tp is None else tp
@@ -320,6 +340,6 @@ def named_member_names(tp: Any, node: MergeDict) -> list[str]:
     if reading is None or reading.cls is None or not _is_struct(reading.cls):
         return []
     try:
-        return _struct_member_names(reading.cls)
+        return list(_struct_fields(reading.cls))
     except UNREADABLE:
         return []

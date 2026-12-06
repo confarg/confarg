@@ -38,6 +38,13 @@ class _Sub(_Base):
 
 
 @dataclass
+class _SubSub(_Sub):
+    """A subclass of the class the tag names, with a field of its own."""
+
+    deeper: int = 0
+
+
+@dataclass
 class _Unrelated:
     """A struct that is no subclass of ``_Base``."""
 
@@ -56,6 +63,12 @@ class TestNamedMemberNamesListsWhatNamedChildTypes:
         node: MergeDict = {"class": _SUB}
         assert named_child(_Base, "camelCase", node) is int
         assert "camelCase" in named_member_names(_Base, node)
+
+    def test_a_member_only_a_subclass_of_the_named_class_declares_is_none(self) -> None:
+        """The named class is the one built, so its subclasses' members are neither typed nor listed (BUG-360)."""
+        node: MergeDict = {"class": _SUB}
+        assert named_child(_Base, "deeper", node) is Named.REFUSED
+        assert "deeper" not in named_member_names(_Base, node)
 
     def test_a_tag_naming_no_subclass_lists_nothing(self) -> None:
         """``named_child`` types nothing by a class the field cannot hold, so nothing is listed by it either."""

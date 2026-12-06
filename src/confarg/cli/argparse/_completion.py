@@ -276,11 +276,11 @@ def _pre_extend_parser_for_completion(
         config_dict = _partial_config_from_argv(argv, config_flag)
         # argv wins over config, and a tag counts only where it selects a class, as for the import.
         tags = collect_tags(argv, target, config_flag=config_flag)
-        all_tags = {in_prefix(flag, cli_prefix): tag for flag, tag in tags.items()}
+        all_tags = [(in_prefix(flag, cli_prefix), tag) for flag, paths in tags.items() for tag in paths]
 
         walk_ctx = _WalkCtx(parser=parser, existing_dests={a.dest for a in parser._actions})
 
-        for field_prefix, class_path in all_tags.items():
+        for field_prefix, class_path in all_tags:
             try:
                 cls = _tag_named_struct(class_path)
                 if cls is None:

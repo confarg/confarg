@@ -6,7 +6,7 @@ It answers for the vanilla parser (which writes the adapters' CLI channel too, [
 A plain class counts because the blob is taken apart into fields and construction takes both spellings of a struct apart the same way; env and files accepted it while the CLI alone refused until BUG-39 deleted the env channel's second answer.
 
 Which token after a flag is decoded whole is `_parse_cli._takes_whole_value`: a `{`-led value at a field `_accepts_object_value` admits.
-Vanilla's loop decodes with it, and so do the two scans that read argv ahead of the loop — the typed-call openings (`_typed_call_openings`, through `_paths_argv_spells`) and the adapters' callable argument flags (`cli._build._blob_document_from_argv`).
+Vanilla's loop decodes with it, and so do the scans that read argv ahead of the loop — the typed-call openings (`_typed_call_openings`, through `_paths_argv_spells`) and the adapters' whole-value scan (`_tags.argv_values`), which their callable argument flags (`cli._build._blob_document_from_argv`) and the class keys their registration reads (`_tags.collect_tags`) share.
 The scans used to decode every `{`-led value, so `--n '{"call": "pkg.f"}'` at an `int` field opened a call the loop never stored — the loop keeps that value as text — and `--n.x 4` was accepted as its argument while the text was dropped (BUG-216).
 
 The struct arm asks `_is_struct`, **not** the narrower `typedload._coerce._is_struct_variant` that construction's dispatchers ask ([types](../types/leaf-coercion.md#leaf-coercion)).

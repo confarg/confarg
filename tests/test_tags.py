@@ -121,24 +121,29 @@ class TestTagsFromArgv:
     def test_space_separated(self) -> None:
         """Test that space-separated --field.class value is parsed."""
         tags = _tags_from_argv(["--db.class", "myapp.ServerDB"])
-        assert tags == {"db": "myapp.ServerDB"}
+        assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_equals_form(self) -> None:
         """Test that --field.class=value form is parsed."""
         tags = _tags_from_argv(["--db.class=myapp.ServerDB"])
-        assert tags == {"db": "myapp.ServerDB"}
+        assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_multiple_tags(self) -> None:
         """Test that multiple class tag flags are all collected."""
         tags = _tags_from_argv(
             ["--db.class", "myapp.ServerDB", "--cache.class", "myapp.Redis"],
         )
-        assert tags == {"db": "myapp.ServerDB", "cache": "myapp.Redis"}
+        assert tags == {"db": ["myapp.ServerDB"], "cache": ["myapp.Redis"]}
+
+    def test_a_restated_tag(self) -> None:
+        """Each class argv names at one path is collected, in order (BUG-360)."""
+        tags = _tags_from_argv(["--db.class", "myapp.ServerDB", "--db.port", "1", "--db.class=myapp.SQLiteDB"])
+        assert tags == {"db": ["myapp.ServerDB", "myapp.SQLiteDB"]}
 
     def test_nested_prefix(self) -> None:
         """Test that a deeply nested class tag is keyed by full prefix."""
         tags = _tags_from_argv(["--db.backend.class", "myapp.Redis"])
-        assert tags == {"db.backend": "myapp.Redis"}
+        assert tags == {"db.backend": ["myapp.Redis"]}
 
     def test_no_match(self) -> None:
         """Test that argv with no class tags returns an empty dict."""
@@ -208,7 +213,7 @@ class TestTagsFromConfig:
         """Test that a class key is found in the merged config dict."""
         merged: MergeDict = {"db": {"class": "myapp.ServerDB", "host": "localhost"}}
         tags = _tags_from_config(merged, _AppConfig, prefix="")
-        assert tags == {"db": "myapp.ServerDB"}
+        assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_empty_when_no_class_key(self) -> None:
         """Test that no class key in config yields an empty dict."""
@@ -232,7 +237,7 @@ class TestTagsFromConfig:
             "anything": {"class": "pkg.Thing"},
             "labels": {"class": "pkg.Entry"},
         }
-        assert _tags_from_config(merged, _SpecHolder, prefix="") == {"tool": "pkg.Tool", "anything": "pkg.Thing"}
+        assert _tags_from_config(merged, _SpecHolder, prefix="") == {"tool": ["pkg.Tool"], "anything": ["pkg.Thing"]}
 
     def test_uses_given_prefix(self) -> None:
         """Test that a non-empty prefix is applied when resolving tags."""
@@ -298,15 +303,15 @@ class TestRootLevelTag:
 
     def test_bare_flag_from_argv(self) -> None:
         """A bare --class carries the root target's own tag."""
-        assert _tags_from_argv(["--class", "myapp.ServerDB"]) == {"": "myapp.ServerDB"}
+        assert _tags_from_argv(["--class", "myapp.ServerDB"]) == {"": ["myapp.ServerDB"]}
 
     def test_bare_flag_equals_form(self) -> None:
         """The --class=PATH spelling too."""
-        assert _tags_from_argv(["--class=myapp.ServerDB"]) == {"": "myapp.ServerDB"}
+        assert _tags_from_argv(["--class=myapp.ServerDB"]) == {"": ["myapp.ServerDB"]}
 
     def test_root_tag_from_config(self) -> None:
         """A tag on the root struct itself, not on one of its fields."""
-        assert _tags_from_config({"class": "myapp.ServerDB"}, _DBBase, "") == {"": "myapp.ServerDB"}
+        assert _tags_from_config({"class": "myapp.ServerDB"}, _DBBase, "") == {"": ["myapp.ServerDB"]}
 
 
 class TestCollectTags:
@@ -321,19 +326,19 @@ class TestCollectTags:
             _AppConfig,
             config_flag="config",
         )
-        assert tags == {"db": "myapp.ServerDB"}
+        assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_config_only(self, tmp_path) -> None:
         """A tag reaches the scan through a --config file alone."""
         cfg = tmp_path / "c.toml"
         cfg.write_text('[db]\nclass = "myapp.SQLiteDB"\n', newline="\n")
         tags = collect_tags(["--config", str(cfg)], _AppConfig, config_flag="config")
-        assert tags == {"db": "myapp.SQLiteDB"}
+        assert tags == {"db": ["myapp.SQLiteDB"]}
 
     def test_config_flag_disabled(self, tmp_path) -> None:
         """With no config flag there is no file to read, and argv still answers."""
         tags = collect_tags(["--db.class", "myapp.ServerDB"], _AppConfig, config_flag="")
-        assert tags == {"db": "myapp.ServerDB"}
+        assert tags == {"db": ["myapp.ServerDB"]}
 
 
 @dataclass
@@ -384,12 +389,12 @@ class TestAnArgvTagIsCollectedWhereItSelectsAClass:
         """Construction imports a tag only where it selects a class; the scan asks the same question."""
         target = make_target("f", field_type, default=None)
         tags = collect_tags(["--f.class", "myapp.Thing"], target, config_flag="")
-        assert tags == ({"f": "myapp.Thing"} if selects else {})
+        assert tags == ({"f": ["myapp.Thing"]} if selects else {})
 
     def test_a_path_the_walk_cannot_resolve_is_collected(self) -> None:
         """A path through a subclass nobody imported yet resolves nowhere: its tag may select a class there."""
         tags = collect_tags(["--db.extra.class", "myapp.Thing"], _AppConfig, config_flag="")
-        assert tags == {"db.extra": "myapp.Thing"}
+        assert tags == {"db.extra": ["myapp.Thing"]}
 
     def test_a_tag_any_way_reads_as_a_class_is_collected(self) -> None:
         """A union's variants may type the path apart; one reading the tag as a class is enough.
@@ -399,7 +404,7 @@ class TestAnArgvTagIsCollectedWhereItSelectsAClass:
         """
         target = make_target("x", _ForkA | _ForkB, default=None)
         tags = collect_tags(["--x.f.class", "myapp.Thing"], target, config_flag="")
-        assert tags == {"x.f": "myapp.Thing"}
+        assert tags == {"x.f": ["myapp.Thing"]}
 
     def test_the_cli_prefix_is_stripped_first(self) -> None:
         """Under a prefix the path resolves as it does bare: the prefix is no field of the target."""
@@ -407,7 +412,7 @@ class TestAnArgvTagIsCollectedWhereItSelectsAClass:
         argv = ["--app.u.class", "myapp.Thing", "--host.class", "myapp.X"]
         assert collect_tags(argv, target, config_flag="", cli_prefix="app") == {}
         argv = ["--app.db.class", "myapp.ServerDB", "--host.class", "myapp.X"]
-        assert collect_tags(argv, _AppConfig, config_flag="", cli_prefix="app") == {"db": "myapp.ServerDB"}
+        assert collect_tags(argv, _AppConfig, config_flag="", cli_prefix="app") == {"db": ["myapp.ServerDB"]}
 
 
 class TestImportTaggedClasses:

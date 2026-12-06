@@ -8415,6 +8415,179 @@ class TestATagNamingTheBaseItselfContract:
 
 
 @dataclass
+class _AloneBase:
+    """A base whose subclasses a tag chooses between."""
+
+
+@dataclass
+class _AloneS1(_AloneBase):
+    """The subclass the tags name, itself a base."""
+
+    one: int = 1
+
+
+@dataclass
+class _AloneS11(_AloneS1):
+    """A subclass of the named class, which the tag does not build."""
+
+    eleven: int = 11
+
+
+@dataclass
+class _AloneS2(_AloneBase):
+    """The sibling of the named class."""
+
+    two: int = 2
+
+
+@dataclass
+class _AloneOther:
+    """A struct unrelated to the base."""
+
+    oth: int = 0
+
+
+@dataclass
+class _Alone:
+    """A field typed by a base, a union of its subclasses, and a union of the base with another struct."""
+
+    item: _AloneBase = dataclasses_field(default_factory=_AloneBase)
+    u: _AloneS1 | _AloneS2 = dataclasses_field(default_factory=_AloneS1)
+    w: _AloneBase | _AloneOther = dataclasses_field(default_factory=_AloneOther)
+
+
+def _members_below(flags: set[str], node: str) -> set[str]:
+    """Return the members registered below *node*, its class key aside."""
+    return {f.removeprefix(f"{node}.") for f in flags if f.startswith(f"{node}.")} - {"class"}
+
+
+class TestANamedNodeRegistersItsClassAloneContract:
+    """A node that names a class registers that class's fields and no other's (BUG-360).
+
+    Registration listed every subclass's or variant's fields whatever the tag named, so help
+    and completion offered flags the parse then refused.
+    """
+
+    @pytest.mark.parametrize(
+        ("node", "named", "members"),
+        [
+            pytest.param("item", "_AloneS1", {"one"}, id="a-subclass-below-its-base"),
+            pytest.param("item", "_AloneS11", {"one", "eleven"}, id="a-subclass-below-a-subclass"),
+            pytest.param("item", "_AloneBase", set(), id="the-base-itself"),
+            pytest.param("u", "_AloneS1", {"one"}, id="a-union-variant"),
+            pytest.param("u", "_AloneS11", {"one", "eleven"}, id="a-subclass-of-a-union-variant"),
+            pytest.param("w", "_AloneS1", {"one"}, id="a-subclass-of-a-base-variant"),
+            pytest.param("w", "_AloneOther", {"oth"}, id="the-other-variant"),
+        ],
+    )
+    def test_the_named_class_alone(
+        self,
+        populating_loader: ConfargLoader,
+        node: str,
+        named: str,
+        members: set[str],
+    ) -> None:
+        """The node lists the members of the class the tag builds there, and none of its siblings' or subclasses'."""
+        flags = populating_loader.registered_flags(_Alone, argv=[f"--{node}.class", f"{__name__}.{named}"])
+        assert flags is not None
+        assert _members_below(flags, node) == members
+
+    @pytest.mark.parametrize("node", ["item", "u"])
+    def test_a_restated_tag_lists_each_class_it_names(self, populating_loader: ConfargLoader, node: str) -> None:
+        """A tag argv restates types the flags written under each class it names by that class."""
+        argv = [f"--{node}.class", f"{__name__}._AloneS1", f"--{node}.class", f"{__name__}._AloneS2"]
+        flags = populating_loader.registered_flags(_Alone, argv=argv)
+        assert flags is not None
+        assert _members_below(flags, node) == {"one", "two"}
+
+    def test_a_tag_a_whole_value_holds(self, populating_loader: ConfargLoader) -> None:
+        """A whole ``{…}`` value's class key names the node as a ``--<path>.class`` flag does."""
+        flags = populating_loader.registered_flags(
+            _Alone,
+            argv=["--item", json.dumps({"class": f"{__name__}._AloneS1"})],
+        )
+        assert flags is not None
+        assert _members_below(flags, "item") == {"one"}
+
+    def test_a_whole_value_restating_the_tag(self, loader: ConfargLoader) -> None:
+        """A flag below the class a whole value names after argv's tag is that class's member."""
+        restated = json.dumps({"class": f"{__name__}._AloneS2"})
+        argv = ["--item.class", f"{__name__}._AloneS1", "--item", restated, "--item.two", "3"]
+        assert loader.load(_Alone, argv=argv, env={}).item == _AloneS2(two=3)
+
+    def test_a_root_union(self, populating_loader: ConfargLoader) -> None:
+        """A tag on a union target lists the variant it names alone."""
+        flags = populating_loader.registered_flags(_AloneS1 | _AloneS2, argv=["--class", f"{__name__}._AloneS1"])
+        assert flags is not None
+        assert {"one"} <= flags
+        assert not {"two", "eleven"} & flags
+
+    def test_a_tag_from_a_layer_below_argv(self, populating_loader: ConfargLoader, tmp_path: Path) -> None:
+        """A tag a ``--config`` file holds names the node as argv's does."""
+        config = tmp_path / "c.json"
+        config.write_text(json.dumps({"item": {"class": f"{__name__}._AloneS2"}}))
+        flags = populating_loader.registered_flags(_Alone, argv=["--config", str(config)])
+        assert flags is not None
+        assert _members_below(flags, "item") == {"two"}
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            pytest.param("no.such.module.Class", id="unimportable"),
+            pytest.param(f"{__name__}._AloneOther", id="no-subclass"),
+            pytest.param("${defaults.kind}", id="an-expression"),
+        ],
+    )
+    def test_a_tag_naming_no_class_lists_every_subclass(self, populating_loader: ConfargLoader, tag: str) -> None:
+        """A tag registration reads no class from leaves the node unnamed, as the parse's walk does."""
+        flags = populating_loader.registered_flags(_Alone, argv=["--item.class", tag])
+        assert flags is not None
+        assert _members_below(flags, "item") == {"one", "eleven", "two"}
+
+    @pytest.mark.parametrize(
+        ("node", "named", "member"),
+        [
+            pytest.param("item", "_AloneS1", "eleven", id="a-subclass-of-the-named-class"),
+            pytest.param("item", "_AloneBase", "one", id="a-subclass-of-the-named-base"),
+            pytest.param("u", "_AloneS1", "eleven", id="a-subclass-of-the-named-variant"),
+        ],
+    )
+    def test_a_member_of_a_subclass_of_the_named_class_is_refused_at_parse(
+        self,
+        loader: ConfargLoader,
+        node: str,
+        named: str,
+        member: str,
+    ) -> None:
+        """The named class is the one built, so a member only its subclasses declare is an unknown argument."""
+        argv = [f"--{node}.class", f"{__name__}.{named}", f"--{node}.{member}", "5"]
+        with pytest.raises((UnknownArgumentError, SystemExit)):
+            loader.merge(_Alone, argv=argv, env={})
+
+    @pytest.mark.parametrize(
+        ("node", "named", "member"),
+        [
+            pytest.param("item", "_AloneS1", "eleven", id="a-subclass-of-the-named-class"),
+            pytest.param("item", "_AloneS1", "two", id="a-sibling-of-the-named-class"),
+            pytest.param("u", "_AloneS1", "eleven", id="a-subclass-of-the-named-variant"),
+            pytest.param("u", "_AloneS1", "two", id="a-sibling-variant"),
+        ],
+    )
+    def test_the_environment_reads_the_named_class_alone(
+        self,
+        loader: ConfargLoader,
+        node: str,
+        named: str,
+        member: str,
+    ) -> None:
+        """A variable below a named node matches a field of the named class alone, as argv's flag does."""
+        prefix = f"APP_{node.upper()}__"
+        env = {f"{prefix}CLASS": f"{__name__}.{named}", f"{prefix}{member.upper()}": "5"}
+        with pytest.raises(ConfargError, match="has no matching field"):
+            loader.merge(_Alone, argv=[], env=env, env_prefix="APP_")
+
+
+@dataclass
 class _LayeredTypes:
     """A field of each type whose keys the merge reads differently."""
 
