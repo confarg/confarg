@@ -65,6 +65,9 @@ and command line arguments,
 myapp --subconfig.foo=33
 ```
 
+`confarg.load()` reads every flag but lists none, so `myapp.py --help` is refused.
+`--help` and shell completion come from your CLI library: an adapter for `argparse`, `click`, `typer` or `cyclopts` registers the configuration's flags with it.
+
 Still here?
 Read along, we are just getting started.
 

@@ -827,6 +827,33 @@ class TestUnknownArguments:
         with pytest.raises(confarg.exceptions.UnknownArgumentError, match="nonexistent"):
             confarg.load(WithDefaults, argv=["--nonexistent", "val"], env={})
 
+    @pytest.mark.parametrize(
+        ("argv", "cli_prefix"),
+        [
+            (["--help"], None),
+            (["-h"], None),
+            (["--x", "2", "--help"], None),
+            (["--help"], "cfg"),
+            (["-h"], "cfg"),
+        ],
+    )
+    def test_a_help_flag_naming_no_field_points_at_the_adapters(self, argv: list[str], cli_prefix: str | None) -> None:
+        """A ``--help`` or ``-h`` vanilla refuses says that help comes with a CLI adapter (FEAT-76)."""
+        with pytest.raises(confarg.exceptions.UnknownArgumentError) as exc:
+            confarg.load(make_target("x", int, default=1), argv=argv, env={}, cli_prefix=cli_prefix)
+        assert "Vanilla load() has no --help" in str(exc.value)
+        assert "confarg.cli" in str(exc.value)
+
+    def test_another_unknown_flag_carries_no_help_hint(self) -> None:
+        """Only the two help spellings get the hint: any other unknown flag is refused as before."""
+        with pytest.raises(confarg.exceptions.UnknownArgumentError) as exc:
+            confarg.load(make_target("x", int, default=1), argv=["--helpme"], env={})
+        assert "Vanilla load() has no --help" not in str(exc.value)
+
+    def test_a_field_named_help_still_reads_the_help_flag(self) -> None:
+        """A target declaring a ``help`` field keeps reading ``--help`` as that field."""
+        assert confarg.load(make_target("help", int, default=1), argv=["--help", "3"], env={}).help == 3
+
 
 # ---------------------------------------------------------------------------
 # Non-dataclass without prefix
