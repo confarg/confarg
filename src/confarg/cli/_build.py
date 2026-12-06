@@ -249,7 +249,7 @@ def _shaped(spec: FlagSpec, tp: Any) -> FlagSpec:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
     """
-    from confarg._parse_cli import _fixed_arity_usage  # noqa: PLC0415  # import cycle
+    from confarg._parse_cli import _usage_shapes  # noqa: PLC0415  # import cycle
 
     arity = _arity(tp)
     if arity == _Arity.RUN:
@@ -262,7 +262,7 @@ def _shaped(spec: FlagSpec, tp: Any) -> FlagSpec:
         nargs=len(positions),
         whole_value=True,
         refuses_bare=True,
-        usage=_fixed_arity_usage(tp),
+        usage=_usage_shapes(tp),
     )
 
 

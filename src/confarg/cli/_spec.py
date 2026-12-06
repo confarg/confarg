@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, NamedTuple, get_args, g
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+from confarg import _defaults
 from confarg._types import _allows_none, _is_type_alias, _per_class_cache, _resolve_type, _union_args_no_none
 from confarg.exceptions import ConfargError
 
@@ -89,11 +90,11 @@ class FlagSpec:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
     """
 
-    usage: str = "<value>"
-    """What the flag's missing-value error names after the flag, e.g. ``"<x> <y>"``.
+    usage: tuple[str, ...] = (_defaults.VALUE_PLACEHOLDER,)
+    """The shapes the flag's missing-value error names after the flag, e.g. ``("<x> <y>",)``.
 
-    Set with :attr:`refuses_bare` to one placeholder per position of the fixed arity,
-    the usage vanilla's loop spells for the same flag, so refusing the bare occurrence
+    Set with :attr:`refuses_bare` to the shapes vanilla's loop spells for the same flag
+    (one placeholder per position of the fixed arity), so refusing the bare occurrence
     before the framework parses reads exactly as vanilla's refusal does.
 
     Dev Notes:

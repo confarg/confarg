@@ -1090,21 +1090,37 @@ def _looks_like_flag(token: str) -> bool:
     return token.startswith("--") and len(token) > 2 and (token[2].isalpha() or token[2] == "_")  # noqa: PLR2004  # length of the "--" prefix
 
 
-def _require_value(args: Sequence[str], i: int, token: str, usage: str = "<value>") -> None:
+def _value_usage() -> tuple[str, ...]:
+    """Return the usage of a flag whose value is one token of no shape more particular."""
+    return (_defaults.VALUE_PLACEHOLDER,)
+
+
+def _json_usage() -> tuple[str, ...]:
+    """Return the usage of a flag only a JSON token fills, a ``.json`` cast's among them."""
+    return (_defaults.JSON_PLACEHOLDER,)
+
+
+def _require_value(
+    args: Sequence[str],
+    i: int,
+    token: str,
+    usage: Callable[[], tuple[str, ...]] = _value_usage,
+) -> None:
     """Raise unless *args* holds a value for *token* at *i*.
 
     The one guard behind "a value-taking flag always needs its value": argv running out
     and the next token being another flag are the same failure, so every value-consuming
     branch asks it here instead of spelling the test again -- including the fixed-arity
     branch, which asks it once per positional token
-    (:func:`_consume_fixed_tuple_args`).  *usage* is passed through to
-    :meth:`ConfargError.missing_value`.
+    (:func:`_consume_fixed_tuple_args`).  *usage* returns the shapes
+    :meth:`ConfargError.missing_value` spells; it is called only on the refusal, since every
+    scalar token passes through here and the spelling costs thirty times the test.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
     if i >= len(args) or _looks_like_flag(args[i]):
-        raise ConfargError.missing_value(token, usage)
+        raise ConfargError.missing_value(token, usage())
 
 
 def _value_run(args: Sequence[str], i: int) -> tuple[list[str], int]:
@@ -1121,28 +1137,43 @@ def _value_run(args: Sequence[str], i: int) -> tuple[list[str], int]:
     return list(args[i:end]), end
 
 
-def _fixed_arity_usage(tp: Any) -> str:
-    """Return the usage a fixed-arity flag's missing value spells: one placeholder per position.
+def _usage_shapes(tp: Any) -> tuple[str, ...]:
+    """Return the shapes a missing value's usage spells for a flag of type *tp*, one per alternative.
 
-    A namedtuple's position is named by its field, as its ``--<flag>.<field>`` sub-flag
-    names it (``<x> <y>``); a ``tuple[X, Y]`` has no names, so each position is a
-    ``<value>``.  The one spelling, for vanilla's loop (:func:`_consume_fixed_tuple_args`)
-    and for the spec a front-end refuses a bare occurrence from
-    (:attr:`~confarg.cli.FlagSpec.usage`), so the two cannot disagree (BUG-171).
+    A union spells each of its variants but ``None``, in their order and once each; any
+    other type is its own one variant. A fixed arity spells one placeholder per position, a
+    namedtuple's named by its field as its ``--<flag>.<field>`` sub-flag names it
+    (``<x> <y>``) and a ``tuple[X, Y]``'s ``<value>``; a struct or a dict, which only a
+    JSON token fills, ``<json>``; anything else ``<value>``, a callable and a registered
+    leaf included, whose ordinary spelling is one plain token. The one spelling, for
+    vanilla's loop and for the spec a front-end refuses a bare occurrence from
+    (:attr:`~confarg.cli.FlagSpec.usage`), so the two cannot disagree (BUG-171, BUG-176).
 
     Args:
-        tp: A type :func:`~confarg._types._fixed_seq_types` gives a fixed arity.
+        tp: The type the flag sets, as resolved, ``Optional`` kept.
 
     Returns:
-        The placeholders, space-separated.
+        The shapes, each its placeholders space-separated, for
+        :meth:`~confarg.exceptions.ConfargError.missing_value` to lay out.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
     tp = _resolve_type(tp)
-    if _is_namedtuple(tp):
-        return " ".join(f"<{name}>" for name in _namedtuple_fields(tp))
-    return " ".join("<value>" for _ in _fixed_seq_types(tp) or ())
+    variants = _union_args_no_none(tp) if _is_union(tp) else [tp]
+    return tuple(dict.fromkeys(_variant_usage(v) for v in variants))
+
+
+def _variant_usage(tp: Any) -> str:
+    """Return the one shape :func:`_usage_shapes` spells for the type *tp*, no union."""
+    kind = _type_kind(tp)
+    if kind == _TypeKind.NAMEDTUPLE:
+        return " ".join(f"<{name}>" for name in _namedtuple_fields(_resolve_type(tp)))
+    if kind == _TypeKind.TUPLE and (positions := _fixed_seq_types(tp)) is not None:
+        return " ".join(_defaults.VALUE_PLACEHOLDER for _ in positions)
+    if kind in {_TypeKind.STRUCT, _TypeKind.DICT}:
+        return _defaults.JSON_PLACEHOLDER
+    return _defaults.VALUE_PLACEHOLDER
 
 
 def _check_reserved_key_conflict(target: Any, name: str, detail: str) -> None:
@@ -1701,10 +1732,9 @@ def _consume_fixed_tuple_args(  # noqa: PLR0913, PLR0917  # token only names the
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
-    usage = _fixed_arity_usage(ft)
     items: list[Any] = []
     for et in _fixed_seq_types(ft) or ():
-        _require_value(args, i, token, usage)
+        _require_value(args, i, token, lambda: _usage_shapes(ft))
         items.append(_read_item(et, args[i], token, (*path, len(items))))
         i += 1
     ctx.write(path, items)
@@ -1738,7 +1768,7 @@ def _union_seq_value(ft: Any, tokens: list[str], token: str, at: Sequence[str | 
     if not tokens:
         if _union_has_varlen_variant(ft):
             return []
-        raise ConfargError.missing_value(token)
+        raise ConfargError.missing_value(token, _usage_shapes(ft))
     if len(tokens) == 1 and _union_has_scalar_variant(ft):
         return _UnionSeqToken(_StrToken(tokens[0]))
     if len(tokens) == 1 and _selects_none(_union_args(ft), _StrToken(tokens[0])):
@@ -1787,7 +1817,7 @@ def _handle_root_cast(ctx: _ParseCtx, i: int, token: str, *, kind: RootKind, cas
     """
     args = ctx.argv
     i += 1
-    _require_value(args, i, token, "'<json>'")
+    _require_value(args, i, token, _json_usage)
     value = resolve_forced_value(cast_name, args[i], flag=token)
     if root_cast_folds(kind, value, token):
         ctx.root_json.append(value)
@@ -1811,7 +1841,7 @@ def _handle_force_cast(  # noqa: PLR0913, PLR0917  # cast_name is a necessary di
     raises ``ConfargError`` on invalid JSON (via :func:`resolve_forced_value`). Either replaces
     the value at *path*, so it ends the runs multi-token flags accumulated at or below it.
     """
-    _require_value(args, i, token)
+    _require_value(args, i, token, _json_usage if cast_name == JSON_CAST_NAME else _value_usage)
     _forget_tokens_below(ctx, path)
     ctx.write(path, resolve_forced_value(cast_name, args[i], flag=token, at=path))
     return i + 1
@@ -1953,7 +1983,7 @@ def _consume_collection_or_scalar(
         return i
 
     # Default: consume one scalar value
-    _require_value(args, i, token)
+    _require_value(args, i, token, lambda: _usage_shapes(ft))
     ctx.write(path, _try_coerce(ft, _StrToken(args[i]), token))
     return i + 1
 

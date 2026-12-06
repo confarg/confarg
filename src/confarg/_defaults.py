@@ -38,6 +38,12 @@ CONFIG_FLAG: Final[str] = "config"
 ``""`` disables config-file handling entirely.
 """
 
+VALUE_PLACEHOLDER: Final[str] = "<value>"
+"""The placeholder an error's usage spells for one plain token, ``--level <value>``."""
+
+JSON_PLACEHOLDER: Final[str] = "<json>"
+"""The placeholder an error's usage spells for a value only a JSON token fills, ``--json <json>``."""
+
 LOCALS_KEYS: Final[tuple[str, str]] = ("locals", "_locals")
 """Names that may address the reserved namespace holding local variables.
 

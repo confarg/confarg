@@ -755,6 +755,40 @@ class TestCliEdgeCases:
         with pytest.raises(ConfargError, match="Missing value for '--pair'"):
             confarg.load(WithPoint, argv=["--pair", "1"], env={})
 
+    @pytest.mark.parametrize(
+        ("tp", "usage"),
+        [
+            (int, "--x <value>"),
+            (CacheConfig, "--x <json>"),
+            (dict[str, str], "--x <json>"),
+            (CacheConfig | None, "--x <json>"),
+            (int | CacheConfig, "--x <value> | --x <json>"),
+            (CacheConfig | dict[str, int], "--x <json>"),
+        ],
+        ids=["scalar", "struct", "dict", "optional-struct", "scalar-or-struct", "two-object-variants"],
+    )
+    def test_missing_value_usage_spells_every_shape(self, tp: Any, usage: str) -> None:
+        """A bare flag's usage lists each shape its type takes, once each (BUG-176).
+
+        Vanilla's words: the adapters refuse a bare struct or dict flag natively, in their own.
+        """
+        with pytest.raises(ConfargError) as excinfo:
+            confarg.load(make_target("x", tp, default=None), argv=["--x"], env={})
+        assert str(excinfo.value) == f"Missing value for '--x'. Usage: {usage}"
+
+    def test_missing_json_cast_value_usage_spells_json(self) -> None:
+        """A struct's bare ``.json`` cast says ``<json>``, as the root cast does, not ``<value>`` (BUG-176)."""
+        with pytest.raises(ConfargError) as excinfo:
+            confarg.load(make_target("x", CacheConfig, default=None), argv=["--x.json"], env={})
+        assert str(excinfo.value) == "Missing value for '--x.json'. Usage: --x.json <json>"
+
+    @pytest.mark.parametrize(("cli_prefix", "flag"), [(None, "--json"), ("app", "--app.json")])
+    def test_missing_root_cast_value_usage_spells_json(self, cli_prefix: str | None, flag: str) -> None:
+        """The root cast's usage says ``<json>``, as its remedies spell it, not a quoted ``'<json>'`` (BUG-176)."""
+        with pytest.raises(ConfargError) as excinfo:
+            confarg.load(list[int], argv=[flag], env={}, cli_prefix=cli_prefix)
+        assert str(excinfo.value) == f"Missing value for '{flag}'. Usage: {flag} <json>"
+
     @pytest.mark.parametrize("spelled", ["-0", "+0", "+1", "01", "007", "2", "-3"])
     def test_namedtuple_odd_index_spellings_at_parse_time(self, spelled: str) -> None:
         """Only str(i) and str(i - n) address a namedtuple position; int() leniency does not (BUG-97)."""
