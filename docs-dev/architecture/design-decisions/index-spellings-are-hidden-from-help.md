@@ -33,7 +33,7 @@ Hiding all of them also leaves `--help` the same whatever argv precedes it, whic
 
 The rule asks nothing of the type, which is why it replaced the narrower one BUG-80 landed: a patch flag was hidden only when its parent node was a fixed-length sequence, so `--pair.0` was hidden and `--items.0` listed, and the decision resolved the parent's type for every flag.
 
-Not covered: the field flags `_collect_loop_typed_specs` registers below a node whose class argv names, which are fields rather than patches; what help lists there is Q-10's.
+Not covered: the field flags `_collect_loop_typed_specs` registers below a node whose class argv names, which are fields rather than patches; what registers there is [a named node's class alone](a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone).
 
 ### Rejected
 

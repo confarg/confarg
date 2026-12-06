@@ -112,6 +112,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [A generic class is read as a type checker binds it](a-generic-class-is-read-as-a-type-checker-binds-it.md) | `Box[int]` is a struct whose `T` is an `int`; a bare one reads its PEP 696 default, else `Any`; a tag binds the class it names through its bases, and stays a dotted path |
 | [A struct's members are its constructor's parameters](a-structs-members-are-its-constructors-parameters.md) | a dataclass is set through its `__init__` as a plain class is: `init=False` is no member, an `InitVar` is one, a class taking nothing is a struct with no fields |
 | [An explicit tag opts a leaf back in](an-explicit-tag-opts-a-leaf-back-in.md) | …and the tag is the one thing that may take that promise back |
+| [A named node registers its class alone](a-named-node-registers-its-class-alone.md) | after a tag, help and completion list that class's fields and no sibling's, for a union too; untagged, only what the walk accepts; not built yet |
 | [A named tag is imported before registration](a-named-tag-is-imported-before-registration.md) | five readers of `__subclasses__()` agree because the import happens first |
 | [A namedtuple is a fixed-length sequence](namedtuple-is-a-fixed-length-sequence.md) | one classification, not three special cases |
 | [An index is spelled as `str()` writes it](an-index-is-spelled-as-str-writes-it.md) | every sequence and every channel read an index key by one rule, a file's `01` and a `True` key included |
