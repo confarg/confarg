@@ -2747,6 +2747,15 @@ class TestConfigFilesContract:
         from_flag = loader.load(_WithFloatTimeout, argv=["--timeout", "1"], env={}).timeout
         assert repr(from_file) == repr(from_flag) == "1.0"
 
+    @pytest.mark.parametrize(
+        ("argv", "env"),
+        [(["--timeout", "0x10"], {}), ([], {"X_TIMEOUT": "0x10"})],
+        ids=["argv", "env"],
+    )
+    def test_a_hex_token_sets_a_float_field(self, loader: ConfargLoader, argv: list[str], env: dict[str, str]) -> None:
+        """``--timeout 0x10`` builds the ``16.0`` a YAML file's ``timeout: 0x10`` builds."""
+        assert repr(loader.load(_WithFloatTimeout, argv=argv, env=env, env_prefix="X_").timeout) == "16.0"
+
     def test_a_number_too_large_for_a_float_reads_as_inf_and_warns(self, loader: ConfargLoader, tmp_json) -> None:
         """A file's digits read as they do on the CLI, each warning naming where it was written (BUG-154).
 

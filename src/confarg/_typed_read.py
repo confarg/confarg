@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""What an expression reads in a target's data: an Enum or registered leaf as its object.
+"""What a target's types make of its data: what an expression reads of it, and its numbers.
 
 The merged dict holds such a leaf as it was written, on every channel. An expression reads
 it as the object construction will build, wherever one type is certain, so ``RED``, ``red``
@@ -21,18 +21,19 @@ from typing import TYPE_CHECKING, Any, cast
 
 from confarg import _defaults
 from confarg._callable import _COMPUTATION_OPENERS
-from confarg._merge import _is_pin_dict
+from confarg._merge import ListOp, _is_pin_dict
 from confarg._tags import class_named
 from confarg._typed_merge import TypedAt, merge_root
-from confarg._types import _is_union, _resolve_type, _union_args_no_none
-from confarg.exceptions import ConfargWarning
-from confarg.typedload._coerce import _is_registered_leaf, read_as_object
-from confarg.typedload._construct import construct, read_union_leaf
+from confarg._types import _is_union, _resolve_type, _scalar_read_as, _union_args_no_none
+from confarg.exceptions import ConfargWarning, TypeCoercionError, _spell_field_path
+from confarg.typedload._coerce import _certain_leaf, _coerce_leaf, _is_registered_leaf, read_as_object
+from confarg.typedload._construct import _float_matches_value, _int_matches_value, construct, read_union_leaf
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Sequence
+    from collections.abc import Callable, Hashable, Sequence
 
     from confarg._merge import MergeAt, MergeDict
+    from confarg.exceptions import FieldPath
 
 
 class TypedReading:
@@ -62,6 +63,35 @@ class TypedReading:
         return _read(at, value)
 
 
+# What a walk's dict reader returns for a dict the walk enters.
+_ENTER: Any = object()
+
+
+def _walk(
+    at: MergeAt,
+    value: Any,
+    path: FieldPath,
+    leaf: Callable[[Any, Any, FieldPath], Any],
+    whole: Callable[[MergeAt, MergeDict], Any],
+) -> Any:
+    """Return *value*, held at *path* where the typed merge stands at *at*, each typed leaf replaced by *leaf*.
+
+    The one walk of a target's data by its types, shared by what an expression reads and by
+    :func:`type_numbers`. *whole* returns what a dict is replaced by as a whole, or ``_ENTER``
+    for the walk to enter it. A container is copied only where something in it was replaced,
+    so a reading shares what it leaves alone. A leaf no type is known for is kept.
+    """
+    if isinstance(value, dict):
+        if (replaced := whole(at, value)) is not _ENTER:
+            return replaced
+        items = {k: _walk(at.child(k, value, None), v, (*path, str(k)), leaf, whole) for k, v in value.items()}
+        return value if all(items[k] is v for k, v in value.items()) else items
+    if isinstance(value, list):
+        elements = [_walk(at.child(str(i), value, None), v, (*path, i), leaf, whole) for i, v in enumerate(value)]
+        return value if all(a is b for a, b in zip(elements, value, strict=True)) else elements
+    return leaf(at.tp, value, path) if isinstance(at, TypedAt) else value
+
+
 def _read(at: MergeAt, value: Any) -> Any:
     """Return *value*, held where the typed merge stands at *at*, each leaf read by :func:`_read_leaf`.
 
@@ -71,19 +101,66 @@ def _read(at: MergeAt, value: Any) -> Any:
     reaches has resolved, the dependency graph orders it first, so text spelling ``${...}`` is
     the literal an escape resolves to, read as any other text.
     """
-    if isinstance(value, dict):
-        if _is_pin_dict(value):
-            return _read_cast(at.tp if isinstance(at, TypedAt) else Any, value)
-        if isinstance(at, TypedAt) and (leaf := _read_tagged_leaf(at.tp, value)) is not value:
-            return leaf
-        items = {k: _read(at.child(k, value, None), v) for k, v in value.items()}
-        return value if all(items[k] is v for k, v in value.items()) else items
-    if isinstance(value, list):
-        elements = [_read(at.child(str(i), value, None), v) for i, v in enumerate(value)]
-        return value if all(a is b for a, b in zip(elements, value, strict=True)) else elements
-    if not isinstance(at, TypedAt):
+    return _walk(at, value, (), lambda ft, leaf, _path: _read_leaf(ft, leaf), _read_whole)
+
+
+def _read_whole(at: MergeAt, value: MergeDict) -> Any:
+    """Return what an expression reads of the dict *value* whole, a cast's value or a tagged leaf; else ``_ENTER``."""
+    if _is_pin_dict(value):
+        return _read_cast(at.tp if isinstance(at, TypedAt) else Any, value)
+    if isinstance(at, TypedAt) and (leaf := _read_tagged_leaf(at.tp, value)) is not value:
+        return leaf
+    return _ENTER
+
+
+def type_numbers(target: Any, data: MergeDict) -> MergeDict:
+    """Return the resolved *data* of *target* with each number as the ``int`` or ``float`` its field builds.
+
+    Only a native number or a token that spells one is typed, so no other value reaches a
+    variant's coercer, constructor or import. A field of a builtin's subclass, alone or picked in
+    a union, holds the builtin, as the merged dict does: the value is checked as the builtin
+    only. Anything else is kept as written: a value its field refuses, for construction to
+    refuse, a cast, which construction pins, and a node no type is known for. Only a container
+    holding a number that changed is copied. A number too large for a float warns here, naming
+    its path, construction then meeting the infinity.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type
+    """
+    return _walk(merge_root(target), data, (), _type_number, _numbers_whole)
+
+
+def _numbers_whole(_at: MergeAt, value: MergeDict) -> Any:
+    """Return the dict *value* that :func:`type_numbers` keeps whole, a cast or a pending list op; else ``_ENTER``."""
+    return value if _is_pin_dict(value) or any(isinstance(k, ListOp) for k in value) else _ENTER
+
+
+def _type_number(ft: Any, value: Any, path: FieldPath) -> Any:
+    """Return the leaf *value* as the number a field of type *ft* builds of it, or *value* where it builds none.
+
+    The number's type is the builtin the field reads as or, at a union, the builtin the variant
+    construction picks reads as. The pick warns of no overflow and raises nothing: construction
+    reports what a variant raises, at the value's own position, and the coercion to the builtin
+    warns of the overflow.
+    """
+    if not (_int_matches_value(value) or _float_matches_value(value)):
         return value
-    return _read_leaf(at.tp, value)
+    tp = _resolve_type(ft)
+    if _is_union(tp) and len(_union_args_no_none(tp)) > 1:
+        try:
+            picked = read_union_leaf(tp, value)
+        except Exception:  # noqa: BLE001  # a variant's coercer or constructor may raise anything (BUG-269)
+            return value
+        number_type = type(picked) if type(picked) in (int, float) else _scalar_read_as(type(picked))
+    else:
+        leaf = _certain_leaf(tp)
+        number_type = leaf if leaf in (int, float) else _scalar_read_as(leaf)
+    if number_type not in (int, float):
+        return value
+    try:
+        return _coerce_leaf(number_type, value, _spell_field_path(path))
+    except TypeCoercionError:
+        return value
 
 
 def _read_leaf(ft: Any, value: Any) -> Any:

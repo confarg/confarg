@@ -20,7 +20,7 @@ inferred: true  # the race is read off the documented behavior of catch_warnings
 
 Ten `with warnings.catch_warnings():` blocks sit in library paths, most of them added by the fixes for BUG-154, BUG-230, BUG-233 and BUG-234.
 `catch_warnings` swaps the module-global filter list, and Python documents it as not thread-safe before 3.14's context-aware warnings: a `confarg.load` on one thread changes what another thread's warnings do while it runs *(inferred)* — `_try_coerce`'s `simplefilter("error", FloatOverflowWarning)` would turn a concurrent construction's overflow warning into an exception there.
-`_try_coerce` also uses the filter as control flow: it raises the warning as an error, catches it, recomputes `float(token)`, and warns again under the flag's spelling.
+`_try_coerce` also uses the filter as control flow: it raises the warning as an error, catches it, reads the infinity again from the token (`_float_from_text`), and warns again under the flag's spelling.
 
 ## The blocks
 

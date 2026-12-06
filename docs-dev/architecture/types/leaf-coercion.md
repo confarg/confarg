@@ -6,6 +6,7 @@ Policies:
 - bool words: true/1/yes/on, false/0/no/off (case-insensitive); None words: none/null, and the empty string for a `None` target;
 - `int(text, 0)`: `0x10`, `0o7`, `0b1`, `1_000` accepted (so `08` is rejected); `_int_from_text` is that one reading, an `int` token's and a `Flag`'s text alike;
 - a real `bool` is never accepted as an int or float;
+- a `float` token is read by `float()`, then as an `int` token (`0x10`, `_float_from_text`); a struct variant's field matches a token by the same two readings (`_int_matches_value`, `_float_matches_value`), so `0x10` matches an `int` field and `017` does not;
 - a `float` reads a native `int` as its digits read, and a finite number too large for a float as the infinity of its sign, with a `FloatOverflowWarning`; an `int` never reads a native `float` ([design decisions](../design-decisions/a-float-reads-an-int-as-its-digits.md#a-float-reads-an-int-as-its-digits));
 - Enum: member name first, an alias's included, then `str(value)`; a `Flag` reads a combination of its members ([below](#a-flag-reads-a-combination-of-its-members));
 - a subclass of `str`, `int` or `float`: coerced as that builtin, then given to the class, which may refuse it; it ranks as the builtin, and a token is coerced eagerly to the plain builtin, which the merged dict holds as a file would ([design decisions](../design-decisions/a-builtins-subclass-is-that-builtin.md#a-subclass-is-built-by-its-constructor));
@@ -37,7 +38,8 @@ Expression tokens are skipped by rule ([expressions](../expressions/deferral-rul
 The two share one predicate for "is this leaf type coerced eagerly?" — `_is_eagerly_coercible`, the eager subset of `_coerce_leaf`'s domain: the types whose value a file holds natively, so `str` and every type `_reads_as_object` names are excluded — and diverge only on raise-vs-return ([invariants](../invariants.md#delegate-to-the-canonical-function)).
 
 `read_as_object` is the third reader: what an expression reads of a leaf, the value construction builds where one `_reads_as_object` or `_is_eagerly_coercible` type is certain — the object, or a file's `1` as the `1.0` a `float` holds — the value as written anywhere else and wherever the type refuses it.
-It never raises either, and never warns ([design decisions](../design-decisions/an-expression-reads-a-typed-leaf-as-its-object.md#an-expression-reads-a-typed-leaf-as-its-object)).
+`resolve()` types the numbers of its dict through the same coercion (`_typed_read.type_numbers`, [design decisions](../design-decisions/a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type)).
+`read_as_object` never raises either, and never warns ([design decisions](../design-decisions/an-expression-reads-a-typed-leaf-as-its-object.md#an-expression-reads-a-typed-leaf-as-its-object)).
 
 ## A Flag reads a combination of its members
 

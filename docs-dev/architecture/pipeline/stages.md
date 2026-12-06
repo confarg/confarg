@@ -22,7 +22,7 @@ Every stage before construction produces and consumes plain nested `dict`s.
 There are two intermediate representations, both plain dicts:
 
 1. the **merged dict** — the union of all sources, `${...}` still literal (`merge()`);
-2. the **resolved dict** — same shape, expressions evaluated over the target's field defaults, the patches pending over a default applied (`resolve(target, data)`).
+2. the **resolved dict** — same shape, expressions evaluated over the target's field defaults, the patches pending over a default applied, each number of its field's type wherever one type is known for it (`resolve(target, data)`).
 
 Why: it makes the API decomposable (stop, inspect, persist or hand-assemble at any seam), keeps the engines independent of where data came from, makes round-tripping trivial, and lets the contract tests assert byte-equality across front-ends.
 

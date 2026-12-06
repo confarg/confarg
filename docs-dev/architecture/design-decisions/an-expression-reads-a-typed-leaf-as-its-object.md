@@ -27,7 +27,7 @@ The channels disagreed on the **types they could reach**; fixing that, rather th
   A value the type refuses is read as written, for construction to refuse; the reader never meets an expression yet to resolve, which the dependency graph orders before the read (BUG-311), so the literal `${...}` an escape resolves to reads as the object it builds (BUG-310).
   The reading applies on every read: a source's value, an earlier expression's result, every leaf of a subtree ([values and references](../expressions/values-and-references.md#a-typed-leaf-reads-as-its-object)).
 - **What an expression leaves** — a pure result, an interpolated piece, a computed subscript key — is its dump form (`_serialize.written_form`: an `Enum` member's value, a registered type's serializer).
-  `resolve()` rewrites only what expressions produced, so a source's `RED` comes out as `RED`, and its dict stays one a writer accepts.
+  Beside what expressions produced, `resolve()` rewrites numbers alone ([a resolved number has its field's type](a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type)), so a source's `RED` comes out as `RED`, and its dict stays one a writer accepts.
 - **`dictexpr.resolve_expressions`** knows no type: without the hooks, called directly or by nothing that has a target, it reads and writes values as they are.
   `from_dict()` resolves nothing.
 

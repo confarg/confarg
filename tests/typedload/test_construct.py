@@ -984,6 +984,41 @@ class TestIntRanksAboveFloat:
         assert built == 1.0
 
 
+@dataclass
+class _IntField:
+    x: int
+
+
+@dataclass
+class _BoolField:
+    x: bool
+
+
+@dataclass
+class _StrField:
+    x: str
+
+
+class TestAStructMatchReadsANumberAsItsCoercionDoes:
+    """Two structs are told apart by the reading the coercion has of a number's text, ``0x10`` but not ``017``.
+
+    Dev Notes:
+        docs-dev/architecture/types/leaf-coercion.md#leaf-coercion
+    """
+
+    def test_a_hex_token_matches_an_int_field(self) -> None:
+        """``int(text, 0)`` reads ``0x10``, so the ``int`` field matches it and the ``bool`` field does not."""
+        built = construct(_IntField | _BoolField, {"x": _StrToken("0x10")})
+        assert isinstance(built, _IntField)
+        assert built.x == 16
+
+    def test_a_leading_zero_matches_no_int_field(self) -> None:
+        """The int coercion refuses ``017``, so only the ``str`` field matches it."""
+        built = construct(_IntField | _StrField, {"x": _StrToken("017")})
+        assert isinstance(built, _StrField)
+        assert built.x == "017"
+
+
 class TestFloatHoldsANativeInt:
     """Every position a ``float`` leaf takes a file's ``int`` at builds the ``float`` (BUG-154)."""
 

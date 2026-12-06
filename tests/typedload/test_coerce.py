@@ -624,6 +624,31 @@ class TestFloatCoercion:
         assert type(coerced) is float
         assert coerced == _coerce_leaf(float, _StrToken(str(value)))
 
+    @pytest.mark.parametrize(
+        ("token", "expected"),
+        [("0x10", 16.0), ("-0x1F", -31.0), ("0o17", 15.0), ("0b101", 5.0), ("017", 17.0), ("1_000", 1000.0)],
+    )
+    def test_a_token_reads_as_an_int_token_does(self, token: str, expected: float) -> None:
+        """``--f 0x10`` is the ``16.0`` a file's ``0x10`` is; a text ``float()`` reads keeps that reading."""
+        coerced = _coerce_leaf(float, _StrToken(token))
+        assert type(coerced) is float
+        assert coerced == expected
+
+    @pytest.mark.parametrize("value", [_StrToken("0x"), _StrToken("0xg"), _StrToken("08x"), "0x10"], ids=repr)
+    def test_text_spelling_no_number_is_refused(self, value: str) -> None:
+        """A malformed spelling is refused, and so is a file's string, which is never converted."""
+        with pytest.raises(TypeCoercionError, match="to float"):
+            _coerce_leaf(float, value)
+
+    @pytest.mark.parametrize(("sign", "expected"), [("", math.inf), ("-", -math.inf)])
+    def test_a_hex_token_too_large_for_a_float_reads_as_inf(self, sign: str, expected: float) -> None:
+        """An overlong hex overflows as its digits do, by construction and by a parser."""
+        token = _StrToken(sign + "0x1" + "0" * 400)
+        with pytest.warns(confarg.exceptions.FloatOverflowWarning, match="at 'f'"):
+            assert _coerce_leaf(float, token, "f") == expected
+        with pytest.warns(confarg.exceptions.FloatOverflowWarning, match="for --f is too large"):
+            assert _try_coerce(float, token, "--f") == expected
+
     @pytest.mark.parametrize("value", [True, False])
     def test_a_bool_is_refused(self, value: Any) -> None:
         """A bool is never a number, though ``bool`` subclasses ``int``."""
