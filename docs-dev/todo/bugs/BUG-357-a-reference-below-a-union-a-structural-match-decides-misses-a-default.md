@@ -16,7 +16,7 @@ With the class key, `--db.class …Postgres`, the default layer lays `Postgres`'
 A reference reads the built value ([a typed leaf reads as its object](../../architecture/expressions/values-and-references.md#a-typed-leaf-reads-as-its-object)), so the two must agree.
 
 This is row 2 of the question answered in [a union offers a mapping to every variant](../../architecture/design-decisions/a-union-offers-a-mapping-to-every-variant.md#a-union-offers-a-mapping-to-every-variant): under the status quo it stays a cell to fix on its own.
-Fix direction *(not prototyped)*: the default layer lays the variant construction selects; the match reads value types too, which differ by channel ([BUG-351](BUG-351-a-sub-path-below-a-union-of-two-structs-a-file-builds-is-refused-on-argv-and-the-environment.md)), so the layer must ask the same decision-maker construction asks, over the merged data.
+Fix direction *(not prototyped)*: the default layer lays the variant construction selects; the match reads the values too, ranked at the candidates' field types ([a struct match reads a value as the union of its field types](../../architecture/design-decisions/a-struct-match-reads-a-value-as-its-field-types-union.md#a-struct-match-reads-a-value-as-the-union-of-its-field-types)), so the layer must ask the same decision-maker construction asks, over the merged data.
 
 Origin: latent since FEAT-37, which introduced the base layer and listed "a union a structural match decides" among the nodes where the class to build is not certain, so nothing is laid below.
 
