@@ -88,6 +88,19 @@ class _UnionSeqToken(_StrToken):
     __slots__ = ()
 
 
+class _LoneRunItem(_StrToken):
+    """The one item a lone token made of a run at an all-sequence union (``--xs x`` at ``list[int] | None``).
+
+    The token could have been a none word, which nulls such a union (BUG-163), so a union
+    reading ``None`` offers the none remedy when the one-item list it sits in fails.
+
+    Dev Notes:
+        docs-dev/architecture/types/construction.md#an-optional-field-fails-as-its-variant
+    """
+
+    __slots__ = ()
+
+
 class _IllFormedJson(_StrToken):
     """A ``{``- or ``[``-led value a channel decoded as JSON in vain, kept as text for a union variant that takes text.
 

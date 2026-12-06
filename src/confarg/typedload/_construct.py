@@ -72,6 +72,7 @@ from confarg._types import (
     _is_varlen_collection,
     _KeywordOfAParameterError,
     _literal_values,
+    _LoneRunItem,
     _namedtuple_defaults,
     _namedtuple_fields,
     _position_key,
@@ -1424,11 +1425,14 @@ def _reads_none_word(all_args: list[Any], data: Any) -> bool:
     Only a token is read as one, and only for a union counting ``None`` among its variants: a
     file writes ``None`` as its own null, and its ``"none"`` stays a string. The one test for
     selecting ``None`` off a value and for offering the none-word remedy when the value fails.
+    The one-item list a lone token made (a ``_LoneRunItem`` in it) is read as that token
+    was: the token could have spelled ``None``, and only a token can be the item.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#an-optional-field-fails-as-its-variant
     """
-    return types.NoneType in all_args and isinstance(data, _StrToken)
+    lone_run = isinstance(data, list) and len(data) == 1 and isinstance(data[0], _LoneRunItem)
+    return types.NoneType in all_args and (isinstance(data, _StrToken) or lone_run)
 
 
 def _selects_none(all_args: list[Any], data: Any) -> bool:

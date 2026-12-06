@@ -1619,19 +1619,100 @@ class TestEnvUnknownPathBelowTheFirstSegment:
         assert "'APP_NOPE__'" in msg
 
 
-class TestEnvUnionSequenceStrict:
-    """A bare env scalar does not auto-wrap into a sequence variant.
+class _EnvOne(NamedTuple):
+    x: int
 
-    Env (unlike the CLI) expresses lists explicitly via indexed segments or JSON,
-    so a lone scalar that no scalar variant accepts is an error, not ``[scalar]``.
-    This is the deliberate counterpart to the CLI single-token fallback.
+
+class _EnvTwo(NamedTuple):
+    x: int
+    y: int
+
+
+def _env_run(loader: ConfargLoader, tp: Any, value: str, *, files: list[str] | None = None) -> Any:
+    """Return what ``APP_P=<value>`` builds at a field ``p`` of type *tp*, beside a list ``other`` a file may set."""
+    target = make_dataclass("EnvRun", [("p", tp, None), ("other", list[str], field(default_factory=list))])
+    return loader.load(target, files=files or [], argv=[], env={"APP_P": value}, env_prefix="APP_").p
+
+
+class TestEnvLoneValueIsARun:
+    """A variable at a list-like field is the run of one token the flag reads, or of none when empty (BUG-325).
+
+    (docs-dev/architecture/design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token)
     """
 
-    def test_bare_scalar_no_list_fallback_raises(self, loader: ConfargLoader) -> None:
-        """INPUT=hello for bool | list[str]: bool rejects it and env does not wrap to ['hello']."""
-        WithUnion = make_target("input", bool | list[str], default=True)
+    @pytest.mark.parametrize(
+        ("tp", "value", "expected"),
+        [
+            (list[str], "a", ["a"]),
+            (set[str], "a", {"a"}),
+            (tuple[str, ...], "a", ("a",)),
+            (list[int], "3", [3]),
+            (list[str] | None, "a", ["a"]),
+            (bool | list[str], "hello", ["hello"]),
+            (bool | list[str], "true", True),
+            (str | list[str], "a", "a"),
+            (list[str], "a b", ["a b"]),
+            (list[str], "none", ["none"]),
+            (list[str] | None, "none", None),
+            (tuple[str], "7", ("7",)),
+            (_EnvOne, "7", _EnvOne(x=7)),
+            (list[dict[str, int]], '{"a": 1}', [{"a": 1}]),
+            (list[int] | dict[str, int], '{"a": 1}', {"a": 1}),
+        ],
+        ids=lambda v: repr(v) if isinstance(v, str) else None,
+    )
+    def test_lone_value_is_one_token(self, loader: ConfargLoader, tp: Any, value: str, expected: object) -> None:
+        """``APP_P=a`` builds what ``--p a`` builds: one item where no scalar variant takes it."""
+        assert _env_run(loader, tp, value) == expected
+
+    @pytest.mark.parametrize(
+        ("tp", "expected"),
+        [
+            (list[str], []),
+            (list[int], []),
+            (list[str] | None, []),
+            (bool | list[str], [""]),
+            (str | list[str], ""),
+            (str | tuple[str, str], ""),
+        ],
+    )
+    def test_empty_value(self, loader: ConfargLoader, tp: Any, expected: object) -> None:
+        """An empty variable is the bare flag where no scalar variant is held, else the empty token ``--p ''``."""
+        assert _env_run(loader, tp, "") == expected
+
+    def test_empty_value_beside_a_scalar_that_refuses_it(self, loader: ConfargLoader) -> None:
+        """``int | list[int]`` reads ``''`` as ``--p ''`` does, which neither variant takes."""
         with pytest.raises(confarg.exceptions.TypeCoercionError):
-            loader.load(WithUnion, argv=[], env={"MYAPP_INPUT": "hello"}, env_prefix="MYAPP_")
+            _env_run(loader, int | list[int], "")
+
+    @pytest.mark.parametrize(
+        ("tp", "value", "refusal"),
+        [
+            (tuple[str, str], "7", "expected 2 elements, got 1"),
+            (tuple[str, str], "", "expected 2 elements, got 0"),
+            (_EnvTwo, "7", "Missing required field 'p.y'"),
+        ],
+    )
+    def test_short_fixed_arity_is_refused_by_construction(
+        self,
+        loader: ConfargLoader,
+        tp: Any,
+        value: str,
+        refusal: str,
+    ) -> None:
+        """A variable fills as many positions as it has tokens; construction refuses the short run as a file's."""
+        with pytest.raises(confarg.exceptions.ConfargError, match=re.escape(refusal)):
+            _env_run(loader, tp, value)
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("${other}", ["p", "q"]), ("pre-${other[0]}", ["pre-p"]), ("$${other}", ["${other}"])],
+        ids=["whole", "interpolation", "escape"],
+    )
+    def test_expression(self, loader: ConfargLoader, tmp_yaml, value: str, expected: list[str]) -> None:
+        """A whole ``${...}`` is the whole value; an interpolation and an escape are one item, as on argv."""
+        src = tmp_yaml("other: [p, q]\n")
+        assert _env_run(loader, list[str], value, files=[str(src)]) == expected
 
     def test_indexed_builds_singleton_list(self, loader: ConfargLoader) -> None:
         """INPUT__0=hello is the explicit way to get ['hello'] from env."""
@@ -1650,6 +1731,12 @@ class TestEnvUnionSequenceStrict:
         WithUnion = make_target("input", bool | list[str], default=False)
         result = loader.load(WithUnion, argv=[], env={"MYAPP_INPUT": "true"}, env_prefix="MYAPP_")
         assert result.input is True
+
+    def test_a_file_scalar_stays_refused(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A file carries native values: its scalar at a list is no one-item list (approved divergence)."""
+        src = tmp_yaml("p: a\n")
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match="expected list"):
+            loader.load(make_target("p", list[str], default=None), files=[str(src)], argv=[], env={})
 
 
 class TestEnvScalarThenSubkey:
@@ -1891,10 +1978,10 @@ class TestEnvNonStructRoot:
         """
         assert loader.load(target, argv=[], env={"APP_": value}, env_prefix="APP_") == expected
 
-    def test_bare_variable_on_a_list_root_refuses_a_lone_token(self, loader: ConfargLoader) -> None:
-        """A lone token is no list in the environment, at the root as at a field (``APP_XS=1``)."""
-        with pytest.raises(confarg.exceptions.TypeCoercionError, match=re.escape("got str '1'")):
-            loader.load(list[int], argv=[], env={"APP_": "1"}, env_prefix="APP_")
+    def test_bare_variable_on_a_list_root_is_a_run_of_one_token(self, loader: ConfargLoader) -> None:
+        """A lone value is a one-item list at the root as at a field (``APP_XS=1``), as ``--app 1`` is (BUG-325)."""
+        from_env = loader.load(list[int], argv=[], env={"APP_": "1"}, env_prefix="APP_")
+        assert from_env == loader.load(list[int], argv=["--app", "1"], env={}, cli_prefix="app") == [1]
 
     def test_dict_root_json_is_the_root_cast(self, loader: ConfargLoader) -> None:
         """No key of a dict root is a member, so APP_JSON is its cast, as --app.json is."""

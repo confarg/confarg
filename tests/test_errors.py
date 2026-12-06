@@ -294,11 +294,20 @@ class TestOptionalReportsItsVariantsError:
             (Inner, {"q": "notint"}),
             (Required, {}),
             (list[int], [1, "x"]),
+            (list[int], ["x"]),
             (tuple[int, int], [1, "x"]),
             (Callable[[], int], {"fn": "builtins.len"}),
             (int, "none"),
         ],
-        ids=["struct-field", "missing-field", "list-item", "tuple-item", "callable-spec", "file-string"],
+        ids=[
+            "struct-field",
+            "missing-field",
+            "list-item",
+            "one-item-list",
+            "tuple-item",
+            "callable-spec",
+            "file-string",
+        ],
     )
     def test_a_value_no_none_word_reads_fails_as_the_variant(self, annotation: Any, value: Any) -> None:
         """A dict, a list or a file's string could not have meant None: no remedy, nothing hidden."""
@@ -340,6 +349,22 @@ class TestOptionalReportsItsVariantsError:
         )
         assert type(optional) is type(plain)
         assert str(optional) == f"{str(plain).removesuffix('.')}. To set this field to None, pass 'none' or 'null'."
+
+    @pytest.mark.parametrize(
+        ("argv", "remedy"),
+        [(["--value", "x"], True), (["--value", "1", "--value", "x"], False), (["--value.json", '["x"]'], False)],
+        ids=["lone-token", "two-tokens", "json-list"],
+    )
+    def test_a_lone_run_at_an_optional_sequence_gains_the_remedy(
+        self,
+        loader: ConfargLoader,
+        argv: list[str],
+        remedy: bool,  # noqa: FBT001  # a parametrized expectation
+    ) -> None:
+        """``--value x`` could have been ``--value none``, which nulls the list: its one item's error says so."""
+        target = make_target("value", list[int] | None, default=None)
+        error = self._failure(lambda: loader.load(target, argv=argv, env={}))
+        assert str(error).endswith("To set this field to None, pass 'none' or 'null'.") is remedy
 
 
 class TestUnionWithNoneOffersTheRemedyOnlyToAToken:
@@ -767,24 +792,12 @@ class TestTokensStayOutOfMessages:
     @pytest.mark.parametrize(
         ("annotation", "default_factory", "expected"),
         [
-            (Point, None, "Cannot construct Point at 'value': expected list, tuple, or dict, got str 'abc'"),
-            (
-                list[int],
-                list,
-                "Cannot construct list at 'value': expected list, tuple, or dict with integer keys, got str 'abc'",
-            ),
-            (
-                set[int],
-                set,
-                "Cannot construct collection at 'value': expected sequence or dict with integer keys, got str 'abc'",
-            ),
-            (
-                tuple[int, str],
-                None,
-                "Cannot construct tuple at 'value': expected list, tuple, or dict with integer keys, got str 'abc'",
-            ),
+            (dict[str, int], dict, "Cannot construct dict at 'value': expected dict, got str 'abc'"),
+            (list[int], list, "Cannot coerce str 'abc' to int at 'value[0]'"),
+            (set[int], set, "Cannot coerce str 'abc' to int at 'value[0]'"),
+            (tuple[int, str], None, "Cannot construct tuple[int, str] at 'value': expected 2 elements, got 1"),
         ],
-        ids=["namedtuple", "list", "set", "tuple"],
+        ids=["dict", "list", "set", "tuple"],
     )
     def test_container_rejecting_a_token_names_it_str(
         self,
@@ -792,7 +805,11 @@ class TestTokensStayOutOfMessages:
         default_factory: object,
         expected: str,
     ) -> None:
-        """A scalar token handed to a container prints as ``str``, not ``_StrToken``."""
+        """A scalar token handed to a container, or read as its one item, prints as ``str``, not ``_StrToken``.
+
+        A sequence reads the variable as a run of one token, so its token reaches an item or a position:
+        docs-dev/architecture/design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token
+        """
         kwargs = {"default_factory": default_factory} if default_factory else {"default": None}
         Target = make_target("value", annotation, **kwargs)
         with pytest.raises(confarg.exceptions.TypeCoercionError) as excinfo:

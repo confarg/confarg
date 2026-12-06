@@ -61,10 +61,13 @@ from confarg._parse_cli import (
     _reserved_segment,
     _resolve_field_type,
     _restart_restated_node,
+    _run_value,
+    _takes_a_run,
     _takes_callable_shorthand,
     _takes_json,
     _Unreached,
     _unreached,
+    _variable_run,
     _walk_target,
     _write_append,
     detect_force_cast,
@@ -520,15 +523,22 @@ def _store_env_value(parts: list[str], ft: Any, value: str, data: MergeDict, ori
     A ``{``- or ``[``-led value is read as the flag's is, by the one decision-maker
     (:func:`~confarg._parse_cli._read_json`): JSON where the type reads its shape, data
     refused naming *orig_key* if it is no JSON where the type reads nothing else, or if it
-    holds a key confarg reserves. The empty path is a root set whole, whose value
-    ``__root__`` holds, as the bare ``--<prefix>`` flag writes it.
+    holds a key confarg reserves. Any other value at a type the flag reads as a run of
+    tokens is that run, of one token, by the flag's own shaper
+    (:func:`~confarg._parse_cli._run_value`): ``APP_TAGS=a`` builds ``['a']`` as ``--tags a``
+    does, and an empty one is no token unless a scalar variant reads it
+    (:func:`~confarg._parse_cli._variable_run`). The empty path is a root set whole, whose
+    value ``__root__`` holds, as the bare ``--<prefix>`` flag writes it.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#a-json-led-value-is-read-by-its-type
+        docs-dev/architecture/design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token
     """
     written = parts or [_defaults.ROOT_KEY]
     if _takes_json(ft, value):
         _set_nested(data, written, _read_json(value, ft, orig_key, parts), at)
+    elif ft is not None and _takes_a_run(ft):
+        _set_nested(data, written, _run_value(ft, _variable_run(ft, value), orig_key, parts), at)
     else:
         _set_nested(data, written, _try_coerce(ft, _StrToken(value), orig_key), at)
 
