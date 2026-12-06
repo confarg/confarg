@@ -10,7 +10,6 @@ Questions carry no effort, risk or impact — a question is answered, not implem
 
 | Ticket | Severity | Blocked by |
 |---|---|---|
-| [Q-6 — The untyped-config-rewriter plan is an unapproved proposal no ticket cites — where does it belong?](Q-6-the-untyped-config-rewriter-plan-is-uncited-and-unsettled.md) |  |  |
 | [Q-15 — At v0.0.16, do the adapters keep two readers of argv?](Q-15-at-v0-0-16-do-the-adapters-keep-two-readers-of-argv.md) |  |  |
 
 <!-- tickets:end -->
