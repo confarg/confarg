@@ -24,16 +24,16 @@ from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 import confarg.cli._build as build_mod
-from confarg._tags import _tags_from_config
+from confarg._tags import _tags_from_config, config_positions
 from confarg._types import _resolve_struct
 from confarg.cli._build import (
     _collect_callable_argument_specs,
     _collect_callable_factory_specs,
     _collect_callable_field_specs,
     _collect_fn_paths_from_argv,
-    _collect_fn_paths_from_config,
     _collect_struct_specs,
     _collect_subconfig_specs,
+    _fn_paths_at,
     build_dynamic_flags,
 )
 from confarg.cli._spec import FlagSpec, _get_field_docstrings
@@ -290,8 +290,8 @@ class TestBuildCallableSpecs:
         result = _collect_callable_field_specs("myfn", "nonexistent.fn", "bind", set())
         assert result == []
 
-    def test_collect_fn_paths_from_config_fields_raises(self) -> None:
-        """_collect_fn_paths_from_config returns {} when _struct_fields raises."""
+    def test_fn_paths_from_config_fields_raises(self) -> None:
+        """_fn_paths_at over a file's positions returns {} when _struct_fields raises."""
 
         class _BrokenDCFields:
             pass
@@ -299,7 +299,7 @@ class TestBuildCallableSpecs:
         _BrokenDCFields.__dataclass_fields__ = property(  # ty: ignore[unresolved-attribute]  # deliberately corrupt __dataclass_fields__ for testing
             lambda self: (_ for _ in ()).throw(TypeError("boom")),
         )
-        result = _collect_fn_paths_from_config({}, _BrokenDCFields, "")
+        result = _fn_paths_at(config_positions({"x": {"class": "a.B"}}, _BrokenDCFields))
         assert result == {}
 
     def test_build_dynamic_flags_config_equals_form(self, tmp_path: Path) -> None:
@@ -360,34 +360,34 @@ class TestBuildCallableSpecs:
         result = _collect_fn_paths_from_argv(["--optimizer.bind"], self._WithCallableOptimizer)
         assert result == {}
 
-    def test_collect_fn_paths_from_config_callable_fn(self) -> None:
-        """_collect_fn_paths_from_config finds bind: entries for Callable fields."""
+    def test_fn_paths_from_config_callable_fn(self) -> None:
+        """_fn_paths_at over a file's positions finds bind: entries for Callable fields."""
         config: MergeDict = {"fn": {"bind": "my.module.fn"}}
-        result = _collect_fn_paths_from_config(config, _WithCovCallable, "")
+        result = _fn_paths_at(config_positions(config, _WithCovCallable))
         assert "fn" in result
         assert result["fn"] == ("my.module.fn", "bind")
 
-    def test_collect_fn_paths_from_config_callable_class(self) -> None:
-        """_collect_fn_paths_from_config finds class: entries for Callable fields."""
+    def test_fn_paths_from_config_callable_class(self) -> None:
+        """_fn_paths_at over a file's positions finds class: entries for Callable fields."""
         config: MergeDict = {"fn": {"class": "my.module.Cls"}}
-        result = _collect_fn_paths_from_config(config, _WithCovCallable, "")
+        result = _fn_paths_at(config_positions(config, _WithCovCallable))
         assert result.get("fn") == ("my.module.Cls", "class")
 
-    def test_collect_fn_paths_from_config_callable_call(self) -> None:
-        """_collect_fn_paths_from_config finds call: entries for Callable fields."""
+    def test_fn_paths_from_config_callable_call(self) -> None:
+        """_fn_paths_at over a file's positions finds call: entries for Callable fields."""
         config: MergeDict = {"fn": {"call": "my.module.factory"}}
-        result = _collect_fn_paths_from_config(config, _WithCovCallable, "")
+        result = _fn_paths_at(config_positions(config, _WithCovCallable))
         assert result.get("fn") == ("my.module.factory", "call")
 
-    def test_collect_fn_paths_from_config_callable_bare_string(self) -> None:
-        """_collect_fn_paths_from_config handles bare string value for Callable field."""
+    def test_fn_paths_from_config_callable_bare_string(self) -> None:
+        """_fn_paths_at over a file's positions handles bare string value for Callable field."""
         config: MergeDict = {"fn": "my.module.fn"}
-        result = _collect_fn_paths_from_config(config, _WithCovCallable, "")
+        result = _fn_paths_at(config_positions(config, _WithCovCallable))
         assert result.get("fn") == ("my.module.fn", "bind")
 
-    def test_collect_fn_paths_from_config_non_struct(self) -> None:
-        """_collect_fn_paths_from_config returns {} for non-struct types."""
-        result = _collect_fn_paths_from_config({}, int, "")
+    def test_fn_paths_from_config_non_struct(self) -> None:
+        """_fn_paths_at over a file's positions returns {} for non-struct types."""
+        result = _fn_paths_at(config_positions({}, int))
         assert result == {}
 
     def test_collect_struct_specs_callable_registers_identity_flags_only(self) -> None:
@@ -503,7 +503,7 @@ class TestCompletionGaps:
 
     def test_resolve_tags_from_config_non_struct(self) -> None:
         """_tags_from_config returns {} for non-struct types."""
-        result = _tags_from_config({}, int, "")
+        result = _tags_from_config({}, int)
         assert result == {}
 
     def test_resolve_tags_from_config_struct_fields_raises(self) -> None:
@@ -514,7 +514,7 @@ class TestCompletionGaps:
                 lambda s: (_ for _ in ()).throw(ValueError("boom")),
             )
 
-        result = _tags_from_config({}, _BrokenStruct, "")
+        result = _tags_from_config({"x": {"class": "a.B"}}, _BrokenStruct)
         assert result == {}
 
     def test_resolve_tags_from_config_optional_union(self) -> None:
@@ -525,7 +525,7 @@ class TestCompletionGaps:
             sub: _CovDCResult | None = None
 
         config: MergeDict = {"sub": {"result_val": "hello"}}
-        result = _tags_from_config(config, _WithOptionalSub, "")
+        result = _tags_from_config(config, _WithOptionalSub)
         # No class key in sub → tags is empty but shouldn't crash
         assert isinstance(result, dict)
 

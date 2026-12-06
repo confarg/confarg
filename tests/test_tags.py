@@ -207,23 +207,23 @@ class TestTagsFromConfig:
         It descended into every struct field the data lacks as ``{}``, so a self-holding
         type recursed forever, whatever a ``--config`` file held.
         """
-        assert _tags_from_config({"other": 1}, _SelfHolder, prefix="") == {}
+        assert _tags_from_config({"other": 1}, _SelfHolder) == {}
 
     def test_finds_struct_class_key(self) -> None:
         """Test that a class key is found in the merged config dict."""
         merged: MergeDict = {"db": {"class": "myapp.ServerDB", "host": "localhost"}}
-        tags = _tags_from_config(merged, _AppConfig, prefix="")
+        tags = _tags_from_config(merged, _AppConfig)
         assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_empty_when_no_class_key(self) -> None:
         """Test that no class key in config yields an empty dict."""
         merged: MergeDict = {"db": {"host": "localhost"}}
-        tags = _tags_from_config(merged, _AppConfig, prefix="")
+        tags = _tags_from_config(merged, _AppConfig)
         assert tags == {}
 
     def test_empty_when_merged_empty(self) -> None:
         """Test that an empty merged config yields an empty tags dict."""
-        tags = _tags_from_config({}, _AppConfig, prefix="")
+        tags = _tags_from_config({}, _AppConfig)
         assert tags == {}
 
     def test_a_spec_s_class_key_is_collected(self) -> None:
@@ -237,14 +237,7 @@ class TestTagsFromConfig:
             "anything": {"class": "pkg.Thing"},
             "labels": {"class": "pkg.Entry"},
         }
-        assert _tags_from_config(merged, _SpecHolder, prefix="") == {"tool": ["pkg.Tool"], "anything": ["pkg.Thing"]}
-
-    def test_uses_given_prefix(self) -> None:
-        """Test that a non-empty prefix is applied when resolving tags."""
-        merged: MergeDict = {"class": "myapp.ServerDB"}
-        tags = _tags_from_config(merged, _DBBase, prefix="db")
-        # _DBBase is not a union field itself; struct walk yields nothing here
-        assert isinstance(tags, dict)
+        assert _tags_from_config(merged, _SpecHolder) == {"tool": ["pkg.Tool"], "anything": ["pkg.Thing"]}
 
 
 @dataclass
@@ -264,33 +257,60 @@ class _Walked:
 
 
 class TestConfigPositions:
-    """The one walk both config-parallel collectors read (REF-58)."""
+    """The one walk both config-parallel collectors read (REF-58), in step with the parse's type walk."""
 
-    def test_pre_order_entering_where_the_data_goes(self) -> None:
-        """Each field is followed by the positions below it, so the collectors keep the flags' order.
+    def test_pre_order_where_the_data_goes(self) -> None:
+        """Each key the data holds is followed by the positions below it, in the data's order.
 
-        The walk enters a struct field, an optional one included, only where the data holds a
-        dict, and never a typed ``call:``, whose keys are the call's.
+        A key the data does not hold is no position, and a typed ``call:``'s keys are the
+        call's: nothing below it is one.
         """
         data: MergeDict = {
             "node": {"child": {"leaf": {"a": 1}}},
             "made": {"call": "builtins.dict", "leaf": {}},
         }
         assert [(path, value) for path, _, value in config_positions(data, _Walked)] == [
-            ("", data),
-            ("node", data["node"]),
-            ("node.leaf", None),
-            ("node.child", {"leaf": {"a": 1}}),
-            ("node.child.leaf", {"a": 1}),
-            ("node.child.leaf.a", 1),
-            ("node.child.child", None),
-            ("made", data["made"]),
-            ("after", None),
+            ((), data),
+            (("node",), data["node"]),
+            (("node", "child"), {"leaf": {"a": 1}}),
+            (("node", "child", "leaf"), {"a": 1}),
+            (("node", "child", "leaf", "a"), 1),
+            (("made",), data["made"]),
         ]
 
-    def test_a_root_that_is_no_struct_holds_no_position(self) -> None:
-        """Nothing is walked in step with a type that has no fields."""
-        assert list(config_positions({"a": 1}, int)) == []
+    def test_members_come_in_declaration_order(self) -> None:
+        """A struct's keys are walked as the class declares them, so --help's order holds whatever the file's is."""
+        data: MergeDict = {"after": 1, "made": {}, "node": {}}
+        assert [path for path, _, _ in config_positions(data, _Walked)] == [(), ("node",), ("made",), ("after",)]
+
+    def test_a_root_that_is_no_struct_holds_its_own_position(self) -> None:
+        """The root is a position whatever its type; a key its type refuses is none."""
+        assert list(config_positions({"a": 1}, int)) == [((), (int,), {"a": 1})]
+
+    def test_a_named_variant_types_its_keys(self) -> None:
+        """Below a union naming a variant, a key is typed by that variant alone (BUG-343, BUG-362)."""
+        data: MergeDict = {"u": {"class": f"{__name__}._ForkA", "f": {"b": 1}}}
+        positions = {path: types for path, types, _ in config_positions(data, _Forked)}
+        assert positions["u", "f"] == (_Inner | None,)
+
+    def test_ways_reaching_a_position_apart_yield_it_once(self) -> None:
+        """An unnamed union whose variants type a key apart yields it once, with each type."""
+        data: MergeDict = {"u": {"f": {"class": "x.Y"}}}
+        positions = [(path, types) for path, types, _ in config_positions(data, _Forked)]
+        assert [types for path, types in positions if path == ("u", "f")] == [(_Inner | None, int)]
+
+    def test_list_items_and_dict_entries(self) -> None:
+        """An item and an entry are positions, typed by the element and the value type (BUG-343)."""
+        data: MergeDict = {"items": [{"b": 1}], "table": {"k": {"b": 2}}}
+        positions = {path: types for path, types, _ in config_positions(data, _Collections)}
+        assert positions["items", "0"] == (_Inner,)
+        assert positions["table", "k"] == (_Inner,)
+
+    def test_a_dict_key_holding_a_dot_is_one_segment(self) -> None:
+        """A position's path is its segments: a dotted dict key spelled back would read as two."""
+        data: MergeDict = {"table": {"a.b": {"b": 1}}}
+        positions = {path: types for path, types, _ in config_positions(data, _Collections)}
+        assert positions["table", "a.b"] == (_Inner,)
 
 
 # ---------------------------------------------------------------------------
@@ -311,7 +331,7 @@ class TestRootLevelTag:
 
     def test_root_tag_from_config(self) -> None:
         """A tag on the root struct itself, not on one of its fields."""
-        assert _tags_from_config({"class": "myapp.ServerDB"}, _DBBase, "") == {"": ["myapp.ServerDB"]}
+        assert _tags_from_config({"class": "myapp.ServerDB"}, _DBBase) == {"": ["myapp.ServerDB"]}
 
 
 class TestCollectTags:
@@ -354,6 +374,21 @@ class _ForkA:
 @dataclass
 class _ForkB:
     f: int = 0
+
+
+@dataclass
+class _Forked:
+    """A union whose variants type ``f`` apart."""
+
+    u: _ForkA | _ForkB = field(default_factory=_ForkA)
+
+
+@dataclass
+class _Collections:
+    """A list and a dict of structs."""
+
+    items: list[_Inner] = field(default_factory=list)
+    table: dict[str, _Inner] = field(default_factory=dict)
 
 
 class TestAnArgvTagIsCollectedWhereItSelectsAClass:

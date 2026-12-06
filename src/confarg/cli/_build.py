@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
+    from confarg._merge import MergeDict
+
 from confarg import _defaults
 from confarg._callable import (
     OPENERS,
@@ -39,13 +41,13 @@ from confarg._callable import (
 from confarg._cast import SCALAR_CAST_TYPES, holds_the_cast
 from confarg._conformance import is_protocol
 from confarg._import import _import_dotted, dotted_name
-from confarg._merge import (
-    MergeDict,
-    _peek_nested,
-    _set_nested,
-)
 from confarg._naming import named_variant, tag_named_class
-from confarg._tags import _partial_config_from_argv, argv_values, config_positions, import_tagged_classes
+from confarg._tags import (
+    _partial_config_from_argv,
+    argv_document_positions,
+    config_positions,
+    import_tagged_classes,
+)
 from confarg._types import (
     RootKind,
     _allows_none,
@@ -709,32 +711,6 @@ def _collect_fn_paths_from_argv(
     return found
 
 
-def _blob_document_from_argv(target: Any, argv: Sequence[str]) -> MergeDict:
-    """Nest every whole-value ``--<dotted.path> <value>`` token of argv into one document.
-
-    The result is shaped like a config file, so :func:`_collect_fn_paths_from_config`
-    reads the callable openers a whole value spells with the very walk it uses on
-    ``--config`` files.  That walk is type-guided, which is what keeps a mapping field
-    whose value happens to carry a ``class`` key from being read as a callable spec.
-
-    Both whole-value shapes are collected, as :func:`~confarg._tags.argv_values` yields them,
-    because a config file may spell a callable either way and the walk already reads both: a
-    ``{``-prefixed blob, where vanilla's loop decodes one, and a bare string, the shorthand
-    for ``{bind: <string>}``, which must buy the same argument flags.  A blob the decoder
-    refuses is skipped rather than raised on — registration is best-effort, and the real
-    error belongs to the parse.  A key that would have to descend through a
-    shorthand already collected is skipped too: it is the refinement, not a competitor.
-
-    Dev Notes:
-        docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
-    """
-    doc: MergeDict = {}
-    for parts, value in argv_values(argv, target):
-        if not any(isinstance(_peek_nested(doc, parts[:n]), str) for n in range(1, len(parts))):
-            _set_nested(doc, parts, value)
-    return doc
-
-
 def _spec_openings(flag: str, sub: Any, *, typed: bool = False) -> dict[str, tuple[str, str]]:
     """Return {flag: (target_path, opener)} for the spec *sub* at *flag*, nested target specs included.
 
@@ -768,25 +744,31 @@ def _spec_openings(flag: str, sub: Any, *, typed: bool = False) -> dict[str, tup
     return found
 
 
-def _collect_fn_paths_from_config(
-    config_dict: MergeDict,
-    target: Any,
-    prefix: str,
-) -> dict[str, tuple[str, str]]:
-    """Walk target + config_dict to find the targets the callable specs name.
+def _fn_paths_at(positions: Iterable[tuple[tuple[str, ...], tuple[Any, ...], Any]]) -> dict[str, tuple[str, str]]:
+    """Return the targets the callable specs held at *positions* name.
 
     A spec is a value a field reads as one (:func:`_reads_as_spec`), or a ``call:`` filling
-    a field of any other type (:func:`~confarg.typedload._construct._is_typed_call`).
-    Returns {field_flag: (target_path, opener)} (:func:`_spec_openings`), at the positions
-    :func:`~confarg._tags.config_positions` walks.
+    a field of any other type (:func:`~confarg.typedload._construct._is_typed_call`), on any way
+    the walk reaches it. Returns {field_flag: (target_path, opener)}
+    (:func:`_spec_openings`), at the positions :func:`~confarg._tags.config_positions` walks
+    in a ``--config`` file and :func:`~confarg._tags.argv_document_positions` in argv. Both shapes
+    argv writes are read, as a file may spell a callable either way: a ``{``-prefixed blob,
+    and a bare string, the shorthand for ``{bind: <string>}``, which must buy the same
+    argument flags; a flag refining a spec is read in the spec it refines, as the loop nests
+    it.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
     """
     result: dict[str, tuple[str, str]] = {}
-    positions = config_positions(config_dict, target, prefix)
-    next(positions, None)  # the root, which is no field's
-    for flag, ft, sub in positions:
-        if _is_typed_call(sub, ft):
+    for path, types, sub in positions:
+        # The root is no field's, and a dict key holding a dot is no flag's segment.
+        if not path or any("." in part for part in path):
+            continue
+        flag = ".".join(path)
+        if any(_is_typed_call(sub, ft) for ft in types):
             result.update(_spec_openings(flag, sub, typed=True))
-        elif _reads_as_spec(ft, sub):
+        elif any(_reads_as_spec(ft, sub) for ft in types):
             result.update(_spec_openings(flag, sub))
     return result
 
@@ -812,6 +794,7 @@ def _callable_argument_targets(
     target: Any,
     argv: Sequence[str],
     config_dict: MergeDict,
+    config_flag: str,
 ) -> list[tuple[str, str, str, bool]]:
     """Return ``(field_flag, target_path, mode, grouped)`` for each spec whose arguments argv may spell.
 
@@ -821,8 +804,8 @@ def _callable_argument_targets(
     (:func:`_collect_callable_field_specs`), grouped under the field when it is a Callable
     one. Flag registration and argparse's completion both ask it.
     """
-    config_fns = _collect_fn_paths_from_config(config_dict, target, "")
-    blob_fns = _collect_fn_paths_from_config(_blob_document_from_argv(target, argv), target, "")
+    config_fns = _fn_paths_at(config_positions(config_dict, target))
+    blob_fns = _fn_paths_at(argv_document_positions(argv, target, below=config_dict, config_flag=config_flag))
     argv_fns = _collect_fn_paths_from_argv(argv, target)
     return [
         (field_flag, target_path, mode, _is_callable_field(target, field_flag))
@@ -2088,6 +2071,7 @@ def build_dynamic_flags(
             target,
             argv_list,
             config_dict,
+            config_flag,
         ):
             result.extend(_collect_callable_field_specs(field_flag, target_path, mode, existing_names, grouped=grouped))
         result.extend(_collect_callable_key_argv_specs(target, argv_list, existing_names))

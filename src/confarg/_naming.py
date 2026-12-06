@@ -23,7 +23,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from confarg._merge import MergeAt, MergeDict
 
@@ -293,6 +293,33 @@ def node_at(data: Any, prefix: Sequence[str]) -> Any:
         else:
             return None
     return node
+
+
+def argv_naming(
+    prefix: tuple[str, ...],
+    written: Iterable[Any],
+    below: MergeDict,
+    argv_named: frozenset[tuple[str, ...]],
+) -> Any:
+    """Return what the node at *prefix* names for an argv flag being typed, None where it names nothing.
+
+    What argv wrote so far names it first, each source of *written* in turn, else, where argv
+    names neither the node nor an ancestor of it (*argv_named*), what lies *below* argv names
+    there: a node argv names, deletes or writes replaces what a lower layer named at and below
+    it, as the merge replaces it. The one reading of vanilla's loop and of the adapters' scan of
+    argv ahead of it (``_tags.argv_positions``).
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key
+    """
+    for source in written:
+        node = node_at(source, prefix)
+        if names_something(node):
+            return node
+    if any(prefix[:depth] in argv_named for depth in range(len(prefix) + 1)):
+        return None
+    node = node_at(below, prefix)
+    return node if names_something(node) else None
 
 
 class MergedNaming:
