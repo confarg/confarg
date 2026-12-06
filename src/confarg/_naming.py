@@ -37,7 +37,7 @@ from confarg._callable import (
     target_parameter_types,
     yielded_callable_path,
 )
-from confarg._import import _import_dotted
+from confarg._import import _import_dotted, ignoring_failures
 from confarg._merge import _deep_merge, _peek_nested
 from confarg._tags import class_named
 from confarg._types import (
@@ -86,6 +86,9 @@ UNTYPED_ARGUMENTS = "__confarg_untyped_arguments__"
 #: An import, which runs a module's top level, is read by :func:`~confarg._tags.class_named` instead.
 UNREADABLE = (ConfargError, ImportError, ValueError, TypeError, NameError, AttributeError, KeyError)
 
+#: What :func:`arguments_of` holds for a target whose import fails.
+_UNIMPORTED = object()
+
 
 class _Reading(NamedTuple):
     """What a node names: the key naming it, and how its other keys read."""
@@ -133,10 +136,9 @@ def _object_class(opener: str, target: Any) -> type | None:
         return class_named(target)
     if not isinstance(target, str) or contains_expression(target):
         return None
-    try:
+    with ignoring_failures():
         return _instance_method_owner(target)
-    except Exception:  # noqa: BLE001  # the owner's module top level may raise anything; construction reports it
-        return None
+    return None
 
 
 def names_something(node: Any) -> bool:
@@ -223,9 +225,10 @@ def arguments_of(path: Any) -> Any:
     """
     if not isinstance(path, str) or contains_expression(path):
         return Named.UNTYPED
-    try:
+    obj = _UNIMPORTED
+    with ignoring_failures():
         obj = _import_dotted(path)
-    except Exception:  # noqa: BLE001  # the target's module top level may raise anything; construction reports it
+    if obj is _UNIMPORTED:
         return Named.UNTYPED
     try:
         return _arguments_class(path, obj)

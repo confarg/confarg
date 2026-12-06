@@ -17,6 +17,8 @@ The generated suite draws a Protocol only as the `type[Greets]` leaf; a field an
 
 Add a tagged-struct shape to the `KINDS` tables: a `Greets` field whose value names `StructuralGreeter` or `NominalGreeter` with the class key, its fields beside it, spelled through each channel (`--g.class`, `APP_G__CLASS`, a file's `class` key), the expected object built from the drawn class.
 The same shape then serves the struct unions and plain classes the scope paragraph lists as undrawn; a callback Protocol cell, drawing a function path, can follow once `Callable` is drawn.
+It serves subclass dispatch too, which nothing draws either: a field typed by a struct with subclasses, its value naming by the class key a subclass or the declared base itself, and a generic base at a parameterized field (`Box` named at `Box[int]`).
+The `Greets` pool names an implementer, never the declared type, so it cannot spell the base named at its own field, whose registration recursed on every adapter (BUG-358); that cell is checked by the hand-written `TestATagNamingTheBaseItselfContract` alone.
 
 Only spellings confarg already reads are drawn, so the [surface freeze](../README.md#release-gate) does not hold this back.
 Update the scope paragraph of [testing.md § The differential suite](../../architecture/testing.md#the-differential-suite) once it lands.

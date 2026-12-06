@@ -9,7 +9,6 @@ risk: medium  # nothing asserts what a tagged node leaves out
 impact: behavior
 severity: minor  # an offered flag is refused with an error naming it
 introduced_by: [PR-38, PR-59]  # PR-38 subclasses, PR-59 union variants
-blocked_by: [BUG-358]  # a tag naming the base meets the same function
 ---
 
 # BUG-360 — A tagged node lists the flags of its sibling classes
@@ -21,6 +20,7 @@ Help or completion offering what is then refused is [a defect](../../architectur
 Fix direction, the maintainer's answer to Q-10: [a named node registers its class alone](../../architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone).
 Below a base, `_tag_registered_classes` already receives the class the tag names (`_Descent.named_tags`), and returning it alone was run as a plugin: the suite passes unchanged (14059 passed).
 The union half, `_union_field_specs` and the root union, was not prototyped.
+A tag naming the base itself must then register no class below it, the base's own flags being already registered ([a named tag is imported before registration](../../architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration)): `--task.class pkg.Task` still lists the subclasses' flags today.
 Completion sees the rule only once it reads the line being completed ([BUG-359](BUG-359-completion-never-registers-flags-from-the-line-being-completed.md)).
 
 Origin: latent.
