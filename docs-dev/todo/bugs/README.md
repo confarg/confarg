@@ -9,6 +9,7 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact | Introduced by |
 |---|---|---|---|---|---|---|
+| [BUG-358 — A tag naming the base itself recurses in flag registration](BUG-358-a-tag-naming-the-base-itself-recurses-in-flag-registration.md) | major |  | S | medium | behavior | FEAT-57, FEAT-2 |
 | [BUG-287 — An append at the top of a root file for a list-or-struct union crashes](BUG-287-an-append-at-the-top-of-a-root-file-for-a-list-or-struct-union-crashes.md) | minor, exotic |  | S | medium | behavior | PR-458 |
 | [BUG-344 — A cast word a dict variant holds as a key is described as a cast](BUG-344-a-cast-word-a-dict-variant-holds-as-a-key-is-described-as-a-cast.md) | minor, exotic |  | S | low | behavior | PR-91, BUG-94 |
 | [BUG-356 — A `*args` annotated with an unpacked tuple is read as a list of it](BUG-356-a-var-positional-annotated-with-an-unpacked-tuple-is-read-as-a-list-of-it.md) | minor, exotic |  | S | low | behavior | PR-5 |
@@ -22,7 +23,7 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 | [BUG-343 — A class key a lower layer holds where the config walk does not reach is not imported before registration](BUG-343-a-class-key-a-lower-layer-holds-where-the-config-walk-does-not-reach-is-not-pre-imported.md) | minor, exotic |  | M | medium | behavior | BUG-6 |
 | [BUG-351 — A sub-path below a union of two structs a file builds is refused on argv and the environment](BUG-351-a-sub-path-below-a-union-of-two-structs-a-file-builds-is-refused-on-argv-and-the-environment.md) | minor |  | M | high | behavior | PR-5 |
 | [BUG-357 — A reference below a union a structural match decides misses a default](BUG-357-a-reference-below-a-union-a-structural-match-decides-misses-a-default.md) | minor |  | M | high | behavior | FEAT-37 |
-| [BUG-281 — A method a module publishes off its own instance does not dump as its path](BUG-281-a-method-a-module-publishes-off-its-own-instance-does-not-dump-as-its-path.md) | minor, exotic | Q-14 | S | medium | behavior | PR-5 |
+| [BUG-281 — A method a module publishes off its own instance does not dump as its path](BUG-281-a-method-a-module-publishes-off-its-own-instance-does-not-dump-as-its-path.md) | minor, exotic | FEAT-77 | S | medium | behavior | PR-5 |
 | [BUG-113 — A path below a field the subclasses type differently is refused by vanilla and accepted by the adapters](BUG-113-a-path-below-a-field-the-subclasses-type-differently-is-refused-by-vanilla-and-accepted-by-the-adapters.md) | minor, exotic | Q-10 | M | medium | behavior | PR-38 |
 | [BUG-320 — Console examples fail on Windows, decoding their output as the locale](BUG-320-console-examples-fail-on-windows-decoding-their-output-as-the-locale.md) | trivial |  | S | low | none | PR-35 |
 | [BUG-348 — `.gitignore`'s `parts/` pattern hides `examples/readme/parts/`, which the README quotes](BUG-348-gitignore-parts-pattern-hides-the-readme-parts-example.md) | trivial |  | S | low | none | BUG-322 |
