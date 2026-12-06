@@ -14,6 +14,7 @@ files ──▶ _files ─────┘   (_pipeline.py)    (_default_layer)  
 
 + `drop_untouched` + `_strip_locals` + `typedload.construct` (with `__root__` unwrapping for non-struct targets).
   The target's field defaults are the layer below every source, laid in `build()` rather than in `merge()` ([design decisions](../design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)).
+  Construction walks twice: a dry pass that collects every error and calls no constructor, then the real one; `check()` stops after the dry pass ([design decisions](../design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
 
 ## Plain dicts as the intermediate representation
 

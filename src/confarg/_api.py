@@ -41,10 +41,11 @@ from confarg._typed_read import TypedReading
 from confarg._types import _MISSING, TagPolicy, _resolve_type, _root_kind, _spell_type
 from confarg.dictexpr import resolve_expressions
 from confarg.dictexpr._expressions import escape_data, unescape_data
-from confarg.exceptions import MissingFieldError, TypeCoercionError
-from confarg.typedload import construct as _tc
+from confarg.exceptions import ConfargErrorGroup, MissingFieldError, TypeCoercionError
 from confarg.typedload._coerce import _type_kind, _TypeKind
 from confarg.typedload._construct import build_from_nothing
+from confarg.typedload._construct import construct as _tc
+from confarg.typedload._phase import decorating, two_phase
 
 
 def merge(target: type | TypeAliasType | UnionType, **opts: Unpack[MergeOptions]) -> dict[str | ListOp, Any]:
@@ -171,7 +172,14 @@ def build[T](
     Returns:
         An instance of the target type.
 
+    No constructor runs while the configuration holds an error: every one is found first
+    (:func:`check` finds them alone), and raised by itself, or together in a
+    ``ConfargErrorGroup`` where there are several. What a constructor then raises
+    propagates: a ``TypeError`` as the ``TypeCoercionError`` it is chained to, anything else
+    as it is, with a note naming the class and where it was built.
+
     Raises:
+        ConfargErrorGroup: If the configuration holds several of the errors below, each one of its exceptions.
         MissingFieldError: If a required field is not provided.
         TypeCoercionError: If a value cannot be coerced to the target type.
         AmbiguousUnionError: If a Union cannot be disambiguated.
@@ -186,8 +194,27 @@ def build[T](
     return _build(target, data, Copies())
 
 
-def _build(target: Any, data: dict[Any, Any], copies: Copies) -> Any:
-    """Resolve and construct *target* from *data*; :func:`build`, charging *copies*.
+def check(target: type | TypeAliasType | UnionType, data: dict[Any, Any]) -> None:
+    """Raise every error :func:`build` would find in *data* before it calls a constructor, and build nothing.
+
+    *data* is what :func:`build` takes, such as the output of :func:`merge`: its expressions
+    are resolved, then every value is read as its field's type, and no constructor of the
+    target's classes, no ``call:`` and no ``__post_init__`` runs. So a configuration
+    ``check()`` accepts can still fail in :func:`build`, when a constructor refuses what it
+    was given; one it refuses, :func:`build` refuses too.
+
+    Raises:
+        ConfargErrorGroup: If *data* holds several errors, each one of its exceptions.
+        ConfargError: The one error *data* holds, as :func:`build` raises it.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found
+    """
+    _build(target, data, Copies(), real=False)
+
+
+def _build(target: Any, data: dict[Any, Any], copies: Copies, *, real: bool = True) -> Any:
+    """Resolve and construct *target* from *data*; :func:`build`, charging *copies*, :func:`check` with *real* off.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#one-budget-per-configuration
@@ -195,7 +222,7 @@ def _build(target: Any, data: dict[Any, Any], copies: Copies) -> Any:
     target_r = _resolve_type(target)
     refuse_overflow(data, f"build {_spell_type(target)}", copies=copies)
     resolved = _strip_locals(_resolve_over_defaults(target_r, data, copies), target_r)
-    return _construct_resolved(target_r, resolved)
+    return _construct_resolved(target_r, resolved, real=real)
 
 
 def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> MergeDict:
@@ -226,8 +253,10 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> Me
     return resolved
 
 
-def _construct_resolved(target_r: Any, resolved: MergeDict) -> Any:
+def _construct_resolved(target_r: Any, resolved: MergeDict, *, real: bool = True) -> Any:
     """Construct *target_r* from a resolved dict: a root set whole from ``__root__``, a struct from the whole.
+
+    In two passes (:func:`~confarg.typedload._phase.two_phase`), the dry one alone where *real* is off.
 
     Raises:
         TypeCoercionError: If the dict of a root set whole holds a key beside ``__root__``, a
@@ -237,23 +266,31 @@ def _construct_resolved(target_r: Any, resolved: MergeDict) -> Any:
     Dev Notes:
         docs-dev/architecture/cli-parsing/cli-prefix.md#a-root-set-whole-reads-no-key-beside-its-root
     """
+    return two_phase(lambda: _construct_resolved_once(target_r, resolved), _spell_type(target_r), real=real)
+
+
+def _construct_resolved_once(target_r: Any, resolved: MergeDict) -> Any:
+    """:func:`_construct_resolved` in the pass construction is in."""
     if _root_kind(target_r).held_whole(resolved):
         if keys := [k for k in resolved if k != _defaults.ROOT_KEY and not isinstance(k, ListOp)]:
             raise TypeCoercionError.keys_beside_a_whole_root(_spell_type(target_r), _defaults.ROOT_KEY, keys)
         raw = resolved.get(_defaults.ROOT_KEY, _MISSING)
         if raw is _MISSING:
             raise MissingFieldError(path=(), field_type=_spell_type(target_r))
-        try:
+        # Its remedy names the whole root's flag: no flag addresses a path below it.
+        with decorating(MissingFieldError, _in_root_value):
             return _tc(target_r, raw)
-        except MissingFieldError as e:
-            # Its remedy names the whole root's flag: no flag addresses a path below it.
-            e._in_root_value = True
-            raise
     if not resolved:
         # No channel supplied anything, so the root is built from {}: a guess a defaulted
         # field takes too, its refusal the missing root (BUG-184).
         return build_from_nothing(lambda: _tc(target_r, resolved), target_r, ())
     return _tc(target_r, resolved)
+
+
+def _in_root_value(error: MissingFieldError) -> MissingFieldError:
+    """Return *error*, marked as missing below a root set whole, so its remedy names the root's flag."""
+    error._in_root_value = True
+    return error
 
 
 def _build_for_cli(target: Any, data: MergeDict, cli_prefix: str, copies: Copies) -> Any:
@@ -268,8 +305,10 @@ def _build_for_cli(target: Any, data: MergeDict, cli_prefix: str, copies: Copies
     """
     try:
         return _build(target, data, copies)
-    except MissingFieldError as e:
-        e._cli_prefix = cli_prefix
+    except (MissingFieldError, ConfargErrorGroup) as raised:
+        for e in raised.exceptions if isinstance(raised, ConfargErrorGroup) else [raised]:
+            if isinstance(e, MissingFieldError):
+                e._cli_prefix = cli_prefix
         raise
 
 

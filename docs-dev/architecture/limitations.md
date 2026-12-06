@@ -214,6 +214,15 @@ These bound [a class conforms to a Protocol by its members](design-decisions/a-c
   A bare word imports nothing ([dotted imports](types/dotted-imports.md#a-bare-word-is-never-imported)).
   A file that means the text writes `{__cast__: str, __value__: …}`.
 
+## Checking a configuration
+
+These bound [no constructor runs before every error is found](design-decisions/no-constructor-runs-before-every-error-is-found.md#what-the-dry-pass-cannot-see).
+
+- `check()` and the first pass of `build()` call no constructor, so what a constructor, a `__post_init__` or a `call:` target refuses is found only by `build()`, one such refusal at a time, after every other error is fixed.
+- A `call:`'s value is unknown until the call is made: what construction reads below it, and the arguments of a target it computes, are checked by `build()` alone, and stop it at the first error.
+- A builtin's subclass holding a struct (`class Plugins(list[Plugin])`) is called by `build()` alone, since `check()` builds none of its items; one holding no object, as a registered coercer, runs in the first pass, before every error is found.
+- Expressions resolve before construction and stop at their first error: an expression that does not resolve hides the errors in the rest of the configuration.
+
 ## Remote sources
 
 - **Nothing is cached across configurations.**

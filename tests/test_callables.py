@@ -13,6 +13,7 @@ import inspect
 import json
 import math
 import pathlib
+import re
 import sys
 import warnings
 from collections.abc import Callable
@@ -32,7 +33,14 @@ from confarg._callable import (
     _SpecWriter,
 )
 from confarg._types import TagPolicy, _expected_call_signature, _is_callable, _StrToken
-from confarg.exceptions import ConfargError, ConfargWarning, FieldPath, SymbolImportError, TypeCoercionError
+from confarg.exceptions import (
+    ConfargError,
+    ConfargErrorGroup,
+    ConfargWarning,
+    FieldPath,
+    SymbolImportError,
+    TypeCoercionError,
+)
 from confarg.typedload._construct import construct
 
 # ---------------------------------------------------------------------------
@@ -737,8 +745,10 @@ class TestBindDictForm:
     def test_bind_beside_class_is_a_field_of_the_class(self, tmp_json: Any) -> None:
         """Beside class:, which builds an object, a bind key is one of its fields, not a second opener."""
         cfg = tmp_json(json.dumps({"fn": {"bind": f"{_MOD}._double", "class": f"{_MOD}._Multiplier"}}))
-        with pytest.raises(TypeCoercionError, match=r"Unknown field\(s\) \['bind'\] for _Multiplier"):
+        refusal = r"Unknown field\(s\) \['bind'\] for _Multiplier.*\n.*Missing required field 'fn.factor'"
+        with pytest.raises(ConfargErrorGroup) as caught:
             confarg.load(WithBareCallable, argv=[], env={}, files=[cfg])
+        assert re.search(refusal, str(caught.value))
 
     def test_a_key_beside_bind_other_than_args_is_refused(self, tmp_json: Any) -> None:
         """A computation's arguments go under args, so a key beside the opener is refused, saying so."""
@@ -1031,8 +1041,10 @@ class TestClassfn:
     def test_bind_beside_classfn_is_a_field_of_the_owner(self) -> None:
         """Beside classfn:, a bind key is one of the owner's fields, not a second opener."""
         spec = {"classfn": f"{_MOD}._Scaler.scale", "bind": f"{_MOD}._double"}
-        with pytest.raises(TypeCoercionError, match=r"Unknown field\(s\) \['bind'\] for _Scaler"):
+        refusal = r"Unknown field\(s\) \['bind'\] for _Scaler.*\n.*Missing required field 'fn.k'"
+        with pytest.raises(ConfargErrorGroup) as caught:
             confarg.build(WithBareCallable, {"fn": spec})
+        assert re.search(refusal, str(caught.value))
 
     def test_round_trip(self) -> None:
         """The bound method dumps as the classfn: spec it was built from."""
@@ -2522,13 +2534,15 @@ class TestPositionalArguments:
         assert confarg.load(WithBareCallable, argv=argv, env={}).fn() == (1, {"depth": 3})
         assert confarg.load(_WithOpts, argv=["--x.depth", "3"], env={}).x == {"depth": 3}
         refusal = r"Unknown field\(s\) \['deep'\] for _Opts at '{}'\. Valid fields: \['depth'\]"
-        with pytest.raises(TypeCoercionError, match=refusal.format(r"fn\.args\.kw")):
+        with pytest.raises(ConfargErrorGroup) as caught:  # and depth is missing
             confarg.build(
                 WithBareCallable,
                 {"fn": {"bind": f"{_MOD}._unpacked", "args": {"a": 1, "kw": {"deep": 3}}}},
             )
-        with pytest.raises(TypeCoercionError, match=refusal.format("x")):
+        assert re.search(refusal.format(r"fn\.args\.kw"), str(caught.value))
+        with pytest.raises(ConfargErrorGroup) as caught:
             confarg.build(_WithOpts, {"x": {"deep": 3}})
+        assert re.search(refusal.format("x"), str(caught.value))
 
     def test_a_name_shared_with_kwargs_reaches_it_under_its_name(self) -> None:
         """The ``**kwargs`` member holds a key spelled like a positional-only parameter, as a call does (FEAT-58)."""

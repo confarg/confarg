@@ -11,12 +11,13 @@ Dev Notes:
 from __future__ import annotations
 
 import enum
+import functools
 import types
 import warnings
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
 from confarg import _defaults
 from confarg._callable import (
@@ -45,6 +46,7 @@ from confarg._merge import (
 )
 from confarg._types import (
     _allows_none,
+    _builtin_read_as,
     _class_of,
     _demands_tag,
     _dict_kv,
@@ -126,6 +128,39 @@ from confarg.typedload._coerce import (
     as_subclass,
 )
 from confarg.typedload._holding import _holds, _holds_anything, first_holding_variant, read_as, unheld_member
+from confarg.typedload._phase import (
+    ConstructorFailed,
+    Phase,
+    Unbuilt,
+    decorating,
+    each,
+    failing_fast,
+    holds_unbuilt,
+    phase,
+    read_once,
+    unbuilt,
+    user_code,
+    user_code_failed,
+)
+
+
+def _call_constructor(cls: Any, args: Sequence[Any], kwargs: dict[str, Any], path: FieldPath) -> Any:
+    """Return ``cls(*args, **kwargs)``, built at *path*: an :class:`Unbuilt` in the dry pass.
+
+    In the real pass, what it raises passes every walk up to ``build()``, which raises it as
+    :func:`~confarg.typedload._phase.user_code_failed` reads it. A TypedDict is a plain
+    ``dict``, which runs no user code: it is built in both passes.
+    """
+    current = phase()
+    if current is Phase.DRY:
+        return cls(*args, **kwargs) if _is_typeddict(cls) else unbuilt(cls)
+    if current is Phase.ONE_PASS or _is_typeddict(cls):
+        return cls(*args, **kwargs)
+    try:
+        with user_code():
+            return cls(*args, **kwargs)
+    except Exception as e:  # noqa: BLE001  # the user's code: every exception leaves by one rule
+        raise ConstructorFailed(e, user_code_failed(e, cls.__qualname__, "building", path)) from None
 
 
 def _try_pinned_dict(data: Any) -> tuple[Any, Any] | None:
@@ -258,21 +293,19 @@ def _construct_namedtuple(tp: Any, data: Any, path: FieldPath) -> Any:
 
     if isinstance(data, dict):
         # A name and an index each name a position, the fixed tuple's own resolver for both.
-        kwargs: dict[str, Any] = {}
-        for idx, v in _indexed_dict_to_positions(tp, data, path, _spell_type(tp)).items():
-            if isinstance(v, _DeleteSentinel):
-                continue  # the position is unset (BUG-243)
-            fname = field_names[idx]
-            kwargs[fname] = construct(field_types[idx], v, path=(*path, fname))
+        positions = _indexed_dict_to_positions(tp, data, path, _spell_type(tp))
+        set_at = {i: v for i, v in positions.items() if not isinstance(v, _DeleteSentinel)}  # a delete unsets (BUG-243)
 
-        # Fill in each unset field as construction fills it, or raise MissingFieldError
-        for i, (fname, ft) in enumerate(flds.items()):
-            if fname not in kwargs:
-                if (value := unset_position(tp, i)) is _UNSET:
-                    raise MissingFieldError((*path, fname), _spell_type(ft))
-                kwargs[fname] = value
+        def position(i: int) -> Any:
+            if i in set_at:
+                return construct(field_types[i], set_at[i], path=(*path, field_names[i]))
+            # An unset field is filled as construction fills it, or missing.
+            if (value := unset_position(tp, i)) is _UNSET:
+                raise MissingFieldError((*path, field_names[i]), _spell_type(field_types[i]))
+            return value
 
-        return tp(**kwargs)
+        values = each(functools.partial(position, i) for i in range(len(field_names)))
+        return _call_constructor(tp, (), dict(zip(field_names, values, strict=True)), path)
 
     raise TypeCoercionError.wrong_shape(
         _src_type(data),
@@ -400,7 +433,25 @@ def _construct_scalar(tp: Any, data: Any, path: FieldPath) -> Any:
     if isinstance(data, dict) and _defaults.CLASS_KEY in data:
         spelled = _spell_type(resolved)
         raise TypeCoercionError.leaf_takes_no_tag(data, spelled, _spell_field_path(path), _defaults.CALL_KEY)
-    return _coerce_leaf(tp, data, _spell_field_path(path))
+    return read_once(_coerce_leaf, tp, data, _spell_field_path(path))
+
+
+def _as_subclass(tp: Any, built: Any, path: FieldPath) -> Any:
+    """Return :func:`as_subclass` of *built*, unless the dry pass holds an object in it, which it does not build.
+
+    A builtin's subclass is the user's code, validating a value as a coercer does: called on
+    plain values, it is called once, in the dry pass, its value kept for the real one
+    (:func:`read_once`). What its call checks of an object it holds is checked once the
+    object is, in the real pass.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/no-constructor-runs-before-every-error-is-found.md#what-the-dry-pass-cannot-see
+    """
+    if _builtin_read_as(tp) is None:
+        return built
+    if phase() is Phase.DRY and holds_unbuilt(built):
+        return built  # the plain builtin: a parent's ``*args`` or ``**kwargs`` still spreads it
+    return read_once(as_subclass, tp, built, _spell_field_path(path))
 
 
 def _construct_typed(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: PLR0911  # one return per kind
@@ -415,11 +466,11 @@ def _construct_typed(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: PLR09
         case _TypeKind.STRUCT:
             return _construct_struct_dispatch(tp, data, path)
         case _TypeKind.LIST | _TypeKind.SET | _TypeKind.FROZENSET:
-            return as_subclass(tp, _construct_collection(tp, data, path), _spell_field_path(path))
+            return _as_subclass(tp, _construct_collection(tp, data, path), path)
         case _TypeKind.TUPLE:
-            return as_subclass(tp, _construct_tuple(tp, data, path), _spell_field_path(path))
+            return _as_subclass(tp, _construct_tuple(tp, data, path), path)
         case _TypeKind.DICT:
-            return as_subclass(tp, _construct_dict(tp, data, path), _spell_field_path(path))
+            return _as_subclass(tp, _construct_dict(tp, data, path), path)
         case _TypeKind.CALLABLE:
             return _resolve_callable_spec(data, tp, path=path, construct_fn=construct)
         case _TypeKind.TAGGABLE_LEAF | _TypeKind.LEAF:
@@ -709,12 +760,14 @@ def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
         MissingFieldError: If a required dataclass field is missing.
         TypeCoercionError: If a value cannot be coerced to the target type.
     """
+    if isinstance(data, Unbuilt):
+        return data  # a call's value in the dry pass: nothing to read until it is made
     tp = _resolve_type(tp)
     pinned = _try_pinned_dict(data)
     if pinned is not None:
         cast_tp, value = pinned
         _refuse_unheld_cast(tp, cast_tp, path)
-        return _coerce_leaf(cast_tp, value, _spell_field_path(path))
+        return read_once(_coerce_leaf, cast_tp, value, _spell_field_path(path))
     if _is_union(tp):
         # Before a None is taken and before any branch is tried: a branch refusing the value is
         # skipped, so an invalid Literal must not be left for the branch walk to meet.
@@ -888,7 +941,7 @@ def _call_struct(tp: Any, members: dict[str, Any], path: FieldPath) -> Any:
         leaf = _spell_field_path((*path, e.var, e.name))
         raise TypeCoercionError.keyword_of_a_parameter(e.name, e.var, _class_of(tp).__qualname__, leaf) from None
     # A parameterized generic is built by its class: calling the alias would stamp __orig_class__ on the instance.
-    return _class_of(tp)(*args, **by_keyword)
+    return _call_constructor(_class_of(tp), args, by_keyword, path)
 
 
 def builds_from_nothing(tp: Any) -> bool:
@@ -958,7 +1011,10 @@ def build_from_nothing(build: Callable[[], Any], tp: Any, path: FieldPath, namin
     """
     try:
         return build()
-    except TypeError as e:
+    except (TypeError, ConstructorFailed) as raised:
+        e = raised.error if isinstance(raised, ConstructorFailed) else raised
+        if not isinstance(e, TypeError):
+            raise
         if naming is None:
             raise MissingFieldError(path, _spell_type(tp)) from None
         raise TypeCoercionError.refused_empty_call(naming.name, _spell_field_path(path), str(e), naming.beside) from e
@@ -1006,28 +1062,34 @@ def _construct_struct(tp: Any, data: MergeDict, path: FieldPath) -> Any:
     """
     flds = _struct_fields(tp)
     defs = _struct_defaults(tp)
-    kwargs: dict[str, Any] = {}
-
-    extra = {k for k in data if k not in flds}
-    if extra:
-        var = _var_params(tp).keyword
-        raise TypeCoercionError.unknown_fields(extra, tp.__name__, _spell_field_path(path), sorted(flds), var)
-
     omissible = _struct_omissible(tp)
-    for name, ft in flds.items():
+
+    def refuse_unknown() -> Any:
+        if extra := {k for k in data if k not in flds}:
+            var = _var_params(tp).keyword
+            raise TypeCoercionError.unknown_fields(extra, tp.__name__, _spell_field_path(path), sorted(flds), var)
+        return _OMITTED
+
+    def member(name: str, ft: Any) -> Any:
         fp = (*path, name)
         if name in data:
-            kwargs[name] = construct(ft, data[name], path=fp)
-        elif name in defs:
-            kwargs[name] = defs[name]
-        elif name in omissible:
-            continue
-        elif builds_from_nothing(ft):
-            kwargs[name] = build_from_nothing(lambda ft=ft, fp=fp: _construct_struct(ft, {}, fp), ft, fp)
-        else:
-            raise MissingFieldError(fp, _spell_type(ft), descriptor=_self_defaulting_descriptor(tp, name))
+            return construct(ft, data[name], path=fp)
+        if name in defs:
+            return defs[name]
+        if name in omissible:
+            return _OMITTED
+        if builds_from_nothing(ft):
+            return build_from_nothing(lambda: _construct_struct(ft, {}, fp), ft, fp)
+        raise MissingFieldError(fp, _spell_type(ft), descriptor=_self_defaulting_descriptor(tp, name))
 
+    steps = [refuse_unknown, *(functools.partial(member, name, ft) for name, ft in flds.items())]
+    _, *members = each(steps)
+    kwargs = {name: value for name, value in zip(flds, members, strict=True) if value is not _OMITTED}
     return _call_struct(tp, kwargs, path)
+
+
+#: What a step of :func:`each` returns for a member it leaves out.
+_OMITTED: Any = object()
 
 
 def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
@@ -1045,17 +1107,17 @@ def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
         TypeCoercionError: If data is not a sequence or dict with integer keys.
     """
     if isinstance(data, list | set | frozenset | tuple):
-        return [construct(et, v, path=(*path, i)) for i, v in enumerate(data)]
+        return _each_item(et, data, path)
     if isinstance(data, dict):
         if ListOp.BASE in data:
             # CLI-produced dict with an explicit base list; apply ops in order.
             at = _merge_at(list[et])
             working = _apply_list_ops(_replace_base(data, _spell_field_path(path)), data, _spell_field_path(path), at)
-            return [construct(et, v, path=(*path, i)) for i, v in enumerate(working)]
+            return _each_item(et, working, path)
         if ListOp.APPEND in data:
             # Append-only dict: apply all list ops (appends, deletions, index patches) against an empty base.
             working = _apply_list_ops([], data, _spell_field_path(path), _merge_at(list[et]))
-            return [construct(et, v, path=(*path, i)) for i, v in enumerate(working)]
+            return _each_item(et, working, path)
         if ListOp.DELETE in data or ListOp.DELETE_AFTER in data:
             msg = (
                 f"List deletion (the '-' operator) at {_spelled_where(path)} requires a base list to delete from,"
@@ -1087,7 +1149,7 @@ def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
                 f" or the element type must be Optional."
             )
             raise TypeCoercionError(msg)
-        return [construct(et, positions.get(i), path=(*path, i)) for i in range(max_idx + 1)]
+        return _each_item(et, [positions.get(i) for i in range(max_idx + 1)], path)
     raise TypeCoercionError.wrong_shape(
         _src_type(data),
         data,
@@ -1095,6 +1157,11 @@ def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
         "sequence or dict with integer keys",
         _spell_field_path(path),
     )
+
+
+def _each_item(et: Any, values: Iterable[Any], path: FieldPath) -> list[Any]:
+    """Return each of *values* built as *et*, at its index below *path*: every refusal, where the dry pass collects."""
+    return each(functools.partial(construct, et, v, path=(*path, i)) for i, v in enumerate(values))
 
 
 def _construct_tuple(tp: Any, data: Any, path: FieldPath) -> tuple[Any, ...]:
@@ -1136,7 +1203,12 @@ def _construct_tuple(tp: Any, data: Any, path: FieldPath) -> tuple[Any, ...]:
         seq = list(data)
     else:
         seq = _patched_positions(tp, tt, data, path)
-    return tuple(_construct_position(tp, i, seq[i] if i < len(seq) else None, (*path, i)) for i in range(len(tt)))
+    return tuple(
+        each(
+            functools.partial(_construct_position, tp, i, seq[i] if i < len(seq) else None, (*path, i))
+            for i in range(len(tt))
+        ),
+    )
 
 
 def _patched_positions(tp: Any, tt: Sequence[Any], data: MergeDict, path: FieldPath) -> list[Any]:
@@ -1221,7 +1293,17 @@ def _construct_dict(tp: Any, data: Any, path: FieldPath) -> dict[Any, Any]:
         return f"read as the key {_spell_key(read_key(kt, keys[0], path))}"  # a key it refuses is refused as such
 
     _refuse_keys_read_as_one(lambda: _spell_type(tp), _key_index(data, _merge_at(tp)), path, reading)
-    return {read_key(kt, k, path): construct(vt, v, path=(*path, str(k))) for k, v in data.items()}
+    # A key and its value are refused apart, each entry's key first.
+    steps = [
+        step
+        for k, v in data.items()
+        for step in (
+            functools.partial(read_key, kt, k, path),
+            functools.partial(construct, vt, v, path=(*path, str(k))),
+        )
+    ]
+    built = each(steps)
+    return dict(zip(built[::2], built[1::2], strict=True))
 
 
 def _refuse_keys_read_as_one(
@@ -1277,7 +1359,7 @@ def read_key(kt: Any, key: Any, path: FieldPath) -> Any:
     try:
         if union or _is_type_ref(rkt):
             return construct(kt, token, path=path)
-        return _coerce_leaf(kt, token, _spell_field_path(path))
+        return read_once(_coerce_leaf, kt, token, _spell_field_path(path))
     except TypeCoercionError as e:
         where = _spell_field_path(path)
         # A key has no position of its own: the refusal names it as a key of the dict, with the reason a leaf gives
@@ -1315,7 +1397,8 @@ def _first_that_builds(candidates: Sequence[Any], build: Callable[[Any], Any], r
     """
     for candidate in candidates:
         try:
-            return build(candidate)
+            with failing_fast():
+                return build(candidate)
         except AmbiguousUnionError:
             raise
         except (ConfargError, TypeError) as e:
@@ -1373,13 +1456,10 @@ def _construct_single_variant_union(
     """
     if _selects_none(all_args, data):
         return None
-    reads_none_word = _reads_none_word(all_args, data)
-    try:
+    if not _reads_none_word(all_args, data):
         return construct(non_none[0], data, path=path)
-    except (TypeCoercionError, MissingFieldError) as e:
-        if reads_none_word:
-            raise e._with_none_remedy() from None
-        raise
+    with decorating((TypeCoercionError, MissingFieldError), lambda e: e._with_none_remedy()):
+        return construct(non_none[0], data, path=path)
 
 
 def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path: FieldPath) -> Any:
@@ -1969,6 +2049,8 @@ def _implementing(target: Any, built: Any, tag: Any, path: FieldPath) -> Any:
     Dev Notes:
         docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#data-members-are-checked-on-the-built-instance
     """
+    if isinstance(built, Unbuilt):
+        return built  # checked on the instance, which the dry pass does not build
     if is_protocol(target) and (reason := instance_conforms(built, target)) is not None:
         raise TypeCoercionError.tag_does_not_implement(tag, dotted_name(target), reason, _spell_field_path(path))
     return built

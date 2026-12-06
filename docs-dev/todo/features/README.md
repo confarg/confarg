@@ -15,7 +15,6 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact |
 |---|---|---|---|---|---|
-| [FEAT-5 — Optional structural validation right after `merge()`](FEAT-5-structural-validation-after-merge.md) | minor |  | S | low | behavior |
 | [FEAT-26 — The expression whitelist is not documented for users](FEAT-26-the-expression-whitelist-is-not-documented-for-users.md) | minor |  | S | low | none |
 | [FEAT-70 — An application cannot have confarg read its flags and hand back the rest](FEAT-70-an-application-cannot-have-confarg-read-its-flags-and-hand-back-the-rest.md) | minor |  | S | low | none |
 | [FEAT-7 — Lazy resolution between `merge` and `build`](FEAT-7-lazy-resolution-merge-to-build.md) | minor |  | M | high | behavior |
