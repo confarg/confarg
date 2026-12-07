@@ -409,6 +409,59 @@ class TestCollectTags:
 
 
 @dataclass
+class _Spec:
+    v: int = 0
+
+
+@dataclass
+class _SubSpec(_Spec):
+    w: int = 0
+
+
+@dataclass
+class _Holder:
+    """A base naming no ``g``: the loop reads ``--f.g`` below it as text."""
+
+
+@dataclass
+class _HolderWithSpec(_Holder):
+    g: _Spec = field(default_factory=_Spec)
+
+
+@dataclass
+class _HolderWithDict(_Holder):
+    g: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class _HolderConfig:
+    f: _Holder = field(default_factory=_Holder)
+
+
+class TestAnArgvNamingReplacesALowerOne:
+    """A node argv names is typed by no lower layer's naming, however argv spells its tag (REF-125).
+
+    The naming scan ahead of the loop read argv unsplit, so an ``=``-spelled tag named
+    nothing to it: the lower layer's class typed ``f.g`` as a struct, and the class key its
+    whole value holds was collected, and imported, where the loop reads that value as text.
+    """
+
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            pytest.param([f"--f.class={__name__}._HolderWithDict"], id="equals"),
+            pytest.param(["--f.class", f"{__name__}._HolderWithDict"], id="space"),
+        ],
+    )
+    def test_the_tag_s_spelling_does_not_matter(self, tag: list[str]) -> None:
+        """The lower layer names ``_HolderWithSpec`` at ``f``; argv's tag replaces it, so ``g``'s class key is data."""
+        below: MergeDict = {"f": {"class": f"{__name__}._HolderWithSpec"}}
+        argv = ["--f.g", f'{{"class": "{__name__}._SubSpec"}}', *tag]
+        tags = collect_tags(argv, _HolderConfig, config_flag="config", below=below)
+        assert tags == {"f": [f"{__name__}._HolderWithDict"]}
+
+
+@dataclass
 class _Inner:
     b: int = 0
 

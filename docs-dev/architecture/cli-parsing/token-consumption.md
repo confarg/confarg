@@ -5,6 +5,8 @@
 - `--key=value` is normalized to `--key value`.
   The value half comes back wrapped in `_EqValue`, which is what makes `--key=--value` work: position already proved the token is a value, so no later shape test may take it back ([design decisions](../design-decisions/equals-escapes-a-dashed-value.md#the--form-is-the-escape-for-a-dashed-value)).
   The wrapper also makes the normalization idempotent, which the adapters need — `strip_argv_prefix` and the dynamic-flag scans normalize before `_parse_cli` normalizes again.
+  Each scan over argv normalizes the argv it is handed, whether or not its caller did, so no caller can hand one argv it reads apart from the loop: the naming scan `_argv_named_nodes`, handed argv split by the loop and unsplit by the registration scans, read an `=`-spelled tag as naming nothing for the latter (REF-125).
+  Rejected: normalizing once at each entry and leaving the scans to trust it, which saves splitting a few dozen tokens up to four times per call, at the price of a precondition no `Sequence[str]` signature states (maintainer-chosen, REF-125).
 - A flag is `--` followed by a letter or `_`, so `-5` and `--3` are values.
   `_looks_like_flag` is the sole discriminator; the one other reader of `_EqValue` is the adapters' host mode, which never leaves the value half of a confarg flag's `--key=value` to the host as a positional ([argv is the only writer](../cli-adapters/model.md#argv-is-the-only-writer)).
   Every value-consumption site rewraps the token (`_StrToken`, `json.loads`, `Path`), so the marker never reaches a merged dict.
