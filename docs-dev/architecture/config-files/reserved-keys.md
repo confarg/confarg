@@ -13,3 +13,11 @@ A field named like a reserved key cannot be set, which [real field wins](../desi
 Until BUG-241 it wrote the key, and the reload failed or meant something else.
 A raw dict passed to `dump_file` is a document, so it is never refused: its `__append__` is the op and its `xs+` a key, as a file reads them.
 Precedent: `tomli_w` refuses a value TOML cannot represent rather than writing an approximation of it.
+
+## Why a root value sits under `__root__`
+
+The top level of a configuration layer is always a mapping; for a root that isn't a struct, that mapping holds more than the value, so the value needs a key of its own, and `__root__` is that key.
+Every stage before construction reads nested dicts keyed by path ([plain dicts](../pipeline/stages.md#plain-dicts-as-the-intermediate-representation)), so the key gives a list or a scalar root a path as a field has one, and `build()` unwraps it.
+Beside the value stand what is no part of it: the [locals namespace](../locals.md#derived-name), `__include__` and the list ops; and at a [mixed root](../cli-parsing/cli-prefix.md#a-mixed-root-is-set-whole-or-by-field) (`dict[str, int] | A`) a top-level `a: 3` is a field of `A`, so only `__root__` says the value is the whole root.
+A document whose top level is a list or a scalar is refused at the root (`InvalidConfigFileError`, "one value rather than a configuration layer"), and TOML has no such top level at all; below the root, a [mounted fragment](include-semantics.md#include-semantics) may be one.
+Precedent: pydantic v1 spelled a non-model root as a `__root__` field, and v2 kept it as `RootModel.root`; Hydra and pydantic-settings require a mapping at the root instead.
