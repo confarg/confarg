@@ -40,6 +40,7 @@ from confarg._parse_cli import _locals_keys
 from confarg._tags import _tag_named_struct
 from confarg._typed_merge import TypedAt, merge_at, merge_root
 from confarg._types import (
+    RootKind,
     _demands_tag,
     _dict_kv,
     _elem_type,
@@ -51,6 +52,7 @@ from confarg._types import (
     _position_type,
     _resolve_type,
     _root_kind,
+    _spell_type,
     _spelled_position,
     _struct_declared_defaults,
     _struct_fields,
@@ -60,7 +62,7 @@ from confarg._types import (
     _union_has_seq_variant,
 )
 from confarg.dictexpr import contains_expression, escape_expressions
-from confarg.exceptions import _spell_field_path
+from confarg.exceptions import TypeCoercionError, _spell_field_path
 from confarg.typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
 from confarg.typedload._construct import _UNSET as _UNSET_POSITION
 from confarg.typedload._construct import (
@@ -127,12 +129,17 @@ def lay_defaults(target: Any, data: MergeDict, *, for_resolution: bool) -> LaidD
     or a mixed one set whole, gets its value's defaults under ``__root__`` and no field's
     beside it; a mixed root set by field gets its fields', as a struct root does.
 
+    Raises:
+        TypeCoercionError: If *data* holds an op at its top and *target* is no struct root
+            (:func:`_refuse_an_op_at_a_whole_root`).
+
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer
         docs-dev/architecture/cli-parsing/cli-prefix.md#a-mixed-root-is-set-whole-or-by-field
     """
     walk = _Walk(for_resolution)
     target = _resolve_type(target)
+    _refuse_an_op_at_a_whole_root(target, data)
     if not _root_kind(target).held_whole(data):
         laid = _node(target, data, (), walk)
         if laid is _PRUNED:
@@ -519,6 +526,27 @@ def _sequence(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
     elif (positions := _index_keyed(out)) is not None:
         return positions
     return _copied_if_changed(node, out)
+
+
+def _refuse_an_op_at_a_whole_root(target: Any, data: MergeDict) -> None:
+    """Refuse a pending op at the top of *data*, the configuration of a root that is no struct or a mixed one.
+
+    The top of a configuration is a mapping beside the root's value, which ``__root__`` holds,
+    so an op there names no list: the op on the value is written under ``__root__``. Asked
+    before any default is laid, which would apply it over nothing, so ``build()``,
+    ``resolve()`` and ``from_dict()`` refuse it alike. A struct root's construction refuses
+    such a key as an unknown field.
+
+    Raises:
+        TypeCoercionError: If *data* holds an op at its top and *target* is no struct root.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/cli-prefix.md#a-root-set-whole-reads-no-key-beside-its-root
+    """
+    if _root_kind(target) is RootKind.STRUCT:
+        return
+    if ops := [k for k in data if isinstance(k, ListOp)]:
+        raise TypeCoercionError.op_at_a_whole_root(_spell_type(target), _defaults.ROOT_KEY, ops)
 
 
 def _applied_over_nothing(tp: Any, node: MergeDict, path: DataPath) -> list[Any] | None:
