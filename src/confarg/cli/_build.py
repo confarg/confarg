@@ -110,13 +110,22 @@ def _scalar_cast_types_in_union(resolved: Any) -> list[type]:
     union offers exactly the scalars it holds -- its own scalar variants, or all of
     them beside ``Any``: the flags disambiguate the stealing among them, and
     registration and vanilla's parse agree because both ask the one admission rule
-    (BUG-94).
+    (BUG-94). A cast word a variant reads as a member -- a struct's field (BUG-342), a
+    dict's key (BUG-344) -- is that member, as :func:`~confarg._parse_cli.detect_force_cast`
+    reads it, so it is no cast offered.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags
         docs-dev/architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds
+        docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#real-field-wins
     """
-    return [t for t in SCALAR_CAST_TYPES.values() if holds_the_cast(resolved, t)]
+    from confarg._parse_cli import _segment_names_real_field  # noqa: PLC0415  # import cycle
+
+    return [
+        t
+        for name, t in SCALAR_CAST_TYPES.items()
+        if holds_the_cast(resolved, t) and not _segment_names_real_field(resolved, name)
+    ]
 
 
 def _literal_cli_choices(vals: tuple[Any, ...]) -> list[str] | None:
@@ -977,15 +986,14 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
 ) -> list[FlagSpec]:
     """Return FlagSpecs for a field holding a union of two variants or more, its openers included.
 
-    Beside a struct variant, a cast word one of the variants holds as a member is that member,
-    as :func:`~confarg._parse_cli.detect_force_cast` reads it: it gets the member's flag, not a
-    cast's (BUG-342).
+    A cast word one of the variants holds as a member is that member, as
+    :func:`~confarg._parse_cli.detect_force_cast` reads it: it gets no cast's flag
+    (:func:`_scalar_cast_types_in_union`), and a struct variant's member registers its own
+    (BUG-342).
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags
     """
-    from confarg._parse_cli import _segment_names_real_field  # noqa: PLC0415  # import cycle
-
     openers = _opener_specs(flag, resolved, group, group_description)
     concrete = [v for v in _union_branches(resolved) if _type_kind(v) in _STRUCT_KINDS]
     if concrete:
@@ -1002,10 +1010,7 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
             group_description,
             callable_class=_holds_a_callable(resolved),
         )
-        cast_types = [
-            t for t in _scalar_cast_types_in_union(resolved) if not _segment_names_real_field(resolved, t.__name__)
-        ]
-        casts = _union_cast_flag_specs(flag, cast_types, group, group_description)
+        casts = _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description)
         specs = [whole, tag, *openers, *casts]
         by_name: dict[str, FlagSpec] = {s.name: s for s in specs}
         below = descent.into(flag, [resolved])

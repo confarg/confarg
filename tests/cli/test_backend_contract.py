@@ -305,6 +305,14 @@ class _CastMemberUnionCfg:
 
 
 @dataclass
+class _CastDictKeyUnionCfg:
+    """Unions whose dict variant reads a cast word as a key, beside the scalar it names."""
+
+    u: int | dict[str, int] = 0
+    w: str | list[str] | dict[str, str] = ""
+
+
+@dataclass
 class _CastHolderBase:
     """A base whose subclass declares the struct union as a field of its own (BUG-299, BUG-113)."""
 
@@ -2410,6 +2418,19 @@ class TestCastAdmissionContract:
         """What the help describes: the member, the variant tagged."""
         argv = ["--u.class", f"{__name__}._CastIntMember", "--u.int", "5"]
         assert loader.load(_CastMemberUnionCfg, argv=argv, env={}).u == _CastIntMember(int="5")
+
+    @pytest.mark.parametrize("flag", ["u.int", "w.str"])
+    def test_a_cast_word_a_dict_variant_holds_as_a_key_gets_no_cast_flag(self, flag: str) -> None:
+        """``--u.int`` writes the dict's key ``int`` on every channel, so no cast flag is registered for it (BUG-344).
+
+        The dict's entry registers when typed, as any dict key does, so no static flag holds the name.
+        """
+        assert [s.name for s in build_static_flags(_CastDictKeyUnionCfg) if s.name == flag] == []
+
+    def test_a_cast_word_a_dict_variant_holds_as_a_key_builds_the_key(self, loader: ConfargLoader) -> None:
+        """What the help must describe: the dict's entry, on the leaf-union and the sequence-union arm alike."""
+        cfg = loader.load(_CastDictKeyUnionCfg, argv=["--u.int", "5", "--w.str", "x"], env={})
+        assert (cfg.u, cfg.w) == ({"int": 5}, {"str": "x"})
 
     def test_union_refuses_a_cast_beyond_its_own_scalars(self, loader: ConfargLoader) -> None:
         """--b.float 1.5 at str | bool is refused in every front-end (BUG-94)."""
