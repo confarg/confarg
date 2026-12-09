@@ -16,7 +16,6 @@ except ImportError as exc:
     msg = "confarg.cli.typer requires typer>=0.29: pip install 'typer>=0.29'"
     raise ImportError(msg) from exc
 
-from confarg.cli.typer._completion import setup_completion
 from confarg.cli.typer._context import from_context, merge_context
 from confarg.cli.typer._register import load_flags_into_command, populate_command
 
@@ -25,5 +24,4 @@ __all__ = [
     "load_flags_into_command",
     "merge_context",
     "populate_command",
-    "setup_completion",
 ]

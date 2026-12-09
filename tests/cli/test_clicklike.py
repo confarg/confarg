@@ -15,35 +15,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from confarg.cli._clicklike import command_prefix, partial_argv_from_env, registered_prefix
+from confarg.cli._clicklike import command_prefix, registered_prefix
 from confarg.cli._prefix import PREFIX_ATTR
 from confarg.cli._spec import FlagSpec
 
 
-class TestPartialArgvFromEnv:
-    """The COMP_WORDS/COMP_CWORD reader both adapters complete from."""
-
-    def test_empty_when_no_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Return [] when COMP_WORDS/COMP_CWORD are absent."""
-        monkeypatch.delenv("COMP_WORDS", raising=False)
-        monkeypatch.delenv("COMP_CWORD", raising=False)
-        assert partial_argv_from_env() == []
-
-    def test_parsed(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Strip the program name and the word currently being completed."""
-        monkeypatch.setenv("COMP_WORDS", "cli --host myhost --")
-        monkeypatch.setenv("COMP_CWORD", "3")
-        assert partial_argv_from_env() == ["--host", "myhost"]
-
-    def test_unparsable_cword_degrades_to_empty(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A COMP_CWORD that is not an integer yields [] rather than raising."""
-        monkeypatch.setenv("COMP_WORDS", "cli --host")
-        monkeypatch.setenv("COMP_CWORD", "notanint")
-        assert partial_argv_from_env() == []
-
-
 class TestCommandPrefix:
-    """The prefix recorded on a command's options, which registration and completion both read (REF-50)."""
+    """The prefix recorded on a command's options, which the merge reads (REF-50)."""
 
     def test_none_without_a_recorded_prefix(self) -> None:
         """A command none of whose options carries a prefix has none."""

@@ -31,7 +31,6 @@ from typer.main import get_command
 
 import confarg.cli.typer as confargtyper
 from confarg.cli import FieldMeta, FlagSpec
-from confarg.cli.typer._completion import setup_completion
 from confarg.cli.typer._register import load_flags_into_command, populate_command
 
 # ---------------------------------------------------------------------------
@@ -403,99 +402,17 @@ class TestHelpReadsUnderEveryMarkupMode:
 
 
 # ---------------------------------------------------------------------------
-# Completion
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class _Patched:
-    """A list field whose element patch (``--items.0 5``) is a flag only the typed argv produces."""
-
-    items: list[int] = field(default_factory=list)
-
-
-@dataclass
-class _Mapped:
-    """A mapping of lists, whose bracketed key spells a dynamic append flag."""
-
-    extras: dict[str, list[str]] = field(default_factory=dict)
-
-
-class TestSetupCompletion:
-    """Tests for typer's setup_completion wrapper."""
-
-    def test_noop_outside_completion(self) -> None:
-        """setup_completion is a no-op when _PROGNAME_COMPLETE is not set."""
-        command = _make_command(Simple, argv=[])
-        before = len(command.params)
-        setup_completion(command, Simple)
-        assert len(command.params) == before
-
-    def test_completion_mode_extends_command(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """With _PROGNAME_COMPLETE set, the dynamic flags COMP_WORDS calls for are added."""
-        command = _make_command(_Patched, argv=[])
-        command.name = "cli"
-        monkeypatch.setenv("_CLI_COMPLETE", "bash_complete")
-        monkeypatch.setenv("COMP_WORDS", "cli --items.0 5 ")
-        monkeypatch.setenv("COMP_CWORD", "3")
-        assert "items.0" not in {p.name for p in command.params}
-        setup_completion(command, _Patched)
-        assert "items.0" in {p.name for p in command.params}
-
-    def test_a_dynamic_flag_carries_the_help_populate_command_gives_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A flag completion adds is registered through the factory ``populate_command`` uses (BUG-336)."""
-        argv = ["--extras.[b]+", "a"]
-
-        def command(**kwargs: Any) -> Any:
-            app = typer.Typer(add_completion=False, rich_markup_mode="rich")
-
-            @app.command()
-            def _cli(ctx: typer.Context) -> None:
-                pass
-
-            cmd = get_command(app)
-            populate_command(_Mapped, cmd, **kwargs)
-            return cmd
-
-        registered = command(argv=argv)
-        completing = command(argv=[])
-        completing.name = "cli"
-        monkeypatch.setenv("_CLI_COMPLETE", "bash_complete")
-        monkeypatch.setenv("COMP_WORDS", " ".join(["cli", *argv, "--"]))
-        monkeypatch.setenv("COMP_CWORD", str(len(argv) + 1))
-        setup_completion(completing, _Mapped)
-        helps = {
-            label: [p.help for p in cmd.params if p.name == "extras.[b]+"]
-            for label, cmd in (("registered", registered), ("completing", completing))
-        }
-        assert helps["registered"]
-        assert helps["completing"] == helps["registered"]
-
-    def test_failure_degrades_silently(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """setup_completion swallows any exception: completion must never crash a shell."""
-        command = _make_command(Simple, argv=[])
-        command.name = "cli"
-        monkeypatch.setenv("_CLI_COMPLETE", "bash_complete")
-        monkeypatch.setattr(
-            "confarg.cli._clicklike._completion.partial_argv_from_env",
-            lambda: (_ for _ in ()).throw(RuntimeError("boom")),
-        )
-        setup_completion(command, Simple)  # must not raise
-
-
-# ---------------------------------------------------------------------------
 # Public surface
 # ---------------------------------------------------------------------------
 
 
 def test_public_names() -> None:
-    """The typer adapter exports the same triple as the click one, plus completion."""
+    """The typer adapter exports what the click one does."""
     assert set(confargtyper.__all__) == {
         "from_context",
         "load_flags_into_command",
         "merge_context",
         "populate_command",
-        "setup_completion",
     }
 
 
@@ -526,13 +443,12 @@ def test_neither_adapter_drags_in_the_other(adapter: str, absent: str) -> None:
 
 
 def test_public_api() -> None:
-    """confarg.cli.typer exports exactly the five documented public functions."""
+    """confarg.cli.typer exports exactly the four documented public functions."""
     assert set(confargtyper.__all__) == {
         "from_context",
         "load_flags_into_command",
         "merge_context",
         "populate_command",
-        "setup_completion",
     }
     for name in confargtyper.__all__:
         assert hasattr(confargtyper, name)

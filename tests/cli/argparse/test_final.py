@@ -6,16 +6,13 @@
 
 from __future__ import annotations
 
-import argparse
 import enum
-from dataclasses import dataclass
 from typing import Final, Literal
 
 import pytest
 
 import confarg
 from confarg.cli._build import _collect_struct_specs
-from confarg.cli.argparse._completion import _extend_walk, _WalkCtx
 from tests.conftest import make_target
 
 # ---------------------------------------------------------------------------
@@ -177,62 +174,3 @@ class TestFinalFlagChoices:
         specs = _collect_struct_specs(Target, "")
         spec = next(s for s in specs if s.name == "count")
         assert spec.choices is None
-
-
-# ---------------------------------------------------------------------------
-# Completion: singleton Literal skipped when concrete=True, regardless of wrapper
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class _WithFinalSingleton:
-    kind: Final[Literal["a"]] = "a"
-    value: int = 0
-
-
-@dataclass
-class _WithPlainSingleton:
-    kind: Literal["a"] = "a"
-    value: int = 0
-
-
-@dataclass
-class _WithMultiLiteral:
-    kind: Literal["a", "b"] = "a"
-    value: int = 0
-
-
-class TestSingletonLiteralCompletion:
-    """_extend_walk skips singleton Literal fields when concrete=True, regardless of wrapper."""
-
-    def test_final_singleton_skipped_when_concrete(self) -> None:
-        """Final[Literal['a']] is skipped when the class is concretely selected."""
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser)
-        _extend_walk(_WithFinalSingleton, ctx, parser, "", concrete=True)
-        assert "kind" not in ctx.existing_dests
-        assert "value" in ctx.existing_dests
-
-    def test_plain_singleton_skipped_when_concrete(self) -> None:
-        """Literal['a'] (no Final) is also skipped when the class is concretely selected."""
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser)
-        _extend_walk(_WithPlainSingleton, ctx, parser, "", concrete=True)
-        assert "kind" not in ctx.existing_dests
-        assert "value" in ctx.existing_dests
-
-    def test_multi_value_literal_not_skipped_when_concrete(self) -> None:
-        """Literal['a', 'b'] is NOT skipped — the user still has a meaningful choice."""
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser)
-        _extend_walk(_WithMultiLiteral, ctx, parser, "", concrete=True)
-        assert "kind" in ctx.existing_dests
-        assert "value" in ctx.existing_dests
-
-    def test_singleton_registered_when_not_concrete(self) -> None:
-        """Singleton Literal fields ARE registered before the class is selected."""
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser)
-        _extend_walk(_WithPlainSingleton, ctx, parser, "", concrete=False)
-        assert "kind" in ctx.existing_dests
-        assert "value" in ctx.existing_dests

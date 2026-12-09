@@ -122,8 +122,8 @@ confarg/
     ├── _prefix.py     cli_prefix recording, reconciliation and stripping
     ├── _clicklike/    what the click and typer adapters share (imports neither)
     ├── argparse/      _register, _namespace, _completion
-    ├── click/         _register, _context, _completion
-    ├── typer/         _register, _context, _completion
+    ├── click/         _register, _context
+    ├── typer/         _register, _context
     └── cyclopts/      _register, _context
 ```
 

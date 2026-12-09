@@ -332,8 +332,7 @@ def populate_app(
             ``argv`` is scanned to register the argv-derived dynamic parameters --
             ``--<field>.<param>`` for a callable spec, ``--<config_flag>.<subpath>[+]``
             mounts, list-index / append / delete / dict-subkey patches; it defaults to
-            ``sys.argv[1:]``, and ``[]`` registers only the static, type-derived
-            parameters. ``cli_prefix`` is the namespace every confarg option lives
+            ``sys.argv[1:]``. ``cli_prefix`` is the namespace every confarg option lives
             under, so ``--<prefix>.<field>`` stays distinguishable from the host
             application's own; a non-struct (scalar) target is registered as the bare
             ``--<prefix>`` option, and has no CLI spelling without a prefix.

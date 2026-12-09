@@ -16,7 +16,6 @@ from collections.abc import (
     Callable,  # noqa: TC003  # must be a runtime import: confarg resolves these annotations via get_type_hints
 )
 from dataclasses import dataclass, field
-from typing import Any
 
 _COV_MOD = "tests._cov_helpers"
 
@@ -93,21 +92,3 @@ class _CovInner:
 @dataclass
 class _CovOuter:
     inner: _CovInner = field(default_factory=_CovInner)
-
-
-@dataclass
-class _WithUnionForCompletion:
-    val: _ConstructAVariant | _ConstructBVariant = field(default_factory=_ConstructAVariant)
-
-
-@dataclass
-class _CovWithDict:
-    settings: dict[str, Any] = field(default_factory=dict)
-    name: str = ""
-
-
-class _CovWithKwargs:
-    """Plain class with **kwargs — used to test var_params skip in _extend_walk."""
-
-    def __init__(self, x: int = 0, **extra: Any) -> None:
-        self.x = x

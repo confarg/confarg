@@ -18,7 +18,6 @@ import confarg
 import confarg.cli.click as confargclick
 from confarg.cli import FieldMeta, FlagSpec
 from confarg.cli._build import build_static_flags
-from confarg.cli.click._completion import setup_completion
 from confarg.cli.click._register import load_flags_into_command, populate_command
 
 if TYPE_CHECKING:
@@ -350,62 +349,17 @@ class TestBoolConvention:
 
 
 # ---------------------------------------------------------------------------
-# setup_completion
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class _Patched:
-    """A list field whose element patch (``--items.0 5``) is a flag only the typed argv produces."""
-
-    items: list[int] = dataclasses.field(default_factory=list)
-
-
-class TestSetupCompletion:
-    """Tests for click's setup_completion wrapper."""
-
-    def test_noop_outside_completion(self) -> None:
-        """setup_completion is a no-op when _PROGNAME_COMPLETE is not set."""
-        cmd = _make_command()
-        before = len(cmd.params)
-        setup_completion(cmd, Simple)
-        assert len(cmd.params) == before
-
-    def test_completion_mode_extends_command(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """When _PROGNAME_COMPLETE is set, the dynamic flags the typed words call for are added."""
-        monkeypatch.setenv("_CLI_COMPLETE", "bash_complete")
-        monkeypatch.setenv("COMP_WORDS", "cli --items.0 5 ")
-        monkeypatch.setenv("COMP_CWORD", "3")
-
-        cmd = click.Command(name="cli", callback=lambda: None, params=[])
-        populate_command(_Patched, cmd, config_flag="")
-        assert "items.0" not in [p.name for p in cmd.params]
-        setup_completion(cmd, _Patched)
-        assert "items.0" in [p.name for p in cmd.params]
-
-    def test_completion_exception_is_swallowed(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Errors during completion extension must not propagate to the user."""
-        monkeypatch.setenv("_CLI_COMPLETE", "bash_complete")
-        monkeypatch.setenv("COMP_WORDS", "cli ")
-        monkeypatch.setenv("COMP_CWORD", "bad_int")  # will cause int() to fail
-
-        cmd = click.Command(name="cli", callback=lambda: None, params=[])
-        setup_completion(cmd, Simple)  # must not raise
-
-
-# ---------------------------------------------------------------------------
 # Public API surface
 # ---------------------------------------------------------------------------
 
 
 def test_public_api() -> None:
-    """confarg.click exports exactly the five documented public functions."""
+    """confarg.click exports exactly the four documented public functions."""
     assert set(confargclick.__all__) == {
         "from_context",
         "load_flags_into_command",
         "merge_context",
         "populate_command",
-        "setup_completion",
     }
     for name in confargclick.__all__:
         assert hasattr(confargclick, name)

@@ -3,7 +3,7 @@
 **A node that names a class registers that class's fields and no sibling's; a node nothing names registers only what vanilla's walk accepts there.**
 It holds for a base with subclasses and for a union of structs alike, and the naming is argv's, or a layer's below argv that registration reads.
 The maintainer's answer to Q-10.
-A named node is narrowed (BUG-360); not built yet: [BUG-359](../../todo/bugs/BUG-359-completion-never-registers-flags-from-the-line-being-completed.md) hands the line being completed to registration, [BUG-113](../../todo/bugs/BUG-113-a-path-below-a-field-the-subclasses-type-differently-is-refused-by-vanilla-and-accepted-by-the-adapters.md) filters an unnamed one.
+A named node is narrowed (BUG-360), on the line being completed too, which registration reads as its argv (BUG-359, [completion](../cli-adapters/completion.md#completion)); not built yet: [BUG-113](../../todo/bugs/BUG-113-a-path-below-a-field-the-subclasses-type-differently-is-refused-by-vanilla-and-accepted-by-the-adapters.md) filters an unnamed one.
 
 Completion is what the rule serves: it must be reliable, so once a class is named its fields are offered, and nothing is offered that is then refused ([what is a defect](front-ends-converge-in-three-layers.md#what-is-a-defect)).
 `--help` is not held to list every option in advance, which no listing of an open set of classes can do.
