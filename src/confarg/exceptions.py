@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Self
 from confarg import _defaults
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Hashable, Sequence
 
     from confarg._types import RootKind
 
@@ -1729,13 +1729,28 @@ class CircularReferenceError(ConfargError):
 
 
 class MissingReferenceError(ConfargError):
-    """Raised when an expression references a field path that does not exist."""
+    """Raised when an expression references a field path that does not exist.
+
+    Attributes:
+        parts: The absolute path, one segment per key or index as the reference spells it,
+            that reached nothing; empty for a miss no path names.
+    """
+
+    parts: tuple[Hashable, ...] = ()
 
     @classmethod
-    def field_not_found(cls, path: str, detail: str | None = None) -> MissingReferenceError:
-        """Return an error for an expression reference to a missing field path."""
+    def field_not_found(
+        cls,
+        path: str,
+        detail: str | None = None,
+        *,
+        parts: Sequence[Hashable] = (),
+    ) -> MissingReferenceError:
+        """Return an error for an expression reference to a missing field path, *parts* spelling it."""
         base = f"Field '{path}' not found"
-        return cls(f"{base}: {detail}") if detail is not None else cls(f"{base} in configuration")
+        error = cls(f"{base}: {detail}") if detail is not None else cls(f"{base} in configuration")
+        error.parts = tuple(parts)
+        return error
 
     @classmethod
     def ambiguous_key(cls, path: str, text: str, other: object) -> MissingReferenceError:

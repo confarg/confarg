@@ -1583,16 +1583,20 @@ def _step(node: Any, part: Hashable, path: Sequence[Hashable], *, spelled: bool 
             return part, node[part]
         if index is not None and index in node:
             return index, node[index]  # a key no string spells, named as the scan names it
-        raise MissingReferenceError.field_not_found(_spell_path(path))
+        raise MissingReferenceError.field_not_found(_spell_path(path), parts=path)
     if isinstance(node, list | tuple):
         idx = _list_index(part)
         if idx is None:
-            raise MissingReferenceError.field_not_found(_spell_path(path), f"'{part}' is not a valid index")
+            raise MissingReferenceError.field_not_found(_spell_path(path), f"'{part}' is not a valid index", parts=path)
         if not -len(node) <= idx < len(node):
-            raise MissingReferenceError.field_not_found(_spell_path(path), f"index {idx} out of range")
+            raise MissingReferenceError.field_not_found(_spell_path(path), f"index {idx} out of range", parts=path)
         position = idx + len(node) if idx < 0 else idx
         return str(position), node[position]
-    raise MissingReferenceError.field_not_found(_spell_path(path), f"cannot traverse into {type(node).__name__}")
+    raise MissingReferenceError.field_not_found(
+        _spell_path(path),
+        f"cannot traverse into {type(node).__name__}",
+        parts=path,
+    )
 
 
 def _set_nested_by_path(data: MergeDict, path: _Path, value: Any) -> None:

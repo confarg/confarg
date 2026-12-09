@@ -99,6 +99,7 @@ from confarg._types import (
     _UnionSeqText,
     _var_params,
 )
+from confarg.dictexpr import contains_expression
 from confarg.exceptions import (
     AmbiguousUnionError,
     ConfargError,
@@ -1982,8 +1983,47 @@ def _disambiguate_struct(variants: list[Any], data: MergeDict) -> list[Any]:
         docs-dev/architecture/types/construction.md#a-variant-that-demands-its-tag-takes-no-untagged-value
     """
     keys = _field_keys(data)
-    candidates = [rv for var in variants if _builds_by_fields(rv := _resolve_type(var), data, keys)]
-    return _refined(candidates, data, keys)
+    return _refined(_built_by_fields(variants, data, keys), data, keys)
+
+
+def _built_by_fields(variants: list[Any], data: MergeDict, keys: set[str | ListOp]) -> list[Any]:
+    """Return the struct *variants*, resolved, that construction builds *data*, whose fields are *keys*, as."""
+    return [rv for var in variants if _builds_by_fields(rv := _resolve_type(var), data, keys)]
+
+
+class StructMatch(NamedTuple):
+    """What construction's struct match makes of a union's dict before resolution.
+
+    Attributes:
+        variant: The one struct variant it picks, None where it picks none or several.
+        deferred: Whether it decided nothing because a value it would read is an expression.
+    """
+
+    variant: Any
+    deferred: bool = False
+
+
+def struct_variant_matched_before_resolution(tp: Any, data: MergeDict) -> StructMatch:
+    """Return the struct variant of the union *tp* that construction's struct match builds *data* as, if one.
+
+    The match :func:`_disambiguate_struct` makes, asked before resolution, by the default
+    layer: one variant when the match picks one, none when it picks none or several. Where
+    the keys leave several and a value it would read is an expression, it is deferred
+    (:func:`~confarg.dictexpr.contains_expression`): the value step would read the text
+    where construction reads what it resolves to. A variant only the fallback that tries
+    each struct would build is none too, as finding it runs the class.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code
+        docs-dev/architecture/expressions/deferral-rule.md#deferral-rule
+    """
+    variants = [v for v in _union_args_no_none(tp) if _is_struct_variant(_resolve_type(v))]
+    keys = _field_keys(data)
+    candidates = _built_by_fields(variants, data, keys)
+    if len(candidates) > 1 and any(contains_expression(data[k]) for k in keys if isinstance(k, str)):
+        return StructMatch(None, deferred=True)
+    matches = _refined(candidates, data, keys)
+    return StructMatch(matches[0] if len(matches) == 1 else None)
 
 
 def _refined(candidates: list[Any], data: MergeDict, keys: set[str | ListOp]) -> list[Any]:
