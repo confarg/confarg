@@ -62,6 +62,7 @@ from confarg._types import (
     _union_has_seq_variant,
 )
 from confarg.dictexpr import contains_expression, escape_expressions
+from confarg.dictexpr._expressions import _scan_path
 from confarg.exceptions import ConfargError, TypeCoercionError, _spell_field_path
 from confarg.typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
 from confarg.typedload._construct import _UNSET as _UNSET_POSITION
@@ -182,10 +183,13 @@ def refusal_below(laid: LaidDefaults, miss: MissingReferenceError) -> ConfargErr
     without the reference, is the cause to report. Construction's dry pass finds it, calling
     no constructor; a union it builds after all, by trying each struct, refuses nothing.
 
+    The path the reference reached is named as the data names it (:func:`_scan_path`), the
+    way a recorded union's path is, so ``items[-1]`` of a one-item list reaches ``items.0``.
+
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-reference-below-an-undecided-union-reports-its-refusal
     """
-    reached = tuple(str(p) for p in miss.parts)
+    reached = tuple(str(p) for p in _scan_path(laid.data, miss.parts))
     below = [u for u in laid.undecided if reached[: len(spelled := _segments(u.path))] == spelled]
     if not below:
         return None

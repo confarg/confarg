@@ -45,6 +45,7 @@ The layer records each such node (`Undecided`), and a miss reaching below one ra
 - Construction words the refusal, so it reads as it does with no reference; the dry pass calls no constructor ([no constructor runs before every error is found](no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
 - A node construction builds after all, `{owner: ops}` under `Job | dict[str, str]`, refuses nothing, and the miss stays.
 - A miss elsewhere stays a miss: the reference must reach below the node (`MissingReferenceError.parts`).
+  Its path is named as the data names it, by the walk the dependency graph names a reference with (`_scan_path`), so `${items[-1].port}` beside a one-item list reaches the union at `items.0` as `${items[0].port}` does.
 - A node holding an expression anywhere is not recorded, by the [deferral rule](../expressions/deferral-rule.md#deferral-rule): construction would read its text, and the deferred case of the struct match keeps its miss ([limitations](../limitations.md#field-defaults)).
 
 Rejected:
