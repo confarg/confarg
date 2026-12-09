@@ -16,8 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 from confarg import exceptions
-from confarg._api import build, check, dump, dump_file, from_dict, load, merge, resolve
-from confarg._defaults import MergeOptions
+from confarg._api import build, check, dump, dump_file, from_dict, load, load_known, merge, merge_known, resolve
+from confarg._defaults import KnownOptions, MergeOptions
 from confarg._files import JSON_NATIVE_TYPES, TOML_NATIVE_TYPES, YAML_NATIVE_TYPES
 from confarg._listops import ListOp
 from confarg._sources import register_scheme as _register_scheme
@@ -159,6 +159,9 @@ __all__ = [  # noqa: RUF022
     "from_dict",
     # One-step convenience
     "load",
+    # Beside the application's own parser
+    "merge_known",
+    "load_known",
     # Dump
     "dump",
     "dump_file",
@@ -166,6 +169,7 @@ __all__ = [  # noqa: RUF022
     "TOML_NATIVE_TYPES",
     "YAML_NATIVE_TYPES",
     # Types
+    "KnownOptions",
     "ListOp",
     "MergeOptions",
     "TagPolicy",

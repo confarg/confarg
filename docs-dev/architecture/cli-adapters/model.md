@@ -64,7 +64,7 @@ The `--config` scan that runs ahead of the loop reads its paths by the same coun
 
 ### The host's `--`
 
-argparse, click, typer and cyclopts give what follows a bare `--` to the application's positionals, so every reader of argv on an adapter stops at the first one (`cli._argv.before_separator`): registration and its scans, which therefore import, open and register nothing a token after it names, the `--config` scan, the loop, and the check of the parse result.
+argparse, click, typer and cyclopts give what follows a bare `--` to the application's positionals, so every reader of argv on an adapter stops at the first one (`_parse_cli.before_separator`, which `load_known()` reads up to too): registration and its scans, which therefore import, open and register nothing a token after it names, the `--config` scan, the loop, and the check of the parse result.
 The bare-occurrence filters that rewrite the argv a framework parses stop there too, and read a run flag followed by `--` as bare, so click gives the `--` to its separator, not to the flag.
 A `--` that is the value half of `--key=--` is one token, never the separator.
 Vanilla has no host, and keeps refusing the token ([limitations](../limitations.md#cli-front-ends)).

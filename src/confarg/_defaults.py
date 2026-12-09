@@ -151,18 +151,8 @@ Dev Notes:
 """
 
 
-class MergeOptions(TypedDict, total=False):
-    """The sources :func:`confarg.merge` and :func:`confarg.load` read, and how they read them.
-
-    Every key is optional and passed as a keyword argument::
-
-        confarg.load(MyConfig, env_prefix="MYAPP_", files=["defaults.yaml"])
-
-    The CLI adapters' ``merge_*`` and ``from_*`` functions take the same keywords. To
-    forward them from a function of your own, annotate its keywords with this type::
-
-        def run(**opts: Unpack[confarg.MergeOptions]) -> MyConfig:
-            return confarg.load(MyConfig, **opts)
+class _SourceOptions(TypedDict, total=False):
+    """The sources every entry reads, and how: :class:`MergeOptions` and :class:`KnownOptions` but the prefix.
 
     Dev Notes:
         docs-dev/architecture/pipeline/api-seams.md#one-option-set
@@ -194,19 +184,6 @@ class MergeOptions(TypedDict, total=False):
     Defaults to ``"__"``: ``MYAPP_DB__MAX_CONNECTIONS`` sets ``db.max_connections``.
     """
 
-    cli_prefix: str | None
-    """Namespace that all CLI flags live under, addressed as ``--<prefix>.<field>``.
-
-    With one set, a flag that lacks it is rejected. It is also the only way to address a
-    non-struct (scalar) target from the CLI, as ``--<prefix> VALUE``.
-
-    Defaults to the prefix the flags were registered under: none for :func:`confarg.merge`
-    and :func:`confarg.load`, and the one passed to ``populate_*`` for a CLI adapter, which
-    is where an adapter applies it. Passing an adapter a prefix that disagrees with the
-    registered one raises :class:`~confarg.exceptions.ConfargError` rather than silently
-    matching no flags.
-    """
-
     config_flag: str
     """Name of the CLI flag that loads config files, ``--config path/to/file.yaml``.
 
@@ -222,6 +199,52 @@ class MergeOptions(TypedDict, total=False):
     """Name of an environment variable whose value is a config file path to load.
 
     The file is loaded after ``files`` but before CLI ``--config`` files.
+    """
+
+
+class MergeOptions(_SourceOptions, total=False):
+    """The sources :func:`confarg.merge` and :func:`confarg.load` read, and how they read them.
+
+    Every key is optional and passed as a keyword argument::
+
+        confarg.load(MyConfig, env_prefix="MYAPP_", files=["defaults.yaml"])
+
+    The CLI adapters' ``merge_*`` and ``from_*`` functions take the same keywords. To
+    forward them from a function of your own, annotate its keywords with this type::
+
+        def run(**opts: Unpack[confarg.MergeOptions]) -> MyConfig:
+            return confarg.load(MyConfig, **opts)
+
+    Dev Notes:
+        docs-dev/architecture/pipeline/api-seams.md#one-option-set
+    """
+
+    cli_prefix: str | None
+    """Namespace that all CLI flags live under, addressed as ``--<prefix>.<field>``.
+
+    With one set, a flag that lacks it is rejected. It is also the only way to address a
+    non-struct (scalar) target from the CLI, as ``--<prefix> VALUE``.
+
+    Defaults to the prefix the flags were registered under: none for :func:`confarg.merge`
+    and :func:`confarg.load`, and the one passed to ``populate_*`` for a CLI adapter, which
+    is where an adapter applies it. Passing an adapter a prefix that disagrees with the
+    registered one raises :class:`~confarg.exceptions.ConfargError` rather than silently
+    matching no flags.
+    """
+
+
+class KnownOptions(_SourceOptions, total=False):
+    """The sources :func:`confarg.merge_known` and :func:`confarg.load_known` read, and how they read them.
+
+    :class:`MergeOptions` but ``cli_prefix``, which both entries take as a keyword of their
+    own, required. To forward them from a function of your own, annotate its keywords with
+    this type::
+
+        def run(**opts: Unpack[confarg.KnownOptions]) -> tuple[MyConfig, list[str]]:
+            return confarg.load_known(MyConfig, cli_prefix="cfg", **opts)
+
+    Dev Notes:
+        docs-dev/architecture/pipeline/api-seams.md#one-option-set
     """
 
 

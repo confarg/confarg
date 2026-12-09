@@ -18,38 +18,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from confarg._parse_cli import before_separator
 from confarg.exceptions import ConfargError
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
-
-
-#: The end-of-options separator every host honors: what follows it is the host application's
-#: positionals, never a confarg flag.
-SEPARATOR = "--"
-
-
-def before_separator(argv: Sequence[str]) -> list[str]:
-    """Return the tokens of *argv* before its first bare ``--``, the part confarg reads on an adapter.
-
-    argparse, click, typer and cyclopts give what follows a bare ``--`` to the application's
-    positionals, so every reader of argv on an adapter -- registration's scans, the ``--config``
-    scan, vanilla's loop and the check of the parse result -- stops there.  A ``--`` that is the
-    value half of ``--key=--`` is one token, never the separator.  A host that took the ``--``
-    as an option's value (click's ``--host --``) is not followed: confarg reads the option with
-    no value, and refuses a confarg flag so spelled.
-
-    Args:
-        argv: The tokens the user typed, in order.
-
-    Returns:
-        The tokens before the first bare ``--``; all of *argv* when it holds none.
-
-    Dev Notes:
-        docs-dev/architecture/design-decisions/front-ends-converge-in-three-layers.md#meaning
-    """
-    argv = list(argv)
-    return argv[: argv.index(SEPARATOR)] if SEPARATOR in argv else argv
 
 
 def _bare_occurrence(argv: Sequence[str], i: int) -> bool:
@@ -59,7 +32,7 @@ def _bare_occurrence(argv: Sequence[str], i: int) -> bool:
     :func:`~confarg._parse_cli._looks_like_flag` calls a value -- vanilla's own split, so
     the frameworks consume exactly the tokens vanilla consumes, a dash-prefixed item
     (``--tags+ -8``) included.  *argv* is confarg's part only, cut at the first bare ``--``
-    (:func:`before_separator`), so an occurrence right before that ``--`` is its last token,
+    (:func:`~confarg._parse_cli.before_separator`), so an occurrence right before that ``--`` is its last token,
     and bare.  A ``--<flag>=<value>`` token carries its item by construction; it reads as
     bare here but names ``<flag>=<value>``, which matches no flag name, so nothing acts on it.
 

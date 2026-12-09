@@ -11,3 +11,4 @@ The adapters reuse parts of it (the `--config` scan, the patch-only mode, the ty
 | [collection-patches.md](collection-patches.md) | `--f+`, `--f.N`, `--f.N-`, `--f.key`, and the three spellings that clear a list |
 | [config-file-flags.md](config-file-flags.md) | `--config[.subpath][+]`, intercepted before field lookup |
 | [cli-prefix.md](cli-prefix.md) | `cli_prefix`, and what a scalar root's only CLI spelling is |
+| [reading-beside-a-host.md](reading-beside-a-host.md) | `load_known()` and `merge_known()`: confarg's flags read off argv ahead of the application's own parser, the rest handed back |

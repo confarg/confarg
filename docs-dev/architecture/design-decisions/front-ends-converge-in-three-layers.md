@@ -15,7 +15,7 @@ The three channels (files, environment, command line) are not concerned: between
 
 The layers describe the adapters, which serve a **foreground** configuration: one tweaked run by run from the command line, where `--help` and completion decide, and both need the flags registered with the host.
 A **background** configuration, always loaded and the same across an application's commands, needs neither.
-It is better read off argv ahead of the host's parser, by vanilla's grammar and with no registration, the rest handed to the host; that entry is not built, and is on the [features board](../../todo/features/README.md).
+It is better read off argv ahead of the host's parser, by vanilla's grammar and with no registration, the rest handed to the host: `load_known()` and `merge_known()` do that ([reading beside a host](../cli-parsing/reading-beside-a-host.md#reading-beside-a-host)).
 
 Vanilla `load()` has no help of its own: help and completion are the host's, so they come with an adapter.
 A `--help` or `-h` it refuses, naming no field, therefore names the adapters in its message (`exceptions._help_hint`, on the three refusals such a token meets), rather than leaving a newcomer with a missing field `help`; a field named `help` keeps the flag.

@@ -6,17 +6,18 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Unpack, cast, overload
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from types import UnionType
     from typing import TypeAliasType
 
 from confarg import _defaults
 from confarg._default_layer import drop_untouched, lay_defaults, refusal_below, settle_pending
-from confarg._defaults import MergeOptions, _Options, _resolve_options
+from confarg._defaults import KnownOptions, MergeOptions, _Options, _resolve_options
 from confarg._depth import Copies, refuse_overflow
 from confarg._files import Reads, _dump_file, _native_types_of
 from confarg._merge import ListOp, MergeDict
@@ -27,6 +28,8 @@ from confarg._parse_cli import (
     _step_states,
     _walk_start,
     _WalkState,
+    before_separator,
+    tokens_as_typed,
 )
 from confarg._pipeline import _merge_sources
 from confarg._serialize import (
@@ -106,6 +109,141 @@ def _merge(target: type | TypeAliasType | UnionType, options: _Options, reads: R
 
     configs = _config_pairs_in(options.argv, target, prefix, options.config_flag)
     return _merge_sources(target, parse_cli, configs, options, reads=reads)
+
+
+def merge_known(
+    target: type | TypeAliasType | UnionType,
+    *,
+    cli_prefix: str,
+    **opts: Unpack[KnownOptions],
+) -> tuple[dict[str | ListOp, Any], list[str]]:
+    """Merge every source as :func:`merge` does, reading only confarg's own flags off argv.
+
+    For a configuration read ahead of the application's own command-line parser: the flags
+    under *cli_prefix* are read by :func:`merge`'s grammar, and every other token is handed
+    back, as typed and in argv order, for that parser to read. A bare ``--`` ends the
+    reading; it and every token after it are handed back too. Nothing is registered with
+    the application's parser, so its help lists none of confarg's flags.
+
+    A list flag's run takes every token up to the next ``--flag``, as in :func:`merge`:
+    ``--cfg.tags a b a.txt`` gives ``a.txt`` to ``tags``, and ``--cfg.config prod.yaml build``
+    reads ``build`` as a second file to load. Write such a flag after the application's
+    positionals, or end it with ``--``. A token a flag does not take, past a
+    fixed-length flag's last position for instance, is handed back.
+
+    Args:
+        target: The dataclass type (or scalar type) used to guide CLI parsing.
+        cli_prefix: The namespace confarg's flags live under, addressed as
+            ``--<prefix>.<field>``; required, so that no flag of the application's own is
+            read as a field of the same name.
+        **opts: The sources to read and how to read them; see :class:`KnownOptions`.
+
+    Returns:
+        The merged dict :func:`merge` returns, and the tokens left for the application.
+
+    Raises:
+        ValueError: If *cli_prefix* is empty.
+        InvalidConfigFileError: As :func:`merge` raises it.
+        UnknownArgumentError: If a flag under *cli_prefix* names no field, or a token under
+            it is refused as :func:`merge` refuses it.
+        ConfargError: If a flag or a variable writes deeper than 64 levels.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/reading-beside-a-host.md#reading-beside-a-host
+    """
+    return _merge_known(target, _known_options("merge_known", cli_prefix, opts), Reads())
+
+
+@overload
+def load_known[T](target: type[T], *, cli_prefix: str, **opts: Unpack[KnownOptions]) -> tuple[T, list[str]]: ...
+@overload
+def load_known(target: object, *, cli_prefix: str, **opts: Unpack[KnownOptions]) -> tuple[Any, list[str]]: ...
+def load_known[T](
+    target: type[T] | TypeAliasType | UnionType,
+    *,
+    cli_prefix: str,
+    **opts: Unpack[KnownOptions],
+) -> tuple[T, list[str]]:
+    """Load *target* as :func:`load` does, reading only confarg's own flags off argv.
+
+    :func:`merge_known` then :func:`build`: the flags under *cli_prefix* build *target*,
+    and every other token is handed back for the application's own parser::
+
+        config, rest = confarg.load_known(Config, cli_prefix="cfg")
+        args = parser.parse_args(rest)
+
+    Args:
+        target: The dataclass type (or scalar type) to load configuration into.
+        cli_prefix: The namespace confarg's flags live under; required (:func:`merge_known`).
+        **opts: The sources to read and how to read them; see :class:`KnownOptions`.
+
+    Returns:
+        The instance :func:`load` returns, and the tokens left for the application.
+
+    Raises:
+        ValueError: If *cli_prefix* is empty.
+        MissingFieldError: If a required field is not provided by any source.
+        TypeCoercionError: If a value cannot be coerced to the target type.
+        InvalidConfigFileError: As :func:`load` raises it.
+        UnknownArgumentError: If a flag under *cli_prefix* names no field, or a token under
+            it is refused as :func:`load` refuses it.
+        ConfargError: As :func:`load` raises it.
+        AmbiguousUnionError: If a Union cannot be disambiguated.
+        CircularReferenceError: If expression references form a cycle.
+        UnsafeExpressionError: As :func:`load` raises it.
+        MissingReferenceError: If an expression references a field that does not exist.
+        ExpressionEvalError: If an expression fails at runtime.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/reading-beside-a-host.md#reading-beside-a-host
+    """
+    options = _known_options("load_known", cli_prefix, opts)
+    reads = Reads()  # one configuration: its merge and its build share the budget
+    merged, rest = _merge_known(target, options, reads)
+    return _build_for_cli(target, merged, cli_prefix, reads.copies), rest
+
+
+def _known_options(caller: str, cli_prefix: str, opts: Mapping[str, Any]) -> _Options:
+    """Return the options *caller*, an entry reading beside a host, received; refuse an empty *cli_prefix*."""
+    if not cli_prefix:
+        msg = (
+            f"{caller}() needs a non-empty cli_prefix: without one, a field could read a flag of the application's own"
+        )
+        raise ValueError(msg)
+    return _resolve_options(caller, {**opts, "cli_prefix": cli_prefix})
+
+
+def _merge_known(
+    target: type | TypeAliasType | UnionType,
+    options: _Options,
+    reads: Reads,
+) -> tuple[MergeDict, list[str]]:
+    """Merge every source as :func:`_merge` does, argv read beside a host; return the merged dict and the host's tokens.
+
+    The loop reads argv up to its first bare ``--`` in the mode an adapter's argv is read in,
+    which skips the host's tokens (``host_parsed``), and is told which ones it skipped. What
+    comes back is that one reading's: the pipeline reads argv once, and a pipeline that read
+    it twice, or not at all, would hand back a list no reading made, so it raises instead.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/reading-beside-a-host.md#reading-beside-a-host
+    """
+    prefix = _cli_prefix(options)
+    own = before_separator(options.argv)
+    beyond = list(options.argv[len(own) :])
+    options = dataclasses.replace(options, argv=own)
+    readings: list[list[int]] = []
+
+    def parse_cli(below: MergeDict) -> MergeDict:
+        readings.append(skipped := [])
+        return _parse_cli(own, target, prefix, options.config_flag, host_parsed=True, below=below, handed_back=skipped)
+
+    configs = _config_pairs_in(own, target, prefix, options.config_flag)
+    merged = _merge_sources(target, parse_cli, configs, options, reads=reads)
+    if len(readings) != 1:
+        msg = f"argv was read {len(readings)} times beside a host, where the tokens handed back are one reading's"
+        raise RuntimeError(msg)
+    return merged, tokens_as_typed(own, readings[0]) + beyond
 
 
 def _cli_prefix(options: _Options) -> str:

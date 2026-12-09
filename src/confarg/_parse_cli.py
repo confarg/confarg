@@ -2325,6 +2325,67 @@ def _skip_flag_values(argv: Sequence[str], i: int) -> int:
     return _value_run(argv, i + 1)[1]
 
 
+def _hand_back_flag(argv: Sequence[str], i: int, handed_back: list[int] | None) -> int:
+    """Skip the host's flag at *i* and its value run, their indices recorded in *handed_back*; return the next index."""
+    end = _skip_flag_values(argv, i)
+    if handed_back is not None:
+        handed_back.extend(range(i, end))
+    return end
+
+
+def _suffixes_the_prefix(token: str, cli_prefix: str) -> bool:
+    """Return whether *token* is the bare prefix with a merge suffix, ``--<prefix>+`` or ``--<prefix>-``.
+
+    It lies outside the namespace (:func:`_in_cli_prefix`), but names the root: the loop
+    refuses it as vanilla does (:func:`_merge_suffix_on_root`), on a command line it shares
+    with a host too, rather than leaving the host a token it can only call unknown.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/cli-prefix.md#the-bare-prefix-names-the-root
+    """
+    raw = token[2:]
+    return bool(cli_prefix) and raw.startswith(cli_prefix) and _merge_suffix_on_root(raw[len(cli_prefix) :]) is not None
+
+
+#: The end-of-options separator: what follows it is the host application's positionals,
+#: never a confarg flag.
+SEPARATOR = "--"
+
+
+def before_separator(argv: Sequence[str]) -> list[str]:
+    """Return the tokens of *argv* before its first bare ``--``, the part confarg reads beside a host.
+
+    argparse, click, typer and cyclopts give what follows a bare ``--`` to the application's
+    positionals, so every reader of argv on an adapter -- registration's scans, the ``--config``
+    scan, vanilla's loop and the check of the parse result -- stops there, and so does
+    :func:`confarg.load_known`, which hands the ``--`` and what follows back.  A ``--`` that is
+    the value half of ``--key=--`` is one token, never the separator.  A host that took the
+    ``--`` as an option's value (click's ``--host --``) is not followed: confarg reads the
+    option with no value, and refuses a confarg flag so spelled.
+
+    Args:
+        argv: The tokens the user typed, in order.
+
+    Returns:
+        The tokens before the first bare ``--``; all of *argv* when it holds none.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/front-ends-converge-in-three-layers.md#meaning
+    """
+    argv = list(argv)
+    return argv[: argv.index(SEPARATOR)] if SEPARATOR in argv else argv
+
+
+def tokens_as_typed(argv: Sequence[str], indices: Iterable[int]) -> list[str]:
+    """Return the tokens of *argv*, as typed, that the split argv's *indices* fall in, in argv order.
+
+    The loop reads *argv* split (:func:`_normalize_eq_args`), a ``--key=value`` as two tokens;
+    a token is returned whole, as typed, when any of its halves is at one of *indices*.
+    """
+    origin = [k for k, token in enumerate(argv) for _ in _normalize_eq_args([token])]
+    return [argv[k] for k in sorted({origin[j] for j in indices})]
+
+
 def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse loop, vanilla's and the adapters'
     argv: Sequence[str],
     target: Any,
@@ -2335,6 +2396,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     host_binds: HostBinds | None = None,
     below: MergeDict | None = None,
     observe: Callable[[list[str], Any], None] | None = None,
+    handed_back: list[int] | None = None,
 ) -> MergeDict:
     """Parse CLI arguments into a nested dict.
 
@@ -2343,13 +2405,15 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         target: The target type, used for type-aware parsing decisions.
         cli_prefix: Required prefix for CLI flags (empty string for no prefix).
         config_flag: The flag name used to specify config files.
-        host_parsed: The argv is one a host framework already parsed for an adapter,
-            beside parameters of its own.  A token the host owns -- a positional or
-            subcommand token no flag consumes, a flag outside *cli_prefix*, or, with no
-            prefix, a flag whose first segment names no member of *target* -- is
-            skipped with its values instead of refused.  The value half of a confarg
+        host_parsed: The argv holds a host framework's parameters beside confarg's flags:
+            one the host already parsed for an adapter, or one :func:`confarg.load_known`
+            reads ahead of the application's own parser.  A token the host owns -- a
+            positional or subcommand token no flag consumes, a flag outside *cli_prefix*,
+            or, with no prefix, a flag whose first segment names no member of *target* --
+            is skipped with its values instead of refused.  The value half of a confarg
             flag's ``--key=value`` is that flag's, never the host's, so one the flag
-            does not take is refused as in vanilla.  Everything in confarg's
+            does not take is refused as in vanilla, and so is a merge suffix on the bare
+            prefix (``--<prefix>+``), which names the root.  Everything in confarg's
             namespace is parsed exactly as vanilla parses it, so the adapters' CLI
             channel is this loop's own output.
         host_binds: Asked, for each confarg flag, what the host bound to it: the flag's
@@ -2364,6 +2428,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             typed by the class they name there (:meth:`_ParseCtx.naming`).
         observe: Told the path and the type of every value flag as the loop types it,
             in argv order: how registration learns what vanilla's loop consumes.
+        handed_back: With *host_parsed*, given the index in the split argv
+            (:func:`_normalize_eq_args`) of every token the loop skips as the host's, in
+            argv order: what :func:`confarg.load_known` hands back.
 
     Returns:
         The parsed argument data. The ``--config`` flags are consumed and checked, never
@@ -2418,12 +2485,15 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             # The value half of a `--key=value` is that flag's by construction, never the host's:
             # left over, it is the stray vanilla refuses (BUG-347).
             if host_parsed and not (isinstance(token, _EqValue) and i and _looks_like_flag(argv[i - 1])):
+                if handed_back is not None:
+                    handed_back.append(i)
                 i += 1  # a positional or subcommand token of the host's own
                 continue
             raise UnknownArgumentError.unexpected_positional(token)
 
-        if host_parsed and not _in_cli_prefix(token[2:], cli_prefix):
-            i = _skip_flag_values(argv, i)  # a flag the host registered outside the namespace
+        if host_parsed and not _in_cli_prefix(token[2:], cli_prefix) and not _suffixes_the_prefix(token, cli_prefix):
+            # A flag the host registered outside the namespace.
+            i = _hand_back_flag(argv, i, handed_back)
             continue
         key = _strip_cli_prefix(token[2:], cli_prefix, token)
         if (suffix := _merge_suffix_on_root(key)) is not None:
@@ -2453,7 +2523,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         refuse_long_path(path, token)
 
         if host_parsed and not cli_prefix and path and _path_unknown(walk_target, path[:1]):
-            i = _skip_flag_values(argv, i)  # a flag the host registered beside the confarg ones
+            i = _hand_back_flag(argv, i, handed_back)  # a flag the host registered beside the confarg ones
             continue
 
         if (reserved := _reserved_segment(path)) is not None:

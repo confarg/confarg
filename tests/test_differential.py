@@ -58,7 +58,11 @@ from tests._differential import (
     spell_file,
     values,
 )
-from tests._loaders import ALL_LOADERS, REPEATED_FLAG_LOADERS, SPACE_SEP_LOADERS
+from tests._loaders import ALL_LOADERS, REPEATED_FLAG_LOADERS, SPACE_SEP_LOADERS, KnownLoader
+
+#: Every front-end's loader, ``load_known()``'s reading its argv under a prefix, the mode the public
+#: entries require: the contract suite's ``known`` loader reads it with none, for its messages.
+ARGV_LOADERS = [KnownLoader(prefix="kn") if isinstance(ldr, KnownLoader) else ldr for ldr in ALL_LOADERS]
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -108,8 +112,8 @@ class Cell:
 
     @property
     def adapter(self) -> bool:
-        """Whether an adapter, not vanilla, reads the channel's argv."""
-        return self.front_end not in (None, "vanilla")
+        """Whether an adapter, not one of vanilla's entries (``load()``, ``load_known()``), reads the channel's argv."""
+        return self.front_end not in (None, "vanilla", "known")
 
     def holds(self, test: Callable[[Node, Any], bool]) -> bool:
         """Whether some node of the case, with the value it holds there, passes *test*."""
@@ -219,7 +223,7 @@ def channel_outcomes(case: Case, *, casts: bool = False) -> list[Outcome]:
     """
     built = cast_native(case.root, case.value) if casts else as_given(case.value)
     outcomes = [_attempt("build", built, lambda: confarg.build(case.target, built))]
-    outcomes += [_argv_outcome(case, case.value, ldr, f"argv:{ldr.id}", casts=casts) for ldr in ALL_LOADERS]
+    outcomes += [_argv_outcome(case, case.value, ldr, f"argv:{ldr.id}", casts=casts) for ldr in ARGV_LOADERS]
     outcomes.append(_env_outcome(case, case.value, "env", casts=casts))
     with tempfile.TemporaryDirectory() as tmp:
         for fmt in FILE_FORMATS:
@@ -340,7 +344,7 @@ def _decoy_key(data: st.DataObject, key: Any, label: str) -> Any:
 
 def split_outcome(case: Case, data: st.DataObject) -> Outcome:
     """(d): what a file holding part of the value builds under argv or the environment holding the rest."""
-    upper = data.draw(st.sampled_from(["env", *(f"argv:{ldr.id}" for ldr in ALL_LOADERS)]), label="upper")
+    upper = data.draw(st.sampled_from(["env", *(f"argv:{ldr.id}" for ldr in ARGV_LOADERS)]), label="upper")
     lower, higher = _split(data, case.root, case.value, upper)
     fmt = data.draw(st.sampled_from([f for f in FILE_FORMATS if f != "toml" or not holds_none(lower)]), label="format")
     channel = f"split:{fmt}+{upper}"
@@ -349,7 +353,7 @@ def split_outcome(case: Case, data: st.DataObject) -> Outcome:
         if upper == "env":
             outcome = _env_outcome(case, higher, channel, files=[path])
         else:
-            loader = next(ldr for ldr in ALL_LOADERS if f"argv:{ldr.id}" == upper)
+            loader = next(ldr for ldr in ARGV_LOADERS if f"argv:{ldr.id}" == upper)
             outcome = _argv_outcome(case, higher, loader, channel, files=[path])
         outcome.spelled = (path.read_text(encoding="utf-8"), outcome.spelled)
     return outcome
