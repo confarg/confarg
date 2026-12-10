@@ -3,11 +3,10 @@
 
 """The argv a host framework parses, which is not always the argv the user typed.
 
-Vanilla reads argv itself, so it honors every spelling the CLI grammar allows.  A
-framework parses on its own terms and rejects what its option model cannot express, so
-the token is dropped before the framework sees it and the scans that *do* need it keep
-reading the original argv.  What a dropped token meant is read back off that argv here
-too, so the drop and its meaning stay one decision.
+Vanilla reads argv itself, so it honors every spelling the CLI grammar allows. A framework
+refuses what its option model cannot express, so such a token is dropped before the framework
+sees it, and the scans that need it keep reading the original argv. What a dropped token meant
+is read back off that argv here too, so the drop and its meaning stay one decision.
 
 Dev Notes:
     docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
@@ -28,12 +27,12 @@ def _bare_occurrence(argv: Sequence[str], i: int) -> bool:
     """Return whether the token at *i* is a flag occurrence carrying no item.
 
     An occurrence carries an item when a token follows it that
-    :func:`~confarg._parse_cli._looks_like_flag` calls a value -- vanilla's own split, so
-    the frameworks consume exactly the tokens vanilla consumes, a dash-prefixed item
-    (``--tags+ -8``) included.  *argv* is confarg's part only, cut at the first bare ``--``
-    (:func:`~confarg._parse_cli.before_separator`), so an occurrence right before that ``--`` is its last token,
-    and bare.  A ``--<flag>=<value>`` token carries its item by construction; it reads as
-    bare here but names ``<flag>=<value>``, which matches no flag name, so nothing acts on it.
+    :func:`~confarg._parse_cli._looks_like_flag` calls a value: vanilla's own split, so the
+    frameworks consume the tokens vanilla consumes, a dash-prefixed item (``--tags+ -8``)
+    included. *argv* is confarg's part only, cut at the first bare ``--``
+    (:func:`~confarg._parse_cli.before_separator`), so an occurrence right before that ``--``
+    is its last token, and bare. A ``--<flag>=<value>`` token carries its item, yet reads as
+    bare here: it names ``<flag>=<value>``, which matches no flag name, so nothing acts on it.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
@@ -45,18 +44,12 @@ def _bare_occurrence(argv: Sequence[str], i: int) -> bool:
 
 
 def drop_bare_occurrences(argv: Sequence[str], stands_bare: Collection[str]) -> list[str]:
-    """Return *argv* without the occurrences of a stands-bare flag that carry no item.
+    """Return the tokens of *argv* the framework parses: without a bare occurrence of a *stands_bare* flag.
 
-    Only the tokens before the first bare ``--`` are confarg's; the ones after it reach the
-    framework as typed, a flag-shaped positional included.
-
-    Args:
-        argv: The tokens the user typed, in order.
-        stands_bare: Dotted flag names (no ``--``) whose specs set
-            :attr:`~confarg.cli.FlagSpec.stands_bare`.
-
-    Returns:
-        A new list of tokens for the framework to parse.
+    *stands_bare* holds the dotted names, without ``--``, of the flags whose specs set
+    :attr:`~confarg.cli.FlagSpec.stands_bare`. Only the tokens before the first bare ``--``
+    are confarg's; the ones after it reach the framework as typed, a flag-shaped positional
+    included.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
@@ -71,21 +64,14 @@ def drop_bare_occurrences(argv: Sequence[str], stands_bare: Collection[str]) -> 
 def refuse_bare_occurrences(argv: Sequence[str], refuses_bare: Mapping[str, str]) -> None:
     """Raise :class:`~confarg.exceptions.ConfargError` on a bare occurrence of a flag in *refuses_bare*.
 
-    The refusing counterpart of :func:`drop_bare_occurrences`: a flag whose bare
-    occurrence is a missing value is dropped from no argv, so a framework that reads
-    one as an implicit value asserts the moment it meets a real token. The occurrence
-    is refused off the argv the user typed, before the framework parses -- raising
-    the missing-value error vanilla's own scan raises.  A flag-shaped token after the first
-    bare ``--`` is the application's positional, and is refused nothing.
-
-    Args:
-        argv: The tokens the user typed, in order.
-        refuses_bare: Dotted flag names (no ``--``) whose specs set
-            :attr:`~confarg.cli.FlagSpec.refuses_bare`, each mapped to its spec's
-            :meth:`~confarg.cli.FlagSpec.bare_refusal`.
-
-    Raises:
-        ConfargError: If *argv* spells a bare occurrence of one of those flags.
+    The refusing counterpart of :func:`drop_bare_occurrences`, for a flag whose bare
+    occurrence is a missing value: it cannot be dropped, and a framework reading it as an
+    implicit value asserts the moment it meets a real token. So the occurrence is refused off
+    the argv the user typed, before the framework parses, with the missing-value error
+    vanilla's own scan raises. *refuses_bare* maps the dotted name of each flag whose spec
+    sets :attr:`~confarg.cli.FlagSpec.refuses_bare` to its
+    :meth:`~confarg.cli.FlagSpec.bare_refusal`. A flag-shaped token after the first bare
+    ``--`` is the application's positional, and is refused nothing.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
@@ -97,13 +83,7 @@ def refuse_bare_occurrences(argv: Sequence[str], refuses_bare: Mapping[str, str]
 
 
 def spelled_flag_names(argv: Sequence[str]) -> set[str]:
-    """Return the names of the flags *argv* spells, ``--k=v`` and ``--k v`` alike.
-
-    Args:
-        argv: The tokens the user typed, in order.
-
-    Returns:
-        Dotted flag names (no ``--``), each spelled at least once.
+    """Return the dotted names, without ``--``, of the flags *argv* spells, ``--k=v`` and ``--k v`` alike.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer

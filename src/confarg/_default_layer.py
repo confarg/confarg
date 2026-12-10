@@ -7,7 +7,7 @@
 below the data they are given, through the merge's own combiner, so a pending list op or
 index patch applies over a default as it would over a lower file holding it, and an
 expression reads a default nobody set. A default nobody touched is recorded and taken out
-again once expressions are resolved: construction applies it, as it always did.
+again once expressions are resolved: construction applies it.
 
 No layer lies below the defaults, so a pending op where no default is laid is applied over
 nothing, wherever the type says the node is a list: an expression then reads the list
@@ -567,7 +567,7 @@ def _held(value: Any, ft: Any, laid: Any, fpath: DataPath, walk: _Walk) -> Any:
     A fixed-length position a delete unsets is taken out of the default too: the merge keeps
     the delete in the keyed form it leaves (:func:`~confarg._merge._unset_positions`), and,
     having met the default, it is dropped here, the position left for construction to fill
-    as it fills an unset one (BUG-243).
+    as it fills an unset one.
     """
     if isinstance(value, _DeleteSentinel):
         return value
@@ -690,7 +690,7 @@ def _lay_index_patches(
     """Lay defaults below each index patch of *out*, a sequence node with no base, in place.
 
     A patch its unmet deletes alone filled is removed, and so is a fixed-length position's
-    bare delete that met nothing, which reads as a position the data omits (BUG-98, BUG-243);
+    bare delete that met nothing, which reads as a position the data omits;
     a list index's bare delete stays for construction to refuse.
     """
     for k, v in list(out.items()):

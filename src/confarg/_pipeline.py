@@ -1,13 +1,11 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""The single source-merging pipeline shared by ``confarg.merge()`` and all CLI adapters.
+"""The source-merging pipeline every entry point shares, :func:`confarg.merge` and the adapters' ``merge_*``.
 
-Every entry point — vanilla :func:`confarg.merge` and the argparse/click/cyclopts
-``merge_*`` functions — first extracts CLI-provided values and ``--config`` file
-pairs in its own way, then delegates here for env parsing, config-file loading,
-local-variable checks, the final ``config < env < CLI`` merge and reference
-canonicalization.
+Each hands it how to parse argv and the ``--config`` mounts argv names; the pipeline loads
+the config files, parses the environment, checks the local variables, merges
+``config < env < CLI`` and canonicalizes the references.
 
 Dev Notes:
     docs-dev/architecture/pipeline/merge-order.md#the-single-merge-pipeline
@@ -419,6 +417,11 @@ def _merge_sources(
     then the environment over it, then argv over both, so a node a lower layer names types
     the keys a higher one writes below it.
 
+    The config files load in this order, a later one winning: ``files`` as given, the file
+    ``env_config`` names, the ``<env_prefix><CONFIG_FLAG>[<env_separator><subpath>]`` variables
+    sorted by subpath as text, so a node's file loads before those mounted below it, then
+    *cli_configs* in argv order.
+
     Args:
         target: The target type, guiding env-var parsing.
         parse_cli: Parses argv over what the layers below it hold, merged, into the nested
@@ -429,21 +432,12 @@ def _merge_sources(
             read, *parse_cli* reading argv and *cli_configs* naming its files.
         reads: What the configuration has read, and the copy budget every document read charges.
 
+    Returns:
+        A plain dict of the merged configuration, its expression strings intact and each list
+        op only ``build()`` can apply pending in it, keyed by a :class:`confarg.ListOp`.
+
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key
-
-    Returns:
-        A plain dict of the merged configuration, with expression strings intact. A list
-        operation that only ``build()`` can apply stays in it, keyed by a
-        :class:`confarg.ListOp`.
-
-    Config file loading order (all at the same priority level, below inline
-    env vars and CLI args; later files win on conflict):
-        1. ``files`` — in the order given.
-        2. ``env_config`` — the single global path named by that env var (if set).
-        3. ``<env_prefix><CONFIG_FLAG>[__<subpath>]`` env vars — sorted lexicographically, i.e. by
-           subpath depth (shallower paths first).
-        4. ``cli_configs`` — in left-to-right CLI order.
     """
     config_flag = options.config_flag
     locals_keys = _locals_keys(target)

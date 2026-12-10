@@ -229,13 +229,11 @@ def _identity(loc: str) -> str:
 def _join(base: str | None, relative: str) -> str:
     """Return the absolute location a *relative* include names inside the document at *base*.
 
-    A *relative* carrying its own registered scheme is already absolute and is returned as-is --
-    unless *base* is remote, where leaving its origin is refused.
-
-    *base* is ``None`` for the channel routes -- ``--config``, ``CONFIG__<PATH>`` and ``files=``
-    -- which have no including document and resolve against the process working directory
-    instead. That is the one difference between them and ``__include__``
-    (docs-dev/architecture/config-files/mounting.md#mounting).
+    A *relative* carrying its own registered scheme is already absolute and is returned as it
+    is, unless *base* is remote, where leaving its origin is refused. *base* is ``None`` for
+    the channel routes (``--config``, ``CONFIG__<PATH>``, ``files=``), which have no including
+    document and resolve against the process working directory, their one difference from
+    ``__include__``.
 
     Raises:
         InvalidConfigFileError: If a remote document names a location outside its own origin.

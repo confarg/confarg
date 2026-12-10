@@ -353,7 +353,7 @@ class TestFactorySerialization:
         assert out == f"{_MOD}._SGD"
 
     def test_function_partial_serializes_as_bind_dict(self):
-        """Test that a function partial serializes as a bind: dict with its keywords beside it."""
+        """A function partial serializes as a bind: dict with its keywords beside it."""
         p = functools.partial(_identity, x=1)
         assert _serialize_callable(p, (), _ARGUMENTS_AS_HELD) == {"bind": f"{_MOD}._identity", "args": {"x": 1}}
 
@@ -404,7 +404,7 @@ class TestBindTypedConstruction:
             argv=["--optimizer.bind", f"{_MOD}._ModedOpt", "--optimizer.args.mode", "slow"],
             env={},
         )
-        # Previously this stayed the raw string "slow"; now it is the enum member.
+        # The enum member, not the raw string "slow".
         assert isinstance(result.optimizer, functools.partial)
         assert _bound(result.optimizer)["mode"] is _Mode.SLOW
 
@@ -431,7 +431,7 @@ class TestBindTypedConstruction:
             )
 
     def test_scalar_bind_from_cli_still_coerces(self):
-        """Regression: a scalar argument from the CLI still coerces (--field.args.lr 0.1 → 0.1)."""
+        """A scalar argument from the CLI coerces (--field.args.lr 0.1 → 0.1)."""
         result = confarg.load(
             _WithConcreteOpt,
             argv=["--optimizer.bind", f"{_MOD}._SGD", "--optimizer.args.lr", "0.1"],

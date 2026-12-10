@@ -23,20 +23,16 @@ from confarg.cli._merge_tail import _construct_from_merged, _merge_from_argv
 from confarg.cli._prefix import PREFIX_ATTR, resolve_prefix
 from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for
 
-#: Name of the ``ParameterSource`` member meaning "the user typed it on argv".
-#: Compared by name rather than by identity because typer ships its own copy of the
-#: enum, and a member of one is never a member of the other
-#: (docs-dev/architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam).
+#: Name of the ``ParameterSource`` member meaning "the user typed it on argv", compared by
+#: name: typer ships its own copy of the enum, whose members are not click's.
 _COMMANDLINE = "COMMANDLINE"
 
 
 def flat_from_ctx(ctx: Any) -> dict[str, Any]:
-    """Return only the user-typed params from a framework Context.
+    """Return the params of a framework Context the user typed, a ``multiple=True`` option's tuple as a list.
 
-    Uses the framework's ``get_parameter_source`` to tell values the user typed on
-    the command line from those that came from defaults or other sources, so a
-    framework default never enters the CLI layer at CLI priority.  Non-empty tuples
-    (from ``multiple=True`` options) are converted to lists.
+    The framework's ``get_parameter_source`` tells them from a default or another source, so
+    the argv check never reads a default as a flag argv does not spell.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/model.md#only-user-typed-values
@@ -53,8 +49,7 @@ def flat_from_ctx(ctx: Any) -> dict[str, Any]:
 def command_prefix(command: Any) -> str | None:
     """Return the prefix ``populate_command`` registered *command*'s options with, or None if it did not.
 
-    Read off the options rather than the command, so it still resolves when the
-    params were copied onto a different command.
+    Read off the options, so it still resolves when the params were copied onto another command.
     """
     for param in command.params:
         prefix = getattr(param, PREFIX_ATTR, None)

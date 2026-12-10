@@ -19,7 +19,7 @@ inferred: true  # the race is read off the documented behavior of catch_warnings
 # REF-108 — The library steers by process-wide warning filters
 
 Ten `with warnings.catch_warnings():` blocks sit in library paths, most of them added by the fixes for BUG-154, BUG-230, BUG-233 and BUG-234.
-`catch_warnings` swaps the module-global filter list, and Python documents it as not thread-safe before 3.14's context-aware warnings: a `confarg.load` on one thread changes what another thread's warnings do while it runs *(inferred)* — `_try_coerce`'s `simplefilter("error", FloatOverflowWarning)` would turn a concurrent construction's overflow warning into an exception there.
+`catch_warnings` swaps the module-global filter list, and Python documents it as not thread-safe before 3.14's context-aware warnings: a `confarg.load` on one thread changes what another thread's warnings do while it runs (inferred) — `_try_coerce`'s `simplefilter("error", FloatOverflowWarning)` would turn a concurrent construction's overflow warning into an exception there.
 `_try_coerce` also uses the filter as control flow: it raises the warning as an error, catches it, reads the infinity again from the token (`_float_from_text`), and warns again under the flag's spelling.
 
 ## The blocks
@@ -66,17 +66,17 @@ argparse adapter -> 2 warnings; catch_warnings entered by: _pipeline.py:below_ar
 ```
 
 With group 1 alone applied to the tree (run, then reverted), vanilla shows 1, once per location as Python documents.
-The adapters would keep 2, since their registration (group 2) still swaps on every load *(inferred: that patch was not run on the adapter)*, so the dedupe would differ between front-ends: a cross-channel discrepancy no one asked for.
+The adapters would keep 2, since their registration (group 2) still swaps on every load (inferred: that patch was not run on the adapter), so the dedupe would differ between front-ends: a cross-channel discrepancy no one asked for.
 Under `error` and under `always`, and in the location each warning reports, the output was identical to today's.
 
 ## The choice
 
-- **(a) Accept Python's once-per-location under `default`**, for all three groups or none.
+- (a) Accept Python's once-per-location under `default`, for all three groups or none.
   A user who filters with `default` sees one overflow warning per line instead of one per load, on every front-end alike.
   Costs: the sinks of group 2 (through `_parse_cli`, `_parse_env`, whose four `warnings.warn` sites count `stacklevel=4` from where they are, and the whole of `construct`) and, for group 3, a reimplementation of `warn_explicit`'s location capture; either puts the reported location, which a `default` filter keys on, at risk.
-- **(b) Keep the per-occurrence behavior** with the swaps gone, which needs the private `warnings._filters_mutated()` or an explicit reset of the registries, on purpose, after each load.
+- (b) Keep the per-occurrence behavior with the swaps gone, which needs the private `warnings._filters_mutated()` or an explicit reset of the registries, on purpose, after each load.
   Nothing a user sees changes; the library depends on a private function.
-- **(c) Leave the filters as they are.**
+- (c) Leave the filters as they are.
   Nothing changes, and the inferred race stays.
 
 Only (a) with all three groups, or (c), leaves every front-end alike.

@@ -3,18 +3,15 @@
 
 """Argparse integration.
 
-The framework-neutral half — :class:`~confarg.cli.FlagSpec`,
-:class:`~confarg.cli.FieldMeta`, :func:`~confarg.cli.build_static_flags` and
-:func:`~confarg.cli.build_dynamic_flags` — lives in :mod:`confarg.cli`; this package holds
-only what speaks :mod:`argparse`.
+The framework-neutral half, :class:`~confarg.cli.FlagSpec`, :class:`~confarg.cli.FieldMeta`,
+:func:`~confarg.cli.build_static_flags` and :func:`~confarg.cli.build_dynamic_flags`, lives in
+:mod:`confarg.cli`; this package holds what speaks :mod:`argparse`:
 
-Public API
-----------
-- :func:`load_flags_into_parser` — load specs into an :class:`argparse.ArgumentParser`
-- :func:`make_parser` — build a parser pre-populated for a target type
-- :func:`populate_parser` — one-shot: build + load (+ optional dynamic extension)
-- :func:`merge_namespace` — merge all sources into a raw dict from a parsed :class:`argparse.Namespace`
-- :func:`from_namespace` — construct a dataclass from a parsed :class:`argparse.Namespace`
+- :func:`make_parser` builds a parser holding a target's flags;
+- :func:`populate_parser` registers them on an existing parser;
+- :func:`load_flags_into_parser` loads specs into a parser;
+- :func:`merge_namespace` merges all sources into a raw dict, given the parsed Namespace;
+- :func:`from_namespace` constructs the target from them.
 """
 
 from confarg.cli.argparse._namespace import from_namespace, merge_namespace

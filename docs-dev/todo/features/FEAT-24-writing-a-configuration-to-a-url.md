@@ -21,10 +21,10 @@ The symmetric design is a second registry of writers, `bytes` in rather than out
 
 Two questions are open and need the maintainer:
 
-- **Is a scheme that can only read acceptable?**
+- Is a scheme that can only read acceptable?
   A handler registered for reading would not gain a writer, so `dump_file()` to that scheme must fail with something better than a missing-key error.
   Alternatively `write=` is mandatory, which breaks every read-only handler.
-- **What does a partial write mean?**
+- What does a partial write mean?
   A local dump renders the whole text, then truncates and rewrites; an object-store or HTTP write is one request that either lands or does not, and a failed `PUT` may leave a previous version in place.
   That difference is user-visible and belongs in [11](../../architecture/limitations.md#remote-sources) whichever way it is settled.
 

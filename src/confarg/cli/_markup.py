@@ -24,8 +24,8 @@ _ASCII_PUNCTUATION = re.compile(r"([!-/:-@\[-`{-~])")
 _EMOJI_CODE_OPENER = re.compile(r":(?=\S*?:)")
 
 #: A style-less markup tag pair: rich replaces emoji codes in each run of text between two
-#: tags, so this pair after a code's opening colon keeps the code from being read, and prints
-#: nothing.  rich's markup has no escape for an emoji code.
+#: tags, and has no escape for one, so this pair after a code's opening colon keeps the code
+#: from being read, and prints nothing.
 _EMPTY_TAGS = "[none][/none]"
 
 
@@ -54,10 +54,8 @@ def escape_percent(text: str) -> str:
 def help_escape(help_format: str | None) -> Callable[[str], str] | None:
     """Return what turns plain text into *help_format* so it prints as written, ``None`` for plain text.
 
-    Args:
-        help_format: The format the framework renders help in, spelled as cyclopts'
-            ``help_format`` and typer's ``rich_markup_mode`` spell it; ``None`` and
-            ``"plaintext"`` are plain text.
+    *help_format* is spelled as cyclopts' ``help_format`` and typer's ``rich_markup_mode`` spell
+    it; ``None`` and ``"plaintext"`` are plain text.
     """
     if help_format in {"markdown", "md", "restructuredtext", "rst"}:
         return _escape_punctuation

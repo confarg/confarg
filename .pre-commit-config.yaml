@@ -55,7 +55,7 @@ repos:
   - id: ruff-format
 
 - repo: https://github.com/confarg/markdown-code-snippet
-  rev: fdcbf8228d5b787099afacebf2f4910f02b1f6ab   # v0.0.1.dev1
+  rev: 5704a17d4736a5f0c4c75996cb65664d04a93649   # v0.0.1.dev2
   hooks:
   - id: markdown-code-snippet
     args: [examples/]
@@ -86,6 +86,11 @@ repos:
   #   language: system
   #   pass_filenames: false
   # Local until astral ships an official ty hook; its version is the ty pin in pyproject.toml.
+  - id: architecture-names
+    name: names of the code spelled in the invariants exist
+    entry: uv run python docs-dev/todo/names.py
+    language: system
+    pass_filenames: false
   - id: ty
     name: ty type-checks the tree
     entry: uv run ty check

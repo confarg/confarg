@@ -228,7 +228,7 @@ class TestMergeOptions:
         assert not confarg.MergeOptions.__required_keys__
 
 
-#: The keyword the class key's spelling was once passed as, which no entry point takes now.
+#: A keyword no entry point takes: the class key's spelling is fixed.
 _UNION_TAG: dict[str, Any] = {"union_tag": "kind"}
 
 _UNION_TAG_TAKERS: list[Any] = [
@@ -1253,9 +1253,7 @@ class _Deleted:
 class TestAKeyDeleteThatMeetsNothingDeletesNothing:
     """A key delete no layer met, the defaults included, is dropped by ``build()`` (BUG-98).
 
-    It once reached construction as the merge's sentinel, which a typed field refused as
-    ``Cannot coerce _DeleteSentinel _DELETE_``, an ``Any`` built into its value, and an
-    expression read.
+    The merge's sentinel reaches no typed field, ``Any`` or expression.
     """
 
     @pytest.mark.parametrize(
@@ -1364,7 +1362,7 @@ class TestAPendingOpIsReadAsItsList:
         ],
     )
     def test_len_counts_the_items(self, argv: list[str], count: int) -> None:
-        """The op dict's keys were counted, two for three items."""
+        """``len()`` counts the items a pending op makes, not the op dict's keys."""
         assert confarg.load(_Pending, argv=[*argv, "--count", "${len(names)}"], env={}).count == count
 
     @pytest.mark.parametrize(
@@ -1400,7 +1398,7 @@ class TestAPendingOpIsReadAsItsList:
         assert (result.either, result.count) == ([1, 2, 3], 3)
 
     def test_an_item_appended_has_its_index_as_key(self) -> None:
-        """``${key(.)}`` was refused as held by a pending op; the appended list's index is its key."""
+        """``${key(.)}`` is the appended list's index, not refused as held by a pending op."""
         raw = {"nested": {ListOp.APPEND: [["${str(key(.))}"]]}}
         assert confarg.build(_Pending, raw).nested == [["0"]]
 
@@ -1452,7 +1450,7 @@ class TestAMixedRootBuildsFromRootOrFields:
 
 
 class TestARootSetWholeReadsNoKeyBesideItsRoot:
-    """``build()`` refuses a key beside ``__root__`` at a root that is no struct, as at a mixed one, and dropped it."""
+    """``build()`` refuses a key beside ``__root__`` at a root that is no struct, as at a mixed one."""
 
     @pytest.mark.parametrize(
         ("target", "data", "spelled"),
@@ -1479,8 +1477,7 @@ class TestARootSetWholeReadsNoKeyBesideItsRoot:
 class TestAnOpAtTheTopOfARootSetWholeIsRefused:
     """An op at the top of a root set whole, or of a mixed one, is refused, pointing at ``__root__`` (BUG-287).
 
-    The top of a configuration is a mapping, not the root's value, so the op named no list:
-    a mixed root crashed, a list root reported its value missing or dropped the op.
+    The top of a configuration is a mapping, not the root's value, so the op names no list.
     """
 
     @pytest.mark.parametrize(

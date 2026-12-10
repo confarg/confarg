@@ -11,24 +11,24 @@ icon: lucide/rocket
 
 It can handle deeply nested configurations, type unions, derived classes, expressions and variable interpolation, configuration compositions, and more, and can integrate with your favorite argument parser library such as `argparse`, `click`, `typer` or `cyclopts`.
 
-!!!
-note "`confarg` is not a framework" No decorator, base class, or special annotation type required: none are provided.
-It is just a tool for the deserialization and serialization of complex configurations.
-Its footprint in your code is typically a few lines of code.
+!!! note "`confarg` is not a framework"
+    No decorator, base class, or special annotation type required: none are provided.
+    It is just a tool for the deserialization and serialization of complex configurations.
+    Its footprint in your code is typically a few lines of code.
 
 ## Install
 
 === "uv"
 
-```bash
-uv add confarg
-```
+    ```bash
+    uv add confarg
+    ```
 
 === "pip"
 
-```bash
-pip install confarg
-```
+    ```bash
+    pip install confarg
+    ```
 
 `confarg` comes with no dependency, but installing additional libraries such as `pyyaml` enables support for extra configuration file formats.
 
@@ -71,8 +71,8 @@ and command line arguments,
 myapp --subconfig.foo=33
 ```
 
-!!!
-note Although we assume throughout the documentation that the deserialized object represent some sort of configuration, its actual purpose is in the hand of the application.
+!!! note
+    Although we assume throughout the documentation that the deserialized object represent some sort of configuration, its actual purpose is in the hand of the application.
 
 ## Complex configuration
 

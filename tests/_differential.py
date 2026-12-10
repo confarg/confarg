@@ -9,7 +9,7 @@ The half of the cross-channel differential test that is no test: ``tests/test_di
 
 A target is a dataclass whose fields are drawn from :data:`KINDS`, the one table of type kinds the
 generator knows. Each row says how a kind is annotated, which kinds it holds and how its values are
-drawn; how a value is *spelled* is decided by the row's :class:`Shape` alone, so a kind whose shape
+drawn; how a value is spelled is decided by the row's :class:`Shape` alone, so a kind whose shape
 is already spelled is switched on by adding (or enabling) its row. A leaf with several spellings draws
 one as part of its value: an enum member is spelled by its value or wrapped in :class:`ByName`, a whole
 number may be wrapped in :class:`ByRadix`, and a class

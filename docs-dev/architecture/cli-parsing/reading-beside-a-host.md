@@ -1,7 +1,7 @@
 # Reading beside a host
 
-`load_known()` and `merge_known()` read a **background** configuration, always loaded, rarely changed and the same across an application's commands, off argv ahead of the application's own parser, on whatever framework, and hand every other token back ([front-ends converge in three layers](../design-decisions/front-ends-converge-in-three-layers.md#front-ends-converge-in-three-layers)).
-A **foreground** configuration, tweaked run by run, needs help and completion, which need the flags registered with the host: that is the adapters' use, and these entries do not replace them.
+`load_known()` and `merge_known()` read a background configuration, always loaded, rarely changed and the same across an application's commands, off argv ahead of the application's own parser, on whatever framework, and hand every other token back ([front-ends converge in three layers](../design-decisions/front-ends-converge-in-three-layers.md#front-ends-converge-in-three-layers)).
+A foreground configuration, tweaked run by run, needs help and completion, which need the flags registered with the host: that is the adapters' use, and these entries do not replace them.
 
 ```python
 config, rest = confarg.load_known(Config, cli_prefix="cfg")
@@ -20,35 +20,29 @@ Refusing it would refuse `--cfg.db.port 6000 build`, the use the entry is for.
 
 ## What is settled
 
-- **The prefix is required**, and an empty one is refused with a `ValueError`.
+- The prefix is required, and an empty one is refused with a `ValueError`.
   On an adapter, a field named like one of the host's options collides at registration; here nothing registers the flags, so without a prefix `Config.verbose` would read the application's own `--verbose` without a word.
   The signature says it: `cli_prefix: str` is a keyword of each entry's own, and the other options are `KnownOptions`, `MergeOptions` but the prefix ([one option set](../pipeline/api-seams.md#one-option-set)).
-- **A run is vanilla's**: a list flag takes every token up to the next `--flag`, so `--cfg.tags a b a.txt` gives `a.txt` to `tags`, and a `=` does not end it.
+- A run is vanilla's: a list flag takes every token up to the next `--flag`, so `--cfg.tags a b a.txt` gives `a.txt` to `tags`, and a `=` does not end it.
   The config flag's run of paths is one too ([config-file flags](config-file-flags.md#config-file-flags)): `--cfg.config prod.yaml build` loads `build` as a second file, where loading one file ahead of a subcommand is this entry's most common use.
   Rejected: *one path per occurrence beside a host*, the clicklike adapters' registration, for the reason a `=` does not end a run; `myapp build --cfg.config prod.yaml` and `--cfg.config prod.yaml -- build` are the spellings.
   The same argv means the same thing on `load()` and `load_known()`; the remedy is placement, a list flag after the positionals, or a `--` after it.
-- **A bare `--` ends the reading**, as on the adapters (`_parse_cli.before_separator`, the one reader of the rule): it and every token after it come back, after the host's tokens met before it, so the host still honours it.
+- A bare `--` ends the reading, as on the adapters (`_parse_cli.before_separator`, the one reader of the rule): it and every token after it come back, after the host's tokens met before it, so the host still honours it.
   argparse's own `parse_known_args(["--v", "--", "x"])` keeps the `--` in its extras the same way.
-  `load()` keeps refusing the token ([FEAT-17](../../todo/features/FEAT-17-end-of-options-separator.md)).
-- **A merge suffix on the bare prefix**, `--cfg+` or `--cfg-`, is refused in `load()`'s words (`_parse_cli._suffixes_the_prefix`), as the bare `--cfg` on a struct root is: the namespace is confarg's alone, and the host could only call the token unknown.
-  On an adapter the host refuses it first, as a flag it never registered, so nothing changes there.
-- **A host option whose value looks like a confarg flag** needs the `=` form: in `--name --cfg.verbose true` the flag is confarg's, and the host meets `--name` with no value, which it refuses; `--name=--cfg.verbose` is one token, and the host's.
+  `load()` refuses the token.
+- A merge suffix on the bare prefix, `--cfg+` or `--cfg-`, is refused in `load()`'s words (`_parse_cli._suffixes_the_prefix`), as the bare `--cfg` on a struct root is: the namespace is confarg's alone, and the host could only call the token unknown.
+  On an adapter the host refuses it first, as a flag it never registered.
+- A host option whose value looks like a confarg flag needs the `=` form: in `--name --cfg.verbose true` the flag is confarg's, and the host meets `--name` with no value, which it refuses; `--name=--cfg.verbose` is one token, and the host's.
   No token is read twice, which the adapters' two readers accept in this one case ([meaning](../design-decisions/front-ends-converge-in-three-layers.md#meaning)).
-- **No help and no completion**: the `--help` token is the host's, and comes back.
-  A help text for the flags, to put in the host's epilog, waits for the renderer vanilla's own help needs (FEAT-65).
+- No help and no completion: the `--help` token is the host's, and comes back.
 
 ## Rejected
 
-Rejected: *a `return_unknown_args=True` keyword on `load()` and `merge()`*, tyro's spelling (`tyro.cli(..., return_unknown_args=True)`): the return type would flip on a flag, and `MergeOptions`, which the adapters' `merge_*` and `from_*` take too, would carry a key that means nothing there.
-
-Rejected: *a splitter alone*, `own, rest = split_argv(Config, cli_prefix=...)` then `load(Config, argv=own, ...)`: two calls with the prefix given twice, and the files read twice, since a `--cfg.config` file types the flags after it, so the splitter has to load it to split.
-argparse (`parse_known_args`), simple-parsing and typed-argument-parser return the value and the rest from one call, as these entries do.
-
-Rejected: *an optional prefix*, `load()`'s default: the theft above, which no refusal would catch.
-absl's `FLAGS(argv, known_only=True)` needs none because its flags are registered globally and collide at definition; Hydra's needs none because a `key=value` override is no option; pydantic-settings leaves it optional because it registers with the parser.
-
-Rejected: *`=` ends a run*, the argparse adapter's reading (`equals_ends_a_run`): `--tags=a b` would build `['a', 'b']` on `load()` and `['a']` on `load_known()`.
-
-Rejected: *a run stops at a single-dash token*: it would refuse the dash-led values vanilla reads, `--xs -1 -2`.
-
-Rejected: *answering `--cfg.help` itself*: a new in-band spelling, and an exit from a library call where `load()` raises.
+- *A `return_unknown_args=True` keyword on `load()` and `merge()`*, tyro's spelling (`tyro.cli(..., return_unknown_args=True)`): the return type would flip on a flag, and `MergeOptions`, which the adapters' `merge_*` and `from_*` take too, would carry a key that means nothing there.
+- *A splitter alone*, `own, rest = split_argv(Config, cli_prefix=...)` then `load(Config, argv=own, ...)`: two calls with the prefix given twice, and the files read twice, since a `--cfg.config` file types the flags after it, so the splitter has to load it to split.
+  argparse (`parse_known_args`), simple-parsing and typed-argument-parser return the value and the rest from one call, as these entries do.
+- *An optional prefix*, `load()`'s default: the theft above, which no refusal would catch.
+  absl's `FLAGS(argv, known_only=True)` needs none because its flags are registered globally and collide at definition; Hydra's needs none because a `key=value` override is no option; pydantic-settings leaves it optional because it registers with the parser.
+- *`=` ends a run*, the argparse adapter's reading (`equals_ends_a_run`): `--tags=a b` would build `['a', 'b']` on `load()` and `['a']` on `load_known()`.
+- *A run stops at a single-dash token*: it would refuse the dash-led values vanilla reads, `--xs -1 -2`.
+- *Answering `--cfg.help` itself*: a new in-band spelling, and an exit from a library call where `load()` raises.

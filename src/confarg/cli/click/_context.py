@@ -20,18 +20,16 @@ from confarg.cli import _clicklike
 def merge_context(target: object, ctx: click.Context, **opts: Unpack[MergeOptions]) -> dict[str | ListOp, Any]:
     """Collect and merge configuration from all sources into a raw dict.
 
-    Same as :func:`from_context` but returns the raw merged dict instead of a
-    constructed dataclass.  ``${...}`` expression strings are preserved — call
-    :func:`confarg.resolve` to resolve them, then :func:`confarg.build` or
-    :func:`confarg.from_dict` to construct the dataclass.
+    :func:`from_context` without the construction: ``${...}`` expressions stay as written, for
+    :func:`confarg.resolve`, then :func:`confarg.build` or :func:`confarg.from_dict`.
 
     Args:
         target: The dataclass type to construct.
         ctx: The :class:`click.Context` returned by Click during command execution.
             Obtain it inside a command with :func:`click.get_current_context`.
         **opts: The sources to read and how to read them, as for :func:`confarg.merge`; see
-            :class:`confarg.MergeOptions`.  ``argv`` is the list the command was invoked
-            with. Omitted, an option is the one ``populate_*`` read the sources by; one that
+            :class:`confarg.MergeOptions`. ``argv`` is the list the command was invoked
+            with. An option omitted is the one ``populate_*`` read the sources by; one that
             differs from it is refused, the framework having split the command line by it.
 
     Returns:
@@ -48,14 +46,11 @@ def merge_context(target: object, ctx: click.Context, **opts: Unpack[MergeOption
 def from_context(target: object, ctx: click.Context, **opts: Unpack[MergeOptions]) -> Any:
     """Construct a dataclass instance from a Click :class:`~click.Context`.
 
-    Merges three sources in ascending priority order: config files, environment
-    variables, then CLI arguments.  This mirrors the behaviour of :func:`confarg.load`.
-
-    The CLI arguments are read off ``argv``, by the loop :func:`confarg.load` runs over it;
-    the Context is only checked against it.  A confarg option the Context holds that
-    ``argv`` does not spell is refused, and the Context's values are never read.
-    A field the command line does not spell falls back to env vars, config files, or
-    dataclass defaults; missing required fields raise
+    The sources are those :func:`confarg.load` reads, in its priority order. The CLI arguments
+    are read off ``argv`` by the loop :func:`confarg.load` runs over it, and the Context is only
+    checked against it: a confarg option the Context holds that ``argv`` does not spell is
+    refused. A field the command line does not spell falls back to the environment, the
+    config files or its default; a required one missing raises
     :class:`~confarg.exceptions.MissingFieldError`.
 
     Args:
@@ -63,8 +58,8 @@ def from_context(target: object, ctx: click.Context, **opts: Unpack[MergeOptions
         ctx: The :class:`click.Context` returned by Click during command execution.
             Obtain it inside a command with :func:`click.get_current_context`.
         **opts: The sources to read and how to read them, as for :func:`confarg.load`; see
-            :class:`confarg.MergeOptions`.  ``argv`` is the list the command was invoked
-            with. Omitted, an option is the one ``populate_*`` read the sources by; one that
+            :class:`confarg.MergeOptions`. ``argv`` is the list the command was invoked
+            with. An option omitted is the one ``populate_*`` read the sources by; one that
             differs from it is refused, the framework having split the command line by it.
 
     Returns:

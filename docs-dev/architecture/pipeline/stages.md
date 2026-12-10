@@ -9,20 +9,17 @@ files ──▶ _files ─────┘   (_pipeline.py)    (_default_layer)  
                           config < env < CLI
 ```
 
-`load()` = `merge()` + `build()`.
-`build()` = `_default_layer.lay_defaults` + `resolve_expressions`
-
-+ `drop_untouched` + `_strip_locals` + `typedload.construct` (with `__root__` unwrapping for non-struct targets).
-  The target's field defaults are the layer below every source, laid in `build()` rather than in `merge()` ([design decisions](../design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)).
-  Construction walks twice: a dry pass that collects every error and calls no constructor, then the real one; `check()` stops after the dry pass ([design decisions](../design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
+`load()` is `merge()` then `build()`.
+`build()` lays the target's field defaults (`_default_layer.lay_defaults`), resolves the expressions (`resolve_expressions`), drops what no source touched (`drop_untouched`), strips the locals (`_strip_locals`) and constructs (`typedload.construct`), unwrapping `__root__` for a non-struct target.
+The field defaults are the layer below every source, laid in `build()` rather than in `merge()` ([design decisions](../design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)).
+Construction walks twice: a dry pass that collects every error and calls no constructor, then the real one; `check()` stops after the dry pass ([design decisions](../design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
 
 ## Plain dicts as the intermediate representation
 
-Every stage before construction produces and consumes plain nested `dict`s.
-There are two intermediate representations, both plain dicts:
+Every stage before construction produces and consumes plain nested `dict`s, of two kinds:
 
-1. the **merged dict** — the union of all sources, `${...}` still literal (`merge()`);
-2. the **resolved dict** — same shape, expressions evaluated over the target's field defaults, the patches pending over a default applied, each number of its field's type wherever one type is known for it (`resolve(target, data)`).
+1. the merged dict: the union of all sources, `${...}` still literal (`merge()`);
+2. the resolved dict: the same shape, expressions evaluated over the target's field defaults, the patches pending over a default applied, each number of its field's type wherever one type is known for it (`resolve(target, data)`).
 
 Why: it makes the API decomposable (stop, inspect, persist or hand-assemble at any seam), keeps the engines independent of where data came from, makes round-tripping trivial, and lets the contract tests assert byte-equality across front-ends.
 

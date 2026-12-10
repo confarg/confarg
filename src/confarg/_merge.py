@@ -55,7 +55,7 @@ def _spent_if_met(below: MergeDict, key: Any, at: MergeAt | None = None) -> _Del
     Spent when *below* gave it a key to remove (a spent delete there had one too), any key
     *at* reads as *key* included (:meth:`MergeAt.key_identity`), plain otherwise. A delete at
     a fixed-length sequence's position is never spent: the field's default below still holds
-    the position, and the delete unsets it there too (BUG-243).
+    the position, and the delete unsets it there too.
     """
     at = at or MergeAt()
     if at.fixed_length() is not None:
@@ -84,12 +84,7 @@ def _written_within_source(below: Any, over: Any, *, at: MergeAt) -> Any:
 
 
 def _to_append_list(val: Any) -> list[Any]:
-    """Convert the value stored under ListOp.APPEND to a flat list of items.
-
-    Every producer stores a list (or set/tuple) or a scalar; a dict never reaches
-    here — the index-keyed dict form is a construct-time concern, handled in
-    ``typedload._construct``, not an append value.
-    """
+    """Return the value stored under ``ListOp.APPEND`` as a list: a list, set or tuple's items, else the value."""
     if isinstance(val, list | set | frozenset | tuple):
         return list(val)
     return [val]  # scalar single-value append
@@ -217,9 +212,8 @@ def _apply_list_ops(
     3. Post-append deletions (ListOp.DELETE_AFTER): remove indices
        from the post-append *working* (used when a CLI delete follows an append).
     4. Index patches (keys spelling an index as ``str()`` writes one, a negative one too, or
-       an integer, which a caller's data or a tagged YAML key holds:
-       :func:`~confarg._types._spelled_position`, the reader every sequence shares, Q-11):
-       replace elements.
+       an integer, which a caller's data or a tagged YAML key holds, as
+       :func:`~confarg._types._spelled_position` reads them): replace elements.
 
     ListOp.BASE is ignored here; the caller already used it to set *working*.
 
@@ -266,14 +260,14 @@ def _apply_list_ops(
 
 
 def _patch_needs_the_type(base: list[Any], ops: MergeDict) -> bool:
-    """Whether *ops* is a pure patch whose meaning over *base* depends on the target type.
+    """Return whether *ops* is a pure patch whose meaning over *base* depends on the target type.
 
     A key spelling no index names a namedtuple field or nothing, and an index outside
     *base* fills a fixed tuple's slot or overruns a list. A key is an index only as
-    construction reads one (:func:`~confarg._types._spelled_position`, BUG-142, Q-11), so
-    ``01`` is left to construction to refuse. Such a patch is deferred to ``build()`` with
-    the base carried along. Patches with append/delete keys return False so
-    ``_apply_list_ops`` handles them (and raises its specific errors).
+    construction reads one (:func:`~confarg._types._spelled_position`), so ``01`` is left to
+    construction to refuse. Such a patch is deferred to ``build()`` with the base carried
+    along. A patch beside an append or a delete is not: ``_apply_list_ops`` applies it, and
+    raises its own errors.
 
     Dev Notes:
         docs-dev/architecture/pipeline/merge-build-contract.md#merge-build-contract
@@ -295,7 +289,7 @@ def _is_pin_dict(data: Any) -> bool:
 
     The shape half of ``typedload._construct._try_pinned_dict``, which resolves it. A pin is a
     value, not a patch: the merge lets it replace what lies below as a scalar would, and
-    construction reads it wherever it stands (BUG-210).
+    construction reads it wherever it stands.
 
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#cast-pinning-in-files
@@ -366,12 +360,12 @@ class MergeAt:
 
 
 def _replaces_what_lies_below(bv: Any, val: Any, at: MergeAt) -> bool:
-    """Whether the override *val* replaces *bv* outright rather than patching it.
+    """Return whether the override *val* replaces *bv* outright rather than patching it.
 
     A cast pin is a value, and so is a dict *at* reads as one (a class key, an opener), so
     they replace a list or a dict below them as a scalar would. A pin below is a value too,
     so a dict over it replaces it as a dict over a scalar does, rather than merging into the
-    pin's two keys (BUG-239). An override carrying its own base (``ListOp.BASE``) replaces a
+    pin's two keys. An override carrying its own base (``ListOp.BASE``) replaces a
     dict base: the patches beside that base address it, not whatever an earlier layer held. A
     base that is a whole-field delete replaces a list base too.
     """
@@ -479,7 +473,7 @@ _SHAPE = MergeAt()
 
 
 def _unsets_a_position(val: MergeDict) -> bool:
-    """Whether the patch *val* holds a key delete, which at a fixed-length node unsets a position."""
+    """Return whether the patch *val* holds a key delete, which at a fixed-length node unsets a position."""
     return any(isinstance(v, _DeleteSentinel) for k, v in val.items() if not isinstance(k, ListOp))
 
 
@@ -556,30 +550,18 @@ def _deep_merge(
     *,
     at: MergeAt = _SHAPE,
 ) -> MergeDict:
-    """Recursively merge override into base, with override winning on conflict.
+    """Return a new dict of *override* merged into *base*, *override* winning, dicts merged at every depth.
 
-    Dict values are merged recursively.  Special override values:
+    Over a list base, a dict of list ops applies them: ``{ListOp.BASE: list}`` replaces the
+    list before the other ops apply, ``{ListOp.APPEND: items}`` appends, ``{ListOp.DELETE: [i, j]}``
+    deletes the original indices, and ``{"N": v}`` (an index as ``str()`` writes it) patches by
+    index. ``DICT_DELETE`` as a value removes its key.
 
-    - ``DICT_DELETE`` as a value → removes that key from the result.
-    - ``{ListOp.BASE: list}`` as a value for a list base → replaces the base
-      list, then applies any additional append, delete or index-patch operations.
-    - ``{ListOp.APPEND: items}`` as a value for a list base → appends items.
-    - ``{ListOp.DELETE: [i, j]}`` as a value for a list base → deletes original indices i, j.
-    - ``{"N": v}`` (an index as ``str()`` writes it) as a value for a list base → patches by index.
-
-    An override that *at* reads as a value of its own (:meth:`MergeAt.replaces`: a union
-    tag, an opener) discards the base entirely, at every depth. Otherwise *at* is asked what
+    An override that *at* reads as a value of its own (:meth:`MergeAt.replaces`: a class
+    key, an opener) discards the base entirely, at every depth. Otherwise *at* is asked what
     of the base stands beside the keys the override writes (:meth:`MergeAt.left_beside`): at
-    a mixed root, the whole value and the fields replace each other.
-
-    Args:
-        base: The base dict to merge into.
-        override: The dict whose values take precedence.
-        at: Where the two dicts stand, which reads the type there; the shape rule by
-            default.
-
-    Returns:
-        A new dict containing the merged result.
+    a mixed root, the whole value and the fields replace each other. *at* defaults to the shape
+    rule.
 
     Raises:
         ConfargError: If a delete index is out of range, or if a list patch beside an
@@ -590,7 +572,7 @@ def _deep_merge(
     base = at.left_beside(base, override)
 
     # At a fixed-length node a delete unsets a position, which the layers below, the field's
-    # default the last of them, must not fill again: it is kept where it stands (BUG-243).
+    # default the last of them, must not fill again: it is kept where it stands.
     fixed = at.fixed_length()
     if fixed is not None and _unsets_a_position(override) and isinstance(base.get(ListOp.BASE), list):
         base = _unset_positions(fixed, _replace_base(base, ""), base, at)
@@ -601,7 +583,7 @@ def _deep_merge(
         k: v for k, v in base.items() if k == ListOp.BASE or fixed is not None or not isinstance(v, _DeleteSentinel)
     }
 
-    # A key meets every key of the base it is one key with to the type (BUG-244).
+    # A key meets every key of the base it is one key with to the type.
     index = _key_index(result, at)
     identities = {key: at.key_identity(key) for key in override}
     twice = _spelled_twice(identities, result, index)
@@ -636,7 +618,7 @@ def _spelled_twice(identities: dict[Any, Any], result: MergeDict, index: dict[An
     *identities* maps each key of the override to its identity, *index* files the keys of
     *result* by theirs. Keys of one override that are one key meet nothing, not even each
     other: each is written as the source spelled it, over every base key of theirs, so
-    construction refuses the value rather than one spelling drop the other (BUG-312).
+    construction refuses the value rather than one spelling drop the other.
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#one-value-holds-each-key-once
@@ -736,11 +718,9 @@ def _without_key_deletes(node: Any) -> Any:
 
 
 def _navigate_append_spec(d: MergeDict, part: str) -> MergeDict | None:
-    """Return the appended item that a negative-index part points into, or None.
+    """Return the item dict the negative index *part* points into in the append-spec *d*, else None.
 
-    Used when traversing a path through an active append-spec (a dict keyed by
-    ListOp.APPEND). A negative index resolves to the corresponding appended
-    item dict so that subsequent sub-field assignments patch it directly.
+    A path through a dict keyed by ``ListOp.APPEND`` then patches the item it appended.
     """
     if ListOp.APPEND not in d:
         return None
@@ -759,17 +739,10 @@ def _navigate_append_spec(d: MergeDict, part: str) -> MergeDict | None:
 def _peek_nested(d: MergeDict, path: list[str], at: MergeAt | None = None) -> Any:
     """Return the value stored at *path*, or ``None`` when the path is not (fully) there.
 
-    The read-only twin of :func:`_descend_creating`: it navigates append-specs the
-    same way and stops at anything that is not a dict, so a caller can ask what
-    ``_set_nested`` would have to descend through before it descends. Keep the two in step.
-
-    Args:
-        d: The root dict to read from.
-        path: A list of keys forming the path to the target location.
-        at: Where *d* stands, which reads each key's identity; the shape rule by default.
-
-    Returns:
-        The value at ``path``, or ``None`` if any segment is absent or not traversable.
+    The read-only twin of :func:`_descend_creating`: it navigates append-specs the same way
+    and stops at anything that is not a dict, so a caller can ask what ``_set_nested`` would
+    descend through before it descends. Keep the two in step. *at* is where *d* stands, which
+    reads each key's identity; the shape rule by default.
     """
     node: Any = d
     at = at or MergeAt()
@@ -787,30 +760,23 @@ def _peek_nested(d: MergeDict, path: list[str], at: MergeAt | None = None) -> An
 
 
 def _set_nested(d: MergeDict, path: list[str], value: Any, at: MergeAt | None = None) -> None:
-    """Set a value in a nested dict by following a list of keys.
+    """Set *value* at *path*, a list of keys, in the nested dict *d*, in place.
 
-    Intermediate nodes are opened by :func:`_open_for_ops`: a missing one is created, a
-    plain list (from a prior full-replace CLI operation) becomes the
-    ``{ListOp.BASE: list}`` base the later index patches are accumulated beside,
-    and a whole-field delete becomes ``{ListOp.BASE: DICT_DELETE}``, so the ops
-    below it still have nothing below them.  Any other non-dict intermediate is a scalar
-    an earlier whole-value assignment left behind; a path cannot descend through it, so
-    the deeper key replaces it (last write wins, as it already does when the two arrive
-    from different sources).  A scalar that *means* something to its field is opened into
-    that meaning before it gets here — see
-    :func:`~confarg._parse_cli._open_callable_shorthand`.  The value itself is written by
+    Intermediate nodes are opened by :func:`_open_for_ops`: a missing one is created, a plain
+    list an earlier whole-list write left becomes the ``{ListOp.BASE: list}`` base later index
+    patches accumulate beside, and a whole-field delete becomes ``{ListOp.BASE: DICT_DELETE}``,
+    so the ops below it still have nothing below them. Any other non-dict intermediate is a
+    scalar an earlier whole-value write left; a path cannot descend through it, so the deeper
+    key replaces it, the last write winning as it does across sources. A scalar that means
+    something to its field is opened into that meaning before it gets here
+    (:func:`~confarg._parse_cli._open_callable_shorthand`). The value itself is written by
     :func:`_written_over`, so a dict written over a whole-field delete keeps it as its base,
     and a delete written over a value an earlier write left is kept spent (:func:`_spent_if_met`).
     Each segment lands on the key the source already wrote that the type reads as the same
     key, whatever spelled it (:func:`_met_key`), so a later spelling writes over an earlier one.
-    *at* is asked first what of *d* stands beside the write (:meth:`MergeAt.left_beside`), with
-    the path's first segment alone: it says which side of a mixed root the write lands on.
-
-    Args:
-        d: The root dict to modify in place.
-        path: A list of keys forming the path to the target location.
-        value: The value to set at the target path.
-        at: Where *d* stands, which reads each key's identity; the shape rule by default.
+    *at*, where *d* stands (the shape rule by default), is asked first what of *d* stands
+    beside the write (:meth:`MergeAt.left_beside`), with the path's first segment alone: it
+    says which side of a mixed root the write lands on.
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#scalar-intermediates
@@ -847,9 +813,9 @@ def _open_for_ops(node: Any) -> MergeDict:
     """Return the dict an op recorded at or below a node writes into, given what *node* holds.
 
     A dict is written into as it is, unless it is a cast (:func:`_is_pin_dict`), which is a
-    value as a scalar is.  A plain list becomes the ``ListOp.BASE`` base the
+    value as a scalar is. A plain list becomes the ``ListOp.BASE`` base the
     op is recorded beside, and so does an expression standing for a whole value, which
-    ``build()`` resolves before it applies the op.  A whole-field delete becomes a base of
+    ``build()`` resolves before it applies the op. A whole-field delete becomes a base of
     ``DICT_DELETE``: the op still applies to nothing below, the lower layers included.
     Anything else -- a missing node, a scalar or a cast an earlier whole value left -- gives
     a fresh dict, the later writer winning, as the merge lets a dict replace a cast below it.
@@ -872,15 +838,7 @@ def _descend_creating(d: MergeDict, path: list[str], at: MergeAt | None = None) 
 
     The one descent every writer into a parse result shares, so an op recorded below a
     node treats what it finds there the same way whichever op it is: each node is opened
-    by :func:`_open_for_ops`.
-
-    Args:
-        d: The root dict to modify in place.
-        path: A list of keys forming the path to descend; empty returns *d*.
-        at: Where *d* stands, which reads each key's identity; the shape rule by default.
-
-    Returns:
-        The dict now stored at *path*.
+    by :func:`_open_for_ops`. An empty *path* returns *d*; *at* is where *d* stands.
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#scalar-intermediates
@@ -909,8 +867,8 @@ def _drop_deleted_bases(node: Any) -> Any:
 
     Run once every layer is merged: the deleted base has cut its ops off from the layers
     below, so what remains is the ops alone, which ``build()`` applies to nothing, as it
-    does when no layer set the field.  A spent key delete no layer below met is removed
-    too: it had its base in its own source.  Nodes holding neither are returned as they are.
+    does when no layer set the field. A spent key delete no layer below met is removed
+    too: it had its base in its own source. Nodes holding neither are returned as they are.
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#an-op-after-a-whole-field-delete-has-nothing-below-it
@@ -938,16 +896,11 @@ def _accumulate_list_delete(  # noqa: PLR0913  # the node's place, the op and wh
     delete_key: ListOp = ListOp.DELETE,
     at: MergeAt | None = None,
 ) -> None:
-    """Add a list-deletion index at ``path`` inside ``d``, raising on duplicates.
+    """Add the index *idx* to the deletes under *delete_key* of the list at *path* in *d*, in place.
 
-    Args:
-        d: The root data dict to modify in place.
-        path: Path segments leading to the list field.
-        idx: The (original) list index to delete.
-        source: Human-readable description of the source (for error messages).
-        delete_key: Which key to accumulate under — ListOp.DELETE for pre-append
-            deletions, ListOp.DELETE_AFTER for deletions that follow an append.
-        at: Where *d* stands, which reads each key's identity; the shape rule by default.
+    *delete_key* is ``ListOp.DELETE`` for an original index, ``ListOp.DELETE_AFTER`` for one
+    that follows an append; *source* names the source in error messages, and *at* is where
+    *d* stands.
 
     Raises:
         ConfargError: If ``idx`` has already been scheduled for deletion.

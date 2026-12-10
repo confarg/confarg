@@ -58,7 +58,7 @@ def _partial_config_from_argv(argv: Sequence[str], config_flag: str) -> MergeDic
     """Return the merged contents of the root ``--<config_flag>`` files named in argv.
 
     Only the root flag, not its ``--<config_flag>.<subpath>`` variants, each flag's paths the
-    run vanilla's loop reads (:func:`~confarg._parse_cli._value_run`).  Missing files and
+    run vanilla's loop reads (:func:`~confarg._parse_cli._value_run`). Missing files and
     parse failures are ignored: callers run before the pipeline has had its say, and the real
     error belongs to the pipeline. The scan reads with a :class:`~confarg._files.Reads` of its own, as the
     pipeline reads the files again.
@@ -414,9 +414,8 @@ def import_tagged_classes(
 
     Call before anything reads ``__subclasses__()``: a subclass is invisible to the type walk
     and to CLI path resolution until its module has run, and the tag is the only thing that
-    says which module that is.  A bad class path is *not* reported here — the authoritative
-    import happens later in ``construct``, which raises
-    :class:`~confarg.exceptions.SymbolImportError` naming it. The tags are returned as
+    says which module that is. A bad class path is not reported here: ``construct`` imports
+    it again and raises :class:`~confarg.exceptions.SymbolImportError` naming it. The tags are returned as
     :func:`collect_tags` answers them, for registration to find a class no subclass scan finds.
 
     Dev Notes:

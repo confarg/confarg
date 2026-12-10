@@ -7,15 +7,13 @@ The mechanism is in [deep merge](../pipeline/deep-merge.md#an-op-after-a-whole-f
 
 This is what lets a list be cleared and rebuilt from any channel, the environment included, which has no whole-list spelling for a list of structs and no append: `APP_USERS- APP_USERS__0=alice APP_USERS__1=bob` builds `[alice, bob]` whatever the file held, as `APP_USERS__0=alice APP_USERS__1=bob` builds it when no file sets `users`.
 
-- **Rejected: the later op replaces the delete** — what the code did from BUG-23 to BUG-116.
-  `--users- --users.0-` built `[b]` and `--users- --users+ x` built `[a, b, x]` from a file `[a, b]`: the delete the user typed vanished without a word.
-  Nobody chose it.
-  BUG-23 added a branch replacing a *scalar* left by a whole value, so that a subkey after it would not crash, and the delete sentinel fell into that branch.
-  BUG-77 then made the index delete — which still crashed on its own walk — go through the same branch, and recorded the side effect as the rule.
-- **Rejected: the delete leaves an empty value.**
+- Rejected: the later op replacing the delete.
+  From a file `[a, b]`, `--users- --users.0-` would build `[b]` and `--users- --users+ x` `[a, b, x]`: the delete the user typed would vanish without a word.
+- Rejected: the delete leaving an empty value.
   `--users- --users.0 x` would then fail on an index past `[]`, while `--users.0 x` with no file builds `[x]`.
-  The two spellings differ only by a delete of something no layer below holds any more.
-  "Empty" would also need a meaning per type — a fixed tuple, a namedtuple, a struct — where "no layer set it" already has one.
-- **Rejected: refusing the pair.**
+  The two spellings differ only by a delete of something no layer below holds.
+  "Empty" would also need a meaning per type — a fixed tuple, a namedtuple, a struct — where "no layer set it" has one.
+- Rejected: refusing the pair.
   It is never silent, but it refuses the one spelling that clears a list and rebuilds it from the environment.
-- Precedent: RFC 6902 (JSON Patch) applies its operations in order to the document, so an operation after a `remove` sees the path removed: an `add` below it fails, its parent being gone, and nothing the document held there comes back. confarg differs only in what ops on nothing build, which is its own rule for a field no layer sets.
+
+Precedents: RFC 6902 (JSON Patch) applies its operations in order to the document, so an operation after a `remove` sees the path removed: an `add` below it fails, its parent being gone, and nothing the document held there comes back. confarg differs only in what ops on nothing build, which is its own rule for a field no layer sets.

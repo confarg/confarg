@@ -33,11 +33,11 @@ It is an environment variable a contributor must remember to export, so it does 
 
 ## The two fixes
 
-**(a) In the plugin.**
+(a) In the plugin.
 `pytest_markdown_console/runner.py` line 104 of the installed 0.0.1 calls `_run(command.cmd, cwd, shell=resolved_shell, capture_output=True, text=True, check=False, env=env)`; adding `encoding="utf-8"` there is the one-line fix, then a release and a bump of the pin in `pyproject.toml`.
 The plugin is the maintainer's own (author `confarg`), so this is the right place and the cost is a release.
 
-**(b) In this repository, before the plugin is fixed.**
+(b) In this repository, before the plugin is fixed.
 A root `conftest.py` (outside `tests/`, so it covers `examples/`, `docs/` and the README, and outside the published `examples/` tree) whose `pytest_configure` wraps the plugin's private `runner._run` to `kw.setdefault("encoding", "utf-8")`, guarded by an `ImportError` check so `-p no:markdown-console` leaves it inert.
 It was verified through an equivalent `-p` plugin: the five blocks pass under `PYTHONIOENCODING=utf-8` and in the plain environment.
 A test would run `runner._run(code, cwd, shell=sys.executable, capture_output=True, check=False)` with a child writing `"┐".encode()` to `sys.stderr.buffer` and assert `stderr == "┐"`; it fails today with `None`.

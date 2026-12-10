@@ -209,7 +209,7 @@ class _MixedRootAt(TypedAt):
         """Return *node* without its fields where *keys* holds the root key, without the root key where a field.
 
         An op stands beside either, as the locals do: it is no field, and the default layer
-        refuses it at the top of the root whichever layer wrote it (BUG-287).
+        refuses it at the top of the root whichever layer wrote it.
         """
         written = {k for k in keys if k not in _defaults.LOCALS_KEYS and not isinstance(k, ListOp)}
         if not written:

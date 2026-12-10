@@ -4,9 +4,8 @@
 """A parser, a command or an app holds one confarg target (BUG-273).
 
 ``populate_*`` records what it registered (the prefix, the sources) where the merge finds it,
-one record per parser, command or app; a second target's record overwrote the first's, so the
-first target's merge read the second's prefix and sources. A second target is refused; the
-same one populated again replaces its own record.
+one record per parser, command or app, so a second target's record would overwrite the first's.
+A second target is refused; the same one populated again replaces its own record.
 """
 
 from __future__ import annotations
@@ -89,7 +88,7 @@ def test_the_same_target_populated_again_is_accepted(make: Callable[[], Any], po
 
 
 def test_the_first_target_is_never_read_with_the_second_ones_record() -> None:
-    """Before the refusal, ``_Server``'s merge read ``_Db``'s prefix and refused ``--db.host`` as its own flag."""
+    """``_Server``'s merge reads its own prefix, never ``_Db``'s, which the refusal keeps off the parser."""
     parser = argparse.ArgumentParser()
     populate_parser(_Server, parser, cli_prefix="server", argv=[])
     with pytest.raises(ConfargError):

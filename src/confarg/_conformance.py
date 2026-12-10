@@ -228,7 +228,7 @@ def class_conforms(cls: type, proto: type) -> str | None:
 
 
 def class_satisfies(cls: type, target: type) -> bool:
-    """True if the class *cls* makes values of the class *target*: a subclass, or a concrete implementer of it.
+    """Return whether the class *cls* makes values of the class *target*: a subclass, or a concrete implementer of it.
 
     The one answer to "is this class a *target*?" before any instance exists: a ``type[X]``
     value, a class tag's bound, a bare class used as a factory. A Protocol *target* is answered

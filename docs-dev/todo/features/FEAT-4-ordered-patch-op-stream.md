@@ -9,8 +9,8 @@ needs_design: true  # the effort sizes the design pass; the implementation is no
 
 # FEAT-4 — An explicit ordered patch-op stream
 
-Vanilla and the adapters agree on collection patches structurally since REF-72: the adapters' CLI channel is the vanilla parse loop itself, so parity no longer motivates an explicit stream.
-What is left is whether patch operations should be an ordered stream of records, produced once and consumed by `build()`, rather than ops encoded into the merged dict's shape.
+Vanilla and the adapters agree on collection patches structurally: the adapters' CLI channel is the vanilla parse loop itself, so parity does not motivate an explicit stream.
+The question is whether patch operations should be an ordered stream of records, produced once and consumed by `build()`, rather than ops encoded into the merged dict's shape.
 See [cli-adapters/collection-patch-parity.md#collection-patch-parity](../../architecture/cli-adapters/collection-patch-parity.md#collection-patch-parity).
 
 [FEAT-23](FEAT-23-post-resolve-transform-layer.md) introduces an op record of its own for declared transforms.

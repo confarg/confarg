@@ -1,7 +1,7 @@
 # An expression reads a typed leaf as its object
 
-A leaf whose value is an object no configuration file holds — an `Enum` member, an instance of a registered leaf type (`Path` among them), a `Literal` member that is one — reaches the merged dict **as it was written**, on every channel, and an expression reads it **as its object**, wherever one type is certain.
-What an expression leaves behind is that object's **dump form**, never its `str()`.
+A leaf whose value is an object no configuration file holds — an `Enum` member, an instance of a registered leaf type (`Path` among them), a `Literal` member that is one — reaches the merged dict as it was written, on every channel, and an expression reads it as its object, wherever one type is certain.
+What an expression leaves behind is that object's dump form, never its `str()`.
 So the four places a value can come from agree:
 
 | `p: Path = Path("/a")`, `c: Color = Color.RED` (`RED = "red"`), set by | `merge()` holds | `"${c}@${p}"` | `${c == other}` | `${p / 'sub'}` |
@@ -11,24 +11,24 @@ So the four places a value can come from agree:
 | env `X_C=red` | `'red'` | `red@…` | `True` | — |
 | a file `c: red` | `'red'` | `red@…` | `True` | — |
 
-Before BUG-246, argv, env and the default delivered the object and a file the text, so the first three rows interpolated `Color.RED@\b` on Windows, `${c == 'red'}` flipped with the channel, and `${p / 'sub'}` failed from a file only.
-The channels disagreed on the **types they could reach**; fixing that, rather than patching each expression feature, is what makes every expression agree.
+Were argv, env and the default to deliver the object and a file the text, the first three rows would interpolate `Color.RED@\b` on Windows, `${c == 'red'}` would flip with the channel, and `${p / 'sub'}` would fail from a file only (BUG-246).
+Making the channels reach the same types, rather than patching each expression feature, is what makes every expression agree.
 
 ## How each stage carries it
 
-- **`merge()`** holds what was written.
+- `merge()` holds what was written.
   `_try_coerce` coerces a token eagerly only to a value a file holds natively — `bool`, `int`, `float`, `None`, a `Literal` over them (`_is_eagerly_coercible`); a token for a type whose value is an object (`_reads_as_object`) stays as typed, as a file's string stays as written ([token model](../types/token-model.md#a-leaf-reaches-the-merged-dict-as-written)).
   `merge()` stays a document: it reads back unchanged from its own dump.
-- **`build()` and `resolve()`** read the leaf as its object (`_typed_read.TypedReading`, the read hook they give `resolve_expressions`): the type at a position is the one the typed merge steps to (`TypedAt`, reading the tag or spec each node holds), and `_coerce.read_as_object` coerces the value there where that type, an optional included, is one `Enum`, registered or `Literal`-over-`Enum` type, or a number, a bool or `None`, whose value construction may convert too: a file's `1` at a `float` builds and reads `1.0` (BUG-154).
+- `build()` and `resolve()` read the leaf as its object (`_typed_read.TypedReading`, the read hook they give `resolve_expressions`): the type at a position is the one the typed merge steps to (`TypedAt`, reading the tag or spec each node holds), and `_coerce.read_as_object` coerces the value there where that type, an optional included, is one `Enum`, registered or `Literal`-over-`Enum` type, or a number, a bool or `None`, whose value construction may convert too: a file's `1` at a `float` builds and reads `1.0`.
   A union of several variants reads the value as the variant construction picks (`_construct.read_union_leaf`, the same ranked walk construction takes, a Callable variant skipped so the reading builds none): as the object, the number or the bool that variant builds, as written where it is `str`.
-  Until BUG-154 the walk stopped above the numbers, so `${x}` read the token `5` as `'5'` where `x: int | str` built `5`.
-  `Any` and a base with untagged subclasses keep the value as written, except a dict whose class key builds a registered leaf there, which reads as that leaf as it does at every position (BUG-283, [a tagged leaf reads as the leaf it builds](../expressions/values-and-references.md#a-tagged-leaf-reads-as-the-leaf-it-builds)).
-  Until BUG-230 a union kept it as written too, the rule `_try_coerce` applies to tokens, so `${a == b}` was `False` for an `a: str | Color` built as the member `b` holds; the merge cannot pick a variant, but the reading runs at `build()`, where construction can.
-  A value the type refuses is read as written, for construction to refuse; the reader never meets an expression yet to resolve, which the dependency graph orders before the read (BUG-311), so the literal `${...}` an escape resolves to reads as the object it builds (BUG-310).
+  Stopping above the numbers, the walk would read the token `5` as `'5'` where `x: int | str` builds `5` (BUG-154).
+  `Any` and a base with untagged subclasses keep the value as written, except a dict whose class key builds a registered leaf there, which reads as that leaf as it does at every position ([a tagged leaf reads as the leaf it builds](../expressions/values-and-references.md#a-tagged-leaf-reads-as-the-leaf-it-builds)).
+  Keeping a union's value as written, the rule `_try_coerce` applies to tokens, would make `${a == b}` `False` for an `a: str | Color` built as the member `b` holds; the merge cannot pick a variant, but the reading runs at `build()`, where construction can (BUG-230).
+  A value the type refuses is read as written, for construction to refuse; the reader never meets an expression yet to resolve, which the dependency graph orders before the read, so the literal `${...}` an escape resolves to reads as the object it builds.
   The reading applies on every read: a source's value, an earlier expression's result, every leaf of a subtree ([values and references](../expressions/values-and-references.md#a-typed-leaf-reads-as-its-object)).
-- **What an expression leaves** — a pure result, an interpolated piece, a computed subscript key — is its dump form (`_serialize.written_form`: an `Enum` member's value, a registered type's serializer).
+- What an expression leaves, a pure result, an interpolated piece, a computed subscript key, is its dump form (`_serialize.written_form`: an `Enum` member's value, a registered type's serializer).
   Beside what expressions produced, `resolve()` rewrites numbers alone ([a resolved number has its field's type](a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type)), so a source's `RED` comes out as `RED`, and its dict stays one a writer accepts.
-- **`dictexpr.resolve_expressions`** knows no type: without the hooks, called directly or by nothing that has a target, it reads and writes values as they are.
+- `dictexpr.resolve_expressions` knows no type: without the hooks, called directly or by nothing that has a target, it reads and writes values as they are.
   `from_dict()` resolves nothing.
 
 ## Why objects inside, dump form at the edges
@@ -40,22 +40,22 @@ There the object takes the form `dump()` writes, which is what a file holds and 
 
 ## Rejected
 
-- **Reading every leaf as written** ("file form" everywhere).
+- Reading every leaf as written ("file form" everywhere).
   No stage gains a type, but the value then depends on the spelling, not the meaning: `lvl: 1` and `lvl: LOW` compare differently, and `price: 9.99` computes while `price: '9.99'` repeats the string.
-- **Canonical text**: coerce, then hand the expression the dump form.
+- Canonical text: coerce, then hand the expression the dump form.
   Every spelling reads the same, but a type that dumps as a string computes as one, so `Decimal` arithmetic is silently string repetition everywhere.
-- **Objects, written with `str()`** (OmegaConf).
+- Objects, written with `str()` (OmegaConf).
   Simpler, but an interpolation writes `Color.RED` and the OS's separators, a pure `${c}` refuses to build a `str` field, and `resolve()` returns objects no writer accepts.
-- **Coercing a file's value during `merge()`** where a token is coerced (OmegaConf/Hydra, jsonargparse).
+- Coercing a file's value during `merge()` where a token is coerced (OmegaConf/Hydra, jsonargparse).
   It would converge too, but `merge()` would stop being "as written" for files, every registered coercer would run on every file's value, overridden ones included, and the merge — type-unaware by contract except to decide replace or refine ([merge build contract](../pipeline/merge-build-contract.md#merge-build-contract)) — would read the type for a second question.
-- **Recording it as an approved divergence.**
-  It contradicted `_try_coerce`'s own purpose, "consistent types regardless of source".
+- Recording it as an approved divergence.
+  It contradicts `_try_coerce`'s own purpose, "consistent types regardless of source".
 
 ## What it costs
 
 - A plain `Enum` member compares equal to nothing a configuration can spell: `${c == 'red'}` is `False` on every channel.
   Two enum fields compare; a `StrEnum` or an `IntEnum` compares with its value ([limitations](../limitations.md#expressions)).
-- An expression's result is text in the resolved data: `v: Any = "${c}"` builds `'red'`, as it did from a file, where argv and the default used to give the member.
+- An expression's result is text in the resolved data: `v: Any = "${c}"` builds `'red'` from every channel, not the member.
 - A registered type's coercer also runs when an expression reads its leaf, besides construction, and so does its constructor when the leaf is spelled by its class key and fields.
 - A subtree holding such a leaf is substituted as a copy, not as the live sub-dict ([values and references](../expressions/values-and-references.md#referencing-a-whole-subtree)).
 

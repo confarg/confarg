@@ -344,7 +344,7 @@ class TestBoolConvention:
 
 
 class TestHelp:
-    """Verify that --help triggers sys.exit and produces usable output."""
+    """--help triggers sys.exit and produces usable output."""
 
     def test_help_exits(self) -> None:
         """--help raises SystemExit (process would exit in real usage)."""

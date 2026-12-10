@@ -188,8 +188,8 @@ def _try_pinned_dict(data: Any) -> tuple[Any, Any] | None:
 def _refuse_unheld_cast(tp: Any, cast_tp: Any, path: FieldPath) -> None:
     """Refuse a pin whose type the field's type does not hold.
 
-    The construction half of the cast-admission rule: the CLI asks it at parse, so
-    only a pin the merge supplied by hand can reach it.
+    The construction half of the cast-admission rule: the CLI asks it at parse, so a pin
+    reaching it is a file's or one in a merged dict built by hand.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds
@@ -222,7 +222,7 @@ def _apply_carried_ops(data: MergeDict, tp: Any, what: str, path: FieldPath) -> 
     could grow or shrink, so an append with no base below it is refused, as the dict field
     refuses one; with a base it applies as the merge would have, and the list it leaves is
     checked against the arity like any other. A list delete is refused either way: a position
-    is unset in place (BUG-243). A dict holding no op is returned unchanged.
+    is unset in place. A dict holding no op is returned unchanged.
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#no-channel-types-an-op
@@ -244,9 +244,9 @@ def _lay_patch_over_positions(tp: Any, data: dict[Any, Any], path: FieldPath) ->
     The merge carries a positional list under ``ListOp.BASE`` beside a patch it
     cannot apply without the type, and the CLI's arity flag leaves one under its sub-flags.
     Each patch key is laid at the field whose position it names
-    (:func:`~confarg._types._fixed_position`), a name and an index alike (Q-1), two naming one
-    position refused (BUG-312); a key naming no position is kept as spelled, for construction
-    to refuse. A patch value refines what the base holds at its position, through the merge's
+    (:func:`~confarg._types._fixed_position`), a name and an index alike, two naming one
+    position refused; a key naming no position is kept as spelled, for construction to
+    refuse. A patch value refines what the base holds at its position, through the merge's
     own combiner.
 
     Dev Notes:
@@ -263,7 +263,7 @@ def _lay_patch_over_positions(tp: Any, data: dict[Any, Any], path: FieldPath) ->
         position = _fixed_position(tp, spelled)
         k = spelled if position is None else _position_key(tp, position)
         if isinstance(v, _DeleteSentinel):
-            laid.pop(k, None)  # the position is unset (BUG-243)
+            laid.pop(k, None)  # the position is unset
         elif k in laid:
             laid[k] = _merge_existing_value(laid[k], v, _spell_field_path((*path, k)), at.child(k, None, None))
         else:
@@ -298,7 +298,7 @@ def _construct_namedtuple(tp: Any, data: Any, path: FieldPath) -> Any:
     if isinstance(data, dict):
         # A name and an index each name a position, the fixed tuple's own resolver for both.
         positions = _indexed_dict_to_positions(tp, data, path, _spell_type(tp))
-        set_at = {i: v for i, v in positions.items() if not isinstance(v, _DeleteSentinel)}  # a delete unsets (BUG-243)
+        set_at = {i: v for i, v in positions.items() if not isinstance(v, _DeleteSentinel)}  # a delete unsets
 
         def position(i: int) -> Any:
             if i in set_at:
@@ -746,19 +746,11 @@ def _names_a_target(data: MergeDict, keys: Sequence[str]) -> bool:
 
 
 def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
-    """Construct a typed value from raw data.
+    """Construct a value of *tp* from *data*: a pin, a None *tp* takes and a typed call first, then by its shape.
 
-    Dispatches to specialized constructors based on the target type.
-
-    Args:
-        tp: The target type to construct.
-        data: The raw data to construct from.
-        path: Where *data* sits below the target, one segment per step (a field or dict
-            key by name, a sequence element by its integer index), which error messages
-            name; ``()`` is the target itself.
-
-    Returns:
-        The constructed value matching the target type.
+    *path* is where *data* sits below the target, one segment per step (a field or dict key by
+    name, a sequence element by its integer index), which error messages name; ``()`` is the
+    target itself.
 
     Raises:
         MissingFieldError: If a required dataclass field is missing.
@@ -811,20 +803,14 @@ def _indexed_dict_to_positions(
 
     Every key is read by :func:`~confarg._types._fixed_position`: an index as ``str()``
     writes one, or an integer, a negative one counting from the end, and a namedtuple's field
-    name. Two keys naming one position are refused: one value spells each position once
-    (BUG-312), a later write over another spelling being the merge's to reconcile (Q-1). A
-    delete at a position is returned as it is, for the caller to read as the position unset
-    (BUG-243).
-
-    Args:
-        tp: The fixed tuple or namedtuple type.
-        data: The keyed dict to normalise.
-        path: The construction path, which error messages name.
-        what: Human-readable description of the target type for error messages.
+    name. Two keys naming one position are refused: one value spells each position once, a
+    later write over another spelling being the merge's to reconcile. A delete at a position
+    is returned as it is, for the caller to read as the position unset. *what* spells the type
+    for error messages.
 
     Raises:
-        TypeCoercionError: on a key spelling one of the reserved list ops (``_merge.MERGE_OP_KEYS``
-            — a marker, never the plain string, is the op), on an index out of range, or on a key
+        TypeCoercionError: On a key spelling one of the reserved list ops (``_merge.MERGE_OP_KEYS``
+            -- a marker, never the plain string, is the op), on an index out of range, or on a key
             naming no position (an unknown field of a namedtuple).
 
     Dev Notes:
@@ -864,7 +850,7 @@ def _read_index_keys(
     The one reader of an index-keyed dict, for a list and a fixed-length sequence alike. A key
     is read by *position*, the kind's own rule: a fixed-length sequence's
     :func:`~confarg._types._fixed_position`, a list's :func:`~confarg._types._spelled_position`,
-    which reads an index as ``str()`` writes one as the fixed-length rule does (Q-11).
+    which reads an index as ``str()`` writes one as the fixed-length rule does.
     A key it reads as none is returned in the second list, for the caller to refuse in its own
     words. With a *length*, a key that spells an index past it is refused here.
 
@@ -903,7 +889,7 @@ def _refuse_a_position_spelled_twice(
     position: Callable[[Any], int | None],
     field_names: Sequence[str] | None = None,
 ) -> None:
-    """Refuse *data*, the index-keyed form of the sequence *what*, if two of its keys name one position (BUG-312).
+    """Refuse *data*, the index-keyed form of the sequence *what*, if two of its keys name one position.
 
     A position is read by *position*, the kind's own rule (:func:`_fixed_position` for a
     fixed-length sequence, as the merge reads it; :func:`~confarg._types._spelled_position` for
@@ -926,7 +912,7 @@ def _call_struct(tp: Any, members: dict[str, Any], path: FieldPath) -> Any:
     """Call the struct *tp* at *path* with its *members*, keyed by parameter name.
 
     They are passed as :meth:`~confarg._types._CallShape.arguments` decides, as a ``bind:``
-    or ``call:`` passes its arguments: a positional-only parameter by position (BUG-152), the
+    or ``call:`` passes its arguments: a positional-only parameter by position, the
     ``*args`` list after the positional ones, the ``**kwargs`` mapping among the keywords.
 
     Raises:
@@ -956,7 +942,7 @@ def builds_from_nothing(tp: Any) -> bool:
     which ``{}`` does not build either, nor a class reaching itself that way, whose build would
     not end. Construction builds such a field, the default layer lays its class's defaults
     there, and the union's struct match reads it as optional (:func:`_struct_needs`), so the
-    three give one answer (BUG-304).
+    three give one answer.
 
     It reads the constructor's defaults, which is a guess: a class whose empty call refuses
     all the same reads as missing once construction calls it (:func:`build_from_nothing`).
@@ -1028,12 +1014,12 @@ def _construct_named(cls: Any, data: MergeDict, path: FieldPath, naming: _Naming
     """Build exactly the class *cls* a tag or an opener named, from the keys *data* holds beside it.
 
     The one constructor of a named class. A Protocol class is refused before anything is called,
-    since no key can make one buildable (BUG-296), and so is a class whose constructor is a
+    since no key can make one buildable, and so is a class whose constructor is a
     Protocol's stub ``__init__``, which type checkers refuse to call. A class that is no struct is built as
     :func:`construct` builds it. A tag key in *data* would name a second class, so it is refused
     as an unknown field, unless *cls* declares a field of that spelling; a tag's own key never
     reaches here, its caller having taken it out. With no key, the class builds from nothing,
-    and its refusal is a coercion naming it (:func:`build_from_nothing`, BUG-213, BUG-215).
+    and its refusal is a coercion naming it (:func:`build_from_nothing`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/class-names-the-type-it-builds.md#class-names-the-type-it-builds
@@ -1062,7 +1048,7 @@ def _construct_struct(tp: Any, data: MergeDict, path: FieldPath) -> Any:
     """Construct a dataclass or plain-class instance from a dict of raw data.
 
     Every key of *data* is a field: a tag-shaped key *tp* declares no field for is refused as
-    any unknown key is, its caller having taken out a key it read as the tag (BUG-303).
+    any unknown key is, its caller having taken out a key it read as the tag.
     """
     flds = _struct_fields(tp)
     defs = _struct_defaults(tp)
@@ -1097,18 +1083,14 @@ _OMITTED: Any = object()
 
 
 def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
-    """Build a list of constructed items from sequence-like raw data.
+    """Return each item of *data* built as *et*: a list, a set, a tuple, or a dict of list ops or index keys.
 
-    Args:
-        et: The element type to construct each item as.
-        data: The raw data (list, set, frozenset, tuple, or dict with integer keys).
-        path: The construction path, which error messages name.
-
-    Returns:
-        A list of constructed items.
+    A dict of list ops applies them over the base it carries, or over an empty list.
 
     Raises:
-        TypeCoercionError: If data is not a sequence or dict with integer keys.
+        TypeCoercionError: If *data* is none of these, an index key is no index or is spelled
+            twice, an index holds a node delete, or a delete, a negative index or a gap the item
+            type takes no ``None`` in needs a base list *data* does not carry.
     """
     if isinstance(data, list | set | frozenset | tuple):
         return _each_item(et, data, path)
@@ -1169,20 +1151,15 @@ def _each_item(et: Any, values: Iterable[Any], path: FieldPath) -> list[Any]:
 
 
 def _construct_tuple(tp: Any, data: Any, path: FieldPath) -> tuple[Any, ...]:
-    """Construct a tuple from raw data.
+    """Construct a fixed or a variable-length (``tuple[X, ...]``) tuple from a list, a tuple or an index-keyed dict.
 
-    Handles both fixed-length and variable-length (tuple[X, ...]) tuples.
-
-    Args:
-        tp: The tuple type.
-        data: The raw data (list, tuple, or dict with integer keys).
-        path: The construction path, which error messages name.
-
-    Returns:
-        The constructed tuple.
+    A variable-length tuple reads what a list does (:func:`_build_items`).
 
     Raises:
-        TypeCoercionError: If data cannot be interpreted as a sequence.
+        TypeCoercionError: If *data* is none of these, or a fixed tuple's is longer than it, or
+            shorter where a position left out takes no ``None``.
+        MissingFieldError: If an index-keyed dict leaves unset a position that takes no ``None``
+            and has no default.
     """
     tt = _tuple_types(tp)
     if tt is None:
@@ -1230,7 +1207,7 @@ def _patched_positions(tp: Any, tt: Sequence[Any], data: MergeDict, path: FieldP
     at = _merge_at(tp)
     for i, v in _indexed_dict_to_positions(tp, patches, path, _spell_type(tp)).items():
         if isinstance(v, _DeleteSentinel):
-            seq[i] = _UNSET  # the position is unset (BUG-243)
+            seq[i] = _UNSET  # the position is unset
         elif i < len(base_seq):
             seq[i] = _merge_existing_value(seq[i], v, _spell_field_path((*path, i)), at.child(str(i), None, None))
         else:
@@ -1255,8 +1232,7 @@ def unset_position(tp: Any, i: int) -> Any:
 
     A namedtuple field's class default, and a fixed tuple's ``None`` where its type takes
     ``None``; elsewhere the position is a missing field. The one answer construction and the
-    default layer share, which lays it so that a reference reads what the field builds to
-    (BUG-243).
+    default layer share, which lays it so that a reference reads what the field builds to.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-fixed-length-delete-unsets-a-position.md#a-fixed-length-delete-unsets-a-position
@@ -1268,19 +1244,11 @@ def unset_position(tp: Any, i: int) -> Any:
 
 
 def _construct_dict(tp: Any, data: Any, path: FieldPath) -> dict[Any, Any]:
-    """Construct a typed dict from raw data.
-
-    Args:
-        tp: The dict type (e.g. dict[str, int]).
-        data: The raw data dict.
-        path: The construction path, which error messages name.
-
-    Returns:
-        The constructed dict with coerced keys and constructed values.
+    """Construct the dict type *tp* (``dict[str, int]``) from *data*, each key read and each value built.
 
     Raises:
         TypeCoercionError: If data is not a dict, holds a list op the merge recorded, or holds
-            two keys the dict reads as one (:meth:`~confarg._merge.MergeAt.key_identity`, BUG-312).
+            two keys the dict reads as one (:meth:`~confarg._merge.MergeAt.key_identity`).
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#one-value-holds-each-key-once
@@ -1323,7 +1291,7 @@ def _refuse_keys_read_as_one(
     *reading* says what the first such keys are, for the message, and *what* spells the type,
     asked only for one. One value holds each key once: the merge carries every spelling a
     source wrote, and only construction would keep one of them, so no entry is dropped for
-    another (BUG-312).
+    another.
 
     Raises:
         TypeCoercionError: Naming every spelling of the first key spelled twice.
@@ -1394,7 +1362,7 @@ def _first_that_builds(candidates: Sequence[Any], build: Callable[[Any], Any], r
     The one walk that tries candidates in turn: a candidate's refusal is kept in *refusals*
     and the next is tried, but an ambiguity met building one ends the walk, raised as itself,
     as the union's own position raises it, so no later candidate takes a value an earlier one
-    could not tell apart (BUG-288).
+    could not tell apart.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#an-ambiguity-met-inside-a-variant-ends-the-walk
@@ -1710,8 +1678,8 @@ def _construct_union_leaf(
     (:func:`_instance_variant`).
     An ``Any`` variant is the last rung: it takes what every other variant refused. A value no
     variant accepts fails naming the whole union and, on a line each, the reason of each variant
-    that says more than that (FEAT-46), the struct variants' already in *refusals*; for a
-    token, the refusal also says how to pass ``None`` (BUG-162).
+    that says more than that, the struct variants' already in *refusals*; for a token, the
+    refusal also says how to pass ``None``.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#an-optional-field-fails-as-its-variant
@@ -1738,7 +1706,7 @@ def _construct_union_leaf(
 
     # A lone value (e.g. `--input hello` for `bool | list[str]`) that no scalar variant
     # accepts becomes a one-element list. Only a _UnionSeqText gets this fallback: its item is
-    # a token when the value is one, and the value resolution computed otherwise (BUG-366).
+    # a token when the value is one, and the value resolution computed otherwise.
     if isinstance(data, _UnionSeqText):
         item = _StrToken(data) if isinstance(data, _StrToken) else str(data)
         result = _try_coll_variants(coll_vars, [item], path, refusals)
@@ -1753,7 +1721,7 @@ def _construct_union_leaf(
         # A patch the merge deferred with its base ({__base__: base, **patch}) is a sequence
         # patch; every variant refused it above, so the first sequence variant tried has its
         # own refusal name the key it cannot place, where printing *data* would show the
-        # merge's internal base key (BUG-200).
+        # merge's internal base key.
         seq_var = next((v for v in (*fixed_vars, *coll_vars) if _is_seq_variant(v)), None)
         if seq_var is not None:
             construct(seq_var, data, path=path)
@@ -1797,23 +1765,13 @@ def _variant_reasons(non_none: list[Any], refusals: _Refusals, data: Any, path: 
 
 
 def _construct_union(tp: Any, data: Any, path: FieldPath) -> Any:
-    """Construct a value for a Union type.
+    """Construct a value of the union *tp*: by its tag, as a spec, by its struct variants' fields, else by its leaves.
 
-    Tries tag-based disambiguation, structural disambiguation for struct
-    (dataclass or plain-class) variants, and finally leaf coercion in order.
-    A tag-shaped key is the tag only where the union reads it as one
-    (:func:`tag_reading`): not where a variant that reads a dict holds it as
-    data. A ``None`` reaching here is no
-    value the union holds outright, :func:`construct` having taken it where the
-    union counts ``None``, so it meets the variants as any value does (BUG-298).
-
-    Args:
-        tp: The Union type.
-        data: The raw data.
-        path: The construction path, which error messages name.
-
-    Returns:
-        The constructed value matching one of the Union variants.
+    A tag-shaped key is the tag only where the union reads it as one (:func:`tag_reading`),
+    not where a variant that reads a dict holds it as data. A dict a variant reads as a spec
+    is built by it (:func:`spec_reading_variant`). A ``None`` reaching here is no value the
+    union holds outright, :func:`construct` having taken it where the union counts ``None``,
+    so it meets the variants as any value does.
 
     Raises:
         AmbiguousUnionError: If multiple dataclass variants match structurally.
@@ -1913,18 +1871,7 @@ _SCALAR_MATCHES: dict[type, Any] = {
 
 
 def _value_matches_type(value: Any, tp: Any) -> bool:
-    """Check if a raw value could match the target type structurally.
-
-    Used during union disambiguation to test whether a value is compatible
-    with a candidate type.
-
-    Args:
-        value: The raw value to check.
-        tp: The candidate type.
-
-    Returns:
-        True if the value could plausibly be coerced to the target type.
-    """
+    """Return whether *value* could be one of the candidate type *tp* of a union: True for a type it does not test."""
     tp = _resolve_type(tp)
     if value is None:
         return _allows_none(tp)

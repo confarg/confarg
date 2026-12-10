@@ -3,13 +3,10 @@
 
 """Machinery shared by the click and typer adapters.
 
-Typer vendors its own copy of click, so its command, context, option and choice
-classes are unrelated to the real click ones even though the APIs match.  Everything
-that does not name one of those classes lives here, and each adapter supplies only
-the classes its framework spells differently.
-
-This package imports neither click nor typer, so importing one adapter does not drag
-the other's dependency in.
+Typer vendors its own copy of click, so its command, context, option and choice classes are
+unrelated to click's, though their APIs match. Everything that names none of those classes
+lives here, and each adapter supplies the classes its framework spells differently. The
+package imports neither click nor typer, so one adapter does not import the other's framework.
 
 Dev Notes:
     docs-dev/architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam

@@ -44,13 +44,13 @@ tyro.cli(main)
 
 ## Open points for the design pass
 
-1. **The API shape.** tyro has no app object to populate, so the register/merge/build triple collapses into one annotation, the way cyclopts' `merge_app` already absorbs the parse ([the quartet](../../architecture/cli-adapters/model.md#the-quartet)).
+1. The API shape. tyro has no app object to populate, so the register/merge/build triple collapses into one annotation, the way cyclopts' `merge_app` already absorbs the parse ([the quartet](../../architecture/cli-adapters/model.md#the-quartet)).
    It is open where `merge_*` (the raw dict) lives, and how `MergeOptions` reach the constructor.
-2. **The argv handover.**
+2. The argv handover.
    `constructor_factory` runs inside `tyro.cli` but cannot see its `args=`, so it defaults to `sys.argv[1:]`.
    An explicit argv needs a confarg wrapper around `tyro.cli` or a context variable.
    The constraint is the one [limitations](../../architecture/limitations.md#cli-front-ends) already states for every adapter.
-3. **`_` and `-` are one delimiter in tyro, always.**
+3. `_` and `-` are one delimiter in tyro, always.
    - tyro registers a name segment by segment but normalizes the typed token as one string.
      A segment that starts with `_` after a dot, or ends with `_` before one, is therefore registered and then refused: `--f.args._k`, `--db._secret`, `--d.a_.b`.
      A plain nested dataclass with a field `_x` hits it too, on both backends.
@@ -63,7 +63,7 @@ tyro.cli(main)
      The adapter needs to check the spelling before tyro parses.
    - Two dict keys that differ only by `_` and `-`, both typed, crash tyro with `AssertionError: Name conflict`.
      The adapter has to dedupe by normalized name.
-4. **Divergences to put to the maintainer** ([feature design](../../architecture/invariants.md#cross-channel-parity)):
+4. Divergences to put to the maintainer ([feature design](../../architecture/invariants.md#cross-channel-parity)):
    - tyro has no hide-but-accept flag, since `tyro.conf.Suppress` also removes the flag from parsing.
      The [hidden index spellings](../../architecture/design-decisions/index-spellings-are-hidden-from-help.md#index-spellings-are-hidden-from-help) would either show in `--help` or register only when argv types them.
    - Completion: `--tyro-write-completion` writes a static script, so dynamic flags and `FlagSpec.completer` never complete.

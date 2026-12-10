@@ -13,7 +13,7 @@ needs_design: true  # the choice below is the maintainer's; the work after it is
 # REF-41 — Keep the click and typer docstrings literal, or assign them from a template
 
 What the pair `cli/{click,typer}/_context.py` still duplicates is docstring prose only (the `_completion.py` pair went with BUG-359).
-Every body is a one-line forward to the shared layer (`_clicklike.merge_from_ctx`, `construct_from_ctx`), and the one difference in *code* is the annotation (`click.Context` against `typer.Context`), which stays per framework so the narrowing type is not lost.
+Every body is a one-line forward to the shared layer (`_clicklike.merge_from_ctx`, `construct_from_ctx`), and the one difference in code is the annotation (`click.Context` against `typer.Context`), which stays per framework so the narrowing type is not lost.
 The invariant that "anything both adapters need lives in `cli/_clicklike/`" ([invariants.md#fragile-couplings](../../architecture/invariants.md#fragile-couplings)) is met by the code; the question is whether it extends to the prose, which differs by a framework's name (`click.get_current_context` against "declare it as a parameter", "Click" against "Typer").
 
 Sharing the prose means assigning `__doc__` at runtime from a template, in each of the two modules.
@@ -26,9 +26,9 @@ What it leaves alone: `help()`, `tests/cli/test_public_docstrings.py` (it reads 
 
 Options:
 
-- **(a) Runtime templates.**
+- (a) Runtime templates.
   The prose written once per pair, assigned with the framework's names filled in; the costs above, for about 100 lines of docstrings saved.
-- **(b) Keep the literal docstrings**, and close the ticket with a `Rejected:` paragraph in [clicklike-seam.md](../../architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam) saying the prose is the part each framework's reader sees, and that a template would trade it for the costs above.
+- (b) Keep the literal docstrings, and close the ticket with a `Rejected:` paragraph in [clicklike-seam.md](../../architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam) saying the prose is the part each framework's reader sees, and that a template would trade it for the costs above.
 
 Precedent: pandas' `@doc` decorator fills a shared template into docstrings at import time, at the same costs (read in its source, not run here).
 

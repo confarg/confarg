@@ -419,8 +419,8 @@ class TestRegisteredLeafInStructUnion:
     """A registered leaf never competes with structs for structural matching.
 
     ``UUID`` is a struct by introspection — every ``__init__`` parameter has a
-    default — so a ``Release | UUID`` field used to see two struct variants and
-    refuse to pick one, even though only ``Release`` is really a struct.
+    default — so a ``Release | UUID`` field must not see two struct variants and
+    refuse to pick one: only ``Release`` is really a struct.
     """
 
     def test_struct_variant_wins_an_untagged_dict(self) -> None:
@@ -509,7 +509,7 @@ class TestRegisteredLeafIsNotAutoBuilt:
         """A missing required leaf field is a MissingFieldError, not a stdlib TypeError.
 
         Every ``UUID.__init__`` parameter has a default, so the "struct with
-        all-default fields is built from {}" shortcut used to call ``UUID()`` and
+        all-default fields is built from {}" shortcut would call ``UUID()`` and
         let its own ``TypeError`` escape ``build()``.
         """
         with pytest.raises(MissingFieldError, match="id"):
@@ -518,9 +518,8 @@ class TestRegisteredLeafIsNotAutoBuilt:
     def test_leaf_typed_field_disambiguates_a_struct_union(self) -> None:
         """A value the leaf accepts picks the variant that holds it.
 
-        Structural refinement asked whether the value was a valid *dict* for
-        ``UUID``'s fields; a UUID string is not, so the variant lost a comparison
-        it should have won and the union came out ambiguous.
+        A UUID string is no valid dict for ``UUID``'s fields, yet the variant holds it, so the
+        union is not ambiguous.
         """
         assert construct(_Ident | _Serial, {"id": _StrToken(_UUID_STR), "n": 1}) == _Ident(id=_UUID_OBJ, n=1)
 

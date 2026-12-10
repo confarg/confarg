@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests targeting previously uncovered lines across confarg modules."""
+"""Tests of lines across confarg modules that no other test covers."""
 
 from __future__ import annotations
 
@@ -389,7 +389,7 @@ class TestCallableEdgeCases:
         assert _instance_method_owner("len") is None
 
     def test_instance_method_owner_of_a_builtin_method(self) -> None:
-        """A method a C class defines is no function, so it is used unbound, as it always was."""
+        """A method a C class defines is no function, so it is used unbound."""
         assert _instance_method_owner("str.upper") is None
 
     def test_resolve_spec_already_callable(self) -> None:
@@ -1636,7 +1636,7 @@ class TestCallableGaps:
         assert result["x"] == "hello"
 
     def test_resolve_bind_kwargs_non_scalar_type_constructs(self) -> None:
-        """_resolve_bind_kwargs now constructs non-scalar-annotated params via the canonical route."""
+        """_resolve_bind_kwargs constructs non-scalar-annotated params via the canonical route."""
 
         def fn(name: str) -> None:
             pass

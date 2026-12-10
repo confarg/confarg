@@ -2,7 +2,7 @@
 
 **Drafted:** 2026-10-28 · **Status:** approved · **Tickets:** [FEAT-59](../features/FEAT-59-a-protocol-scalars-satisfy-reads-as-their-union.md), BUG-299 (landed) · **Builds on:** [FEAT-57's conformance, landed](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members) · **Amended:** 2026-11-02, BUG-298 landed: a union without `None` refuses a file's `null`, so `ratio: SupportsFloat` refuses it from the start
 
-Under FEAT-57 a Protocol field takes its value through the `class:` tag only ([a Protocol takes no plain value, for now](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-takes-no-plain-value-for-now)), so a field typed by a Protocol that a plain value satisfies cannot be given one:
+Under FEAT-57 a Protocol field takes its value through the `class:` tag only ([a Protocol takes no plain value](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-takes-no-plain-value)), so a field typed by a Protocol that a plain value satisfies cannot be given one:
 
 ```python
 from typing import SupportsFloat

@@ -222,7 +222,7 @@ def _member(cls: type, key: str) -> Any:
     """Return the type the class *cls* builds its member *key* as, :attr:`Named.REFUSED` when it declares none.
 
     The members are the named class's own: construction builds that class, not a subclass of
-    it, so a name only its subclasses declare is refused as a sibling's is (BUG-360).
+    it, so a name only its subclasses declare is refused as a sibling's is.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone

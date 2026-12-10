@@ -108,27 +108,27 @@ class TestIsPlainClass:
     """Tests for the _is_plain_class helper."""
 
     def test_plain_class_detected(self) -> None:
-        """Test that a plain class is detected as such."""
+        """A plain class is detected as such."""
         assert _is_plain_class(Transform)
 
     def test_dataclass_not_plain(self) -> None:
-        """Test that a dataclass is not considered a plain class."""
+        """A dataclass is not considered a plain class."""
         assert not _is_plain_class(TrainingConfig)
 
     def test_str_not_plain(self) -> None:
-        """Test that str is not considered a plain class."""
+        """Str is not considered a plain class."""
         assert not _is_plain_class(str)
 
     def test_int_not_plain(self) -> None:
-        """Test that int is not considered a plain class."""
+        """Int is not considered a plain class."""
         assert not _is_plain_class(int)
 
     def test_list_not_plain(self) -> None:
-        """Test that list is not considered a plain class."""
+        """List is not considered a plain class."""
         assert not _is_plain_class(list)
 
     def test_enum_not_plain(self) -> None:
-        """Test that an Enum subclass is not considered a plain class."""
+        """An Enum subclass is not considered a plain class."""
 
         class Color(enum.Enum):
             RED = 1
@@ -136,7 +136,7 @@ class TestIsPlainClass:
         assert not _is_plain_class(Color)
 
     def test_path_not_plain(self) -> None:
-        """Test that pathlib.Path is not considered a plain class."""
+        """pathlib.Path is not considered a plain class."""
         assert not _is_plain_class(Path)
 
 
@@ -144,12 +144,12 @@ class TestInitFields:
     """Tests for the _init_fields helper."""
 
     def test_random_crop_fields(self) -> None:
-        """Test that RandomCrop __init__ fields are extracted correctly."""
+        """RandomCrop __init__ fields are extracted correctly."""
         fields = _init_fields(RandomCrop)
         assert set(fields) == {"height", "width", "p"}
 
     def test_compose_fields(self) -> None:
-        """Test that Compose __init__ fields are extracted correctly."""
+        """Compose __init__ fields are extracted correctly."""
         fields = _init_fields(Compose)
         assert set(fields) == {"transforms", "p"}
 
@@ -158,17 +158,17 @@ class TestInitDefaults:
     """Tests for the _init_defaults helper."""
 
     def test_random_crop_defaults(self) -> None:
-        """Test that RandomCrop __init__ defaults are extracted correctly."""
+        """RandomCrop __init__ defaults are extracted correctly."""
         defs = _init_defaults(RandomCrop)
         assert defs == {"p": 1.0}
 
     def test_horizontal_flip_defaults(self) -> None:
-        """Test that HorizontalFlip __init__ defaults are extracted correctly."""
+        """HorizontalFlip __init__ defaults are extracted correctly."""
         defs = _init_defaults(HorizontalFlip)
         assert defs == {"p": 0.5}
 
     def test_compose_defaults(self) -> None:
-        """Test that Compose __init__ defaults are extracted correctly."""
+        """Compose __init__ defaults are extracted correctly."""
         defs = _init_defaults(Compose)
         assert defs == {"p": 1.0}
 
@@ -182,7 +182,7 @@ class TestPlainClassConstruction:
     """Tests for constructing plain classes via from_dict."""
 
     def test_construct_simple(self) -> None:
-        """Test that a simple plain class is constructed correctly via from_dict."""
+        """A simple plain class is constructed correctly via from_dict."""
         result = confarg.build(
             TrainingConfig,
             {"epochs": 5, "transform": {"height": 256, "width": 256, "class": "tests.test_plain_classes.RandomCrop"}},
@@ -192,7 +192,7 @@ class TestPlainClassConstruction:
         assert result.transform.width == 256
 
     def test_construct_uses_default(self) -> None:
-        """Test that default parameter values are used when not provided."""
+        """Default parameter values are used when not provided."""
         result = confarg.build(
             TrainingConfig,
             {"epochs": 5, "transform": {"class": "tests.test_plain_classes.HorizontalFlip"}},
@@ -201,7 +201,7 @@ class TestPlainClassConstruction:
         assert result.transform.p == pytest.approx(0.5)
 
     def test_construct_nested_compose(self) -> None:
-        """Test that a nested Compose with multiple transforms is constructed correctly."""
+        """A nested Compose with multiple transforms is constructed correctly."""
         data = {
             "epochs": 3,
             "transform": {
@@ -220,7 +220,7 @@ class TestPlainClassConstruction:
         assert result.transform.transforms[1].p == pytest.approx(0.3)
 
     def test_construct_union_disambiguation(self) -> None:
-        """Test that a union type is disambiguated via the class tag in from_dict."""
+        """A union type is disambiguated via the class tag in from_dict."""
         result = confarg.build(
             UnionConfig,
             {"transform": {"class": "tests.test_plain_classes.HorizontalFlip", "p": 0.2}},
@@ -229,7 +229,7 @@ class TestPlainClassConstruction:
         assert result.transform.p == pytest.approx(0.2)
 
     def test_unknown_field_raises(self) -> None:
-        """Test that an unknown field in the dict raises TypeCoercionError."""
+        """An unknown field in the dict raises TypeCoercionError."""
         with pytest.raises(confarg.exceptions.TypeCoercionError):
             confarg.build(
                 TrainingConfig,
@@ -237,7 +237,7 @@ class TestPlainClassConstruction:
             )
 
     def test_missing_required_field_raises(self) -> None:
-        """Test that a missing required field raises ConfargError."""
+        """A missing required field raises ConfargError."""
         with pytest.raises(confarg.exceptions.ConfargError):
             confarg.build(
                 TrainingConfig,
@@ -254,21 +254,21 @@ class TestPlainClassSerialization:
     """Tests for serializing plain classes via dump."""
 
     def test_serialize_simple(self) -> None:
-        """Test that a simple plain class is serialized to a dict correctly."""
+        """A simple plain class is serialized to a dict correctly."""
         cfg = TrainingConfig(epochs=5, transform=RandomCrop(height=256, width=256))
         result = confarg.dump(cfg)
         assert result["transform"]["height"] == 256
         assert result["transform"]["width"] == 256
 
     def test_serialize_subclass_emits_tag(self) -> None:
-        """Test that a subclass instance is serialized with a class tag."""
+        """A subclass instance is serialized with a class tag."""
         cfg = TrainingConfig(epochs=5, transform=HorizontalFlip(p=0.4))
         result = confarg.dump(cfg)
         assert result["transform"]["class"] == "tests.test_plain_classes.HorizontalFlip"
         assert result["transform"]["p"] == pytest.approx(0.4)
 
     def test_roundtrip(self) -> None:
-        """Test that a plain class serializes and deserializes back to the same object."""
+        """A plain class serializes and deserializes back to the same object."""
         cfg = TrainingConfig(epochs=7, transform=RandomCrop(height=64, width=64, p=0.9))
         serialized = confarg.dump(cfg)
         restored = confarg.build(TrainingConfig, serialized)
@@ -308,7 +308,7 @@ class TestPlainClassCli:
     """Tests for CLI integration with plain classes."""
 
     def test_cli_leaf_param(self) -> None:
-        """Test that CLI args correctly set plain class parameters."""
+        """CLI args correctly set plain class parameters."""
         result = confarg.load(
             TrainingConfig,
             argv=[
@@ -335,7 +335,7 @@ class TestPlainClassEnv:
     """Tests for env var integration with plain classes."""
 
     def test_env_leaf_param(self) -> None:
-        """Test that env vars correctly set plain class parameters."""
+        """Env vars correctly set plain class parameters."""
         result = confarg.load(
             TrainingConfig,
             argv=["--epochs", "2"],
@@ -443,32 +443,32 @@ class TestAbstractCollectionTypes:
     """Tests for abstract collection types (Sequence, Mapping, etc.) in plain class __init__."""
 
     def test_sequence_param(self) -> None:
-        """Test that Sequence[str] param is constructed from a list."""
+        """Sequence[str] param is constructed from a list."""
         result = confarg.from_dict(ItemHolder, {"items": ["a", "b", "c"]})
         assert result.items == ["a", "b", "c"]
 
     def test_mutable_sequence_param(self) -> None:
-        """Test that MutableSequence[int] param is constructed from a list."""
+        """MutableSequence[int] param is constructed from a list."""
         result = confarg.from_dict(MutableHolder, {"items": [1, 2, 3]})
         assert result.items == [1, 2, 3]
 
     def test_iterable_param(self) -> None:
-        """Test that Iterable[float] param is constructed from a list."""
+        """Iterable[float] param is constructed from a list."""
         result = confarg.from_dict(IterableHolder, {"items": [1.0, 2.5]})
         assert result.items == [1.0, 2.5]
 
     def test_mapping_param(self) -> None:
-        """Test that Mapping[str, int] param is constructed from a dict."""
+        """Mapping[str, int] param is constructed from a dict."""
         result = confarg.from_dict(MappingHolder, {"data": {"x": 1, "y": 2}})
         assert result.data == {"x": 1, "y": 2}
 
     def test_mutable_mapping_param(self) -> None:
-        """Test that MutableMapping[str, str] param is constructed from a dict."""
+        """MutableMapping[str, str] param is constructed from a dict."""
         result = confarg.from_dict(MutableMappingHolder, {"data": {"k": "v"}})
         assert result.data == {"k": "v"}
 
     def test_sequence_in_nested_plain_class(self) -> None:
-        """Test that Sequence fields work in a plain class nested inside a dataclass."""
+        """Sequence fields work in a plain class nested inside a dataclass."""
         result = confarg.from_dict(
             AbstractCollectionConfig,
             {"holder": {"items": ["x", "y"]}},
@@ -481,8 +481,8 @@ class TestAnyIsNotAPlainClass:
     """``typing.Any`` must never be mistaken for a plain class / struct.
 
     Since Python 3.11 ``typing.Any`` is a subclassable class, so it otherwise slips
-    through ``_is_plain_class``. That made env treat an ``Any`` field as a struct and
-    JSON-parse brace values while the CLI kept them as strings.
+    through ``_is_plain_class``. Read as a struct, an ``Any`` field would have env
+    JSON-parse brace values the CLI keeps as strings.
     """
 
     def test_any_is_not_a_plain_class(self) -> None:

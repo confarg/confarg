@@ -10,7 +10,7 @@ following value is interpreted, bypassing the type-directed "magic":
   union "stealing rule").
 - ``.json`` — parse the value as JSON, storing the decoded structure raw, as data.
 
-This module defines *which* names are casts, *what value* each produces, whether the field's
+This module defines which names are casts, what value each produces, whether the field's
 type admits the cast at all (:func:`holds_the_cast` — a cast names one of the types the field
 itself holds), and how the objects a root ``json`` cast decodes fold in under the fields
 (:func:`fold_root_json`). Whether a trailing segment is a cast at all (vs. a real field of the
@@ -117,8 +117,8 @@ def resolve_forced_value(cast_name: str, raw: str, *, flag: str = "", at: Sequen
         The cast dict for scalar casts, or the decoded JSON value for ``json``.
 
     Raises:
-        ConfargError: If ``cast_name`` is ``json`` and ``raw`` is not valid JSON, or holds a
-            key confarg reserves.
+        ConfargError: If ``cast_name`` is ``json`` and ``raw`` is not valid JSON, or
+            :func:`decode_json` refuses its value.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#force-casts
@@ -177,9 +177,9 @@ def fold_root_json(data: MergeDict, root_json: list[MergeDict], root: MergeAt) -
 
     The one fold every channel's root cast goes through -- vanilla's ``--json``, the
     adapters' and the environment's ``<PREFIX>JSON``: the fields *data* holds refine the
-    injected objects, and of several objects the later wins.  The objects and the fields
+    injected objects, and of several objects the later wins. The objects and the fields
     are one source, so a field's delete stays in the result and deletes in the layers below
-    as well.  Only the objects :func:`root_cast_folds` folds are here; a root set whole is
+    as well. Only the objects :func:`root_cast_folds` folds are here; a root set whole is
     written the value itself, by each channel's own rule.
 
     Args:

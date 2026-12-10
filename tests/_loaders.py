@@ -24,7 +24,7 @@ List-field CLI syntax differs between loaders:
 
 This difference is intentional and must be visible in tests: write separate
 test functions for each convention rather than hiding the difference. It is a
-difference of *spelling* only -- repeating such a flag accumulates its tokens on
+difference of spelling only -- repeating such a flag accumulates its tokens on
 every loader, so that belongs to ``loader`` and not to ``REPEATED_FLAG_LOADERS``
 (docs-dev/architecture/testing.md#list-syntax-split).
 

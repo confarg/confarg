@@ -34,17 +34,15 @@ def _registration(ns: argparse.Namespace) -> Registration | None:
 def merge_namespace(target: object, ns: argparse.Namespace, **opts: Unpack[MergeOptions]) -> dict[str | ListOp, Any]:
     """Collect and merge configuration from all sources into a raw dict.
 
-    Same as :func:`from_namespace` but returns the raw merged dict instead of a
-    constructed dataclass.  ``${...}`` expression strings are preserved — call
-    :func:`confarg.resolve` to resolve them, then :func:`confarg.build` or
-    :func:`confarg.from_dict` to construct the dataclass.
+    :func:`from_namespace` without the construction: ``${...}`` expressions stay as written, for
+    :func:`confarg.resolve`, then :func:`confarg.build` or :func:`confarg.from_dict`.
 
     Args:
         target: The dataclass type to construct.
         ns: The Namespace returned by ``ArgumentParser.parse_args()``.
         **opts: The sources to read and how to read them, as for :func:`confarg.merge`; see
-            :class:`confarg.MergeOptions`.  ``argv`` is the list ``parse_args()`` parsed.
-            Omitted, an option is the one ``populate_*`` read the sources by; one that
+            :class:`confarg.MergeOptions`. ``argv`` is the list ``parse_args()`` parsed.
+            An option omitted is the one ``populate_*`` read the sources by; one that
             differs from it is refused, the framework having split the command line by it.
 
     Returns:
@@ -74,30 +72,26 @@ def _merge_namespace(target: object, ns: argparse.Namespace, options: _Options, 
 
 def _namespace_prefix(ns: argparse.Namespace, options: _Options) -> str:
     """Return the prefix *ns*'s flags were registered under, reconciled with the one passed."""
-    # argparse hands us no reference to the parser, so populate_parser left the prefix
-    # it registered with on the Namespace itself.
+    # argparse hands the merge no reference to the parser, so the prefix rides on the Namespace.
     return resolve_prefix(vars(ns).get(PREFIX_ATTR), options.cli_prefix)
 
 
 def from_namespace(target: object, ns: argparse.Namespace, **opts: Unpack[MergeOptions]) -> Any:
     """Construct a dataclass instance from an argparse :class:`~argparse.Namespace`.
 
-    Merges three sources in ascending priority order: config files, environment
-    variables, then CLI arguments.  This mirrors the behaviour of :func:`confarg.load`.
-
-    The CLI arguments are read off ``argv``, by the loop :func:`confarg.load` runs over it;
-    the Namespace is only checked against it.  A confarg flag the Namespace holds that
-    ``argv`` does not spell is refused, and the Namespace's values are never read.
-    A field the command line does not spell falls back to env vars, config files, or
-    dataclass defaults; missing required fields raise
+    The sources are those :func:`confarg.load` reads, in its priority order. The CLI arguments
+    are read off ``argv`` by the loop :func:`confarg.load` runs over it, and the Namespace is only
+    checked against it: a confarg flag the Namespace holds that ``argv`` does not spell is
+    refused. A field the command line does not spell falls back to the environment, the
+    config files or its default; a required one missing raises
     :class:`~confarg.exceptions.MissingFieldError`.
 
     Args:
         target: The dataclass type to construct.
         ns: The Namespace returned by ``ArgumentParser.parse_args()``.
         **opts: The sources to read and how to read them, as for :func:`confarg.load`; see
-            :class:`confarg.MergeOptions`.  ``argv`` is the list ``parse_args()`` parsed.
-            Omitted, an option is the one ``populate_*`` read the sources by; one that
+            :class:`confarg.MergeOptions`. ``argv`` is the list ``parse_args()`` parsed.
+            An option omitted is the one ``populate_*`` read the sources by; one that
             differs from it is refused, the framework having split the command line by it.
 
     Returns:

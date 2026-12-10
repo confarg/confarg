@@ -19,14 +19,14 @@ The object dump does not write it: since [FEAT-77](FEAT-77-the-object-dump-is-fo
 
 What the design pass has to settle:
 
-- **What a cast names.**
+- What a cast names.
   A cast names a scalar or a registered leaf ([a cast names a type the field holds](../../architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds)), by a closed list a typo fails against.
   Spelling a collection needs a parser of type expressions, or an index into the union's variants, and `_spell_type`'s text is what a message already shows.
-- **Parity.**
+- Parity.
   `--pets.list[dict[str, str]] '[…]'` is no flag a shell likes, and `detect_force_cast` reads a closed suffix set, so the flag and the variable need a spelling of their own ([cross-channel parity](../../architecture/invariants.md#cross-channel-parity)).
-- **Items below the cast.**
+- Items below the cast.
   Whether the named variant alone is built, the union no longer asked, which is what a cast promises.
-- **`Any`.**
+- `Any`.
   Whether a collection cast also pins a container an `Any` variant holds ([limitations](../../architecture/limitations.md#casts)), which a bare `S | Any` holding `{a: 1}` cannot read back today.
 
 Related: [FEAT-16](FEAT-16-dotted-cast-names.md), which widens what a cast names along another axis.

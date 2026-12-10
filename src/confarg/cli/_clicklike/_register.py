@@ -3,9 +3,8 @@
 
 """Registration steps shared by the click and typer adapters.
 
-Both frameworks model a command as an object carrying a ``params`` list and a
-``callback``, so the whole of registration is framework-agnostic once the option
-factory is supplied.
+Both frameworks model a command as an object carrying a ``params`` list and a ``callback``,
+so registration is framework-agnostic once the option factory is supplied.
 
 Dev Notes:
     docs-dev/architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam
@@ -42,13 +41,7 @@ def load_flags_into_command(
     command: Any,
     option_factory: Callable[[FlagSpec], Any],
 ) -> None:
-    """Append one option per spec to ``command.params``, skipping known names.
-
-    Args:
-        flags: The specs to register.
-        command: The framework command to populate.
-        option_factory: Builds the framework's option object from one spec.
-    """
+    """Append the option *option_factory* builds from each of *flags* to ``command.params``, skipping known names."""
     existing = {p.name for p in command.params}
     for spec in flags:
         if spec.name in existing:
@@ -131,7 +124,7 @@ def _register_by_each_parse(command: Any, registrar: _Registrar) -> None:
     command holds; so such a parse registers from its words first. Every resilient parse counts:
     a documentation tool's parse with no words registers for an empty argv. The next ordinary
     parse registers for the run's argv again, so a command completed in-process (a REPL, a test)
-    accepts what it did before.
+    accepts the same flags as on a run.
 
     The parse is wrapped on the instance: the command is the application's, built by its
     framework's decorators, so no subclass of confarg's can stand in for it, and a callback runs
@@ -171,16 +164,11 @@ def populate_command(  # noqa: PLR0913  # mirrors the public populate_* signatur
 ) -> None:
     """Register the static and dynamic flags of ``target`` as options on ``command``.
 
-    While the framework completes a line, ``command`` registers them again from the words
-    before the cursor, so the fields of a class the line names are offered, and no sibling's.
-
-    Args:
-        target: The type whose fields to register.
-        command: The framework command to populate.
-        option_factory: Builds the framework's option object from one spec.
-        caller: The public function's name, which an unknown keyword is refused by.
-        opts: The sources and how to read them (:class:`~confarg.MergeOptions`).
-        config_subkeys: Whether to register ``--<config_flag>.<path>`` options.
+    *option_factory* builds the framework's option from one spec, *opts* names the sources
+    (:class:`~confarg.MergeOptions`), and *caller*, the public function's name, is the one an
+    unknown keyword is refused by. While the framework completes a line, ``command`` registers
+    the flags again from the words before the cursor, so the fields of a class the line names
+    are offered, and no sibling's.
     """
     before_names = {p.name for p in command.params}
     refuse_a_second_target(getattr(command, REGISTRATION_ATTR, None), target, "command")

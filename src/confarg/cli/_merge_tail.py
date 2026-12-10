@@ -3,11 +3,11 @@
 
 """The adapters' shared merge tail: the CLI channel written from argv by vanilla's own loop.
 
-Backend-neutral: every CLI adapter (argparse, click, typer, cyclopts) lets its framework
-parse argv -- validation, ``--help``, completion -- then hands the parse result and the
-argv here.  The CLI channel is written by :func:`~confarg._parse_cli._parse_cli` over that
-argv, the loop vanilla runs, so the merged dict equals vanilla's by construction: values,
-patches, tags and key order alike.  The parse result is only checked against the argv.
+Every CLI adapter lets its framework parse argv (validation, ``--help``, completion), then
+hands the parse result and the argv here. The CLI channel is written over that argv by
+:func:`~confarg._parse_cli._parse_cli`, the loop vanilla runs, so the merged dict equals
+vanilla's: values, patches, tags and key order alike. The parse result is only checked
+against the argv.
 
 Dev Notes:
     docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
@@ -50,18 +50,16 @@ def _require_argv_spells(
 ) -> None:
     """Raise unless *argv* spells every confarg flag the framework's parse result holds.
 
-    The CLI channel is written from *argv* alone, so a parse result that holds a flag
-    *argv* never spells means the two are not the same command line -- typically
-    ``parse_args(custom)`` merged with *argv* left to default to ``sys.argv[1:]``.  The
-    values would be lost without a word, so the mismatch is refused instead.  A key the
-    target does not resolve is the host's own parameter and is not confarg's to judge.
-    The bare ``--<cli_prefix>`` key, ``""`` once the prefix is stripped, is the root's,
-    never the host's: it is spelled when argv spells the bare prefix flag, which the
-    stripped argv drops, and it is no path below the root, which a dict root's walk
-    would take for one of its keys.
+    The CLI channel is written from *argv* alone, so a parse result holding a flag *argv* never
+    spells comes from another command line, typically ``parse_args(custom)`` merged with
+    *argv* left to default to ``sys.argv[1:]``, whose values would be lost without a word. A
+    key the target does not resolve is the host's own parameter, not confarg's to judge. The
+    bare ``--<cli_prefix>`` key, ``""`` once the prefix is stripped, is the root's: it is
+    spelled when argv spells the bare prefix flag, which the stripped argv drops, and it is no
+    path below the root, which a dict root's walk would take for one of its keys.
 
     Only the part of *argv* before its first bare ``--`` spells a confarg flag
-    (:func:`~confarg._parse_cli.before_separator`).  A flag the parse result holds that argv
+    (:func:`~confarg._parse_cli.before_separator`). A flag the parse result holds that argv
     spells after it was bound by a framework that took the ``--`` as an option's value
     (click's ``--name -- --host y``), and is refused as that.
 
@@ -103,28 +101,21 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
 ) -> MergeDict:
     """Merge every source into a raw dict, the CLI channel written from ``options.argv``.
 
-    The shared tail of ``merge_namespace`` / ``merge_context`` / ``merge_app``, so the
-    four cannot drift.  The CLI channel and its ``--config`` files are what vanilla's
-    loop (:func:`~confarg._parse_cli._parse_cli`) reads off the argv, in the mode that
-    leaves the host's own tokens to the host, and reading each confarg flag by the tokens
-    the framework bound to it (:func:`~confarg.cli._sources.host_binds`); the framework's parse result *flat*
-    only has to agree with that argv (:func:`_require_argv_spells`).  Every reader stops
-    at the first bare ``--``, after which the host's positionals start
-    (:func:`~confarg._parse_cli.before_separator`).
+    The tail every adapter's ``merge_*`` shares. The CLI channel and its ``--config`` files are
+    what vanilla's loop (:func:`~confarg._parse_cli._parse_cli`) reads off the argv, in the
+    mode that leaves the host's own tokens to the host, reading each confarg flag by the tokens
+    the framework bound to it (:func:`~confarg.cli._sources.host_binds`). *flat*, the parse
+    result as ``{dotted.flag: value}``, only has to agree with that argv
+    (:func:`_require_argv_spells`). Every reader stops at the first bare ``--``, after which
+    the host's positionals start (:func:`~confarg._parse_cli.before_separator`).
 
-    Args:
-        flat: The adapter's parse result as ``{dotted.flag: value}``.
-        target: The target type, used to guide the type walk.
-        options: The caller's resolved options; ``argv`` is the list the framework parsed.
-        cli_prefix: Namespace the flags were registered under, reconciled with
-            ``options.cli_prefix`` by :func:`~confarg.cli._prefix.resolve_prefix`.
-        registration: What ``populate_*`` recorded, the tokens the framework binds to each
-            flag it registered among it; ``None`` on a parse result confarg registered nothing on.
-        count: The adapter's own reading of a spec's token count (its ``bound_count``),
-            which counts a flag registration did not record by the shape it would have had.
-        equals_ends_a_run: The framework binds the value half of a ``--key=value`` and no
-            more to a flag that otherwise takes a run (argparse).
-        reads: What the configuration being read has read, and the copy budget every document read charges.
+    *cli_prefix* is the one :func:`~confarg.cli._prefix.resolve_prefix` reconciled.
+    *registration* is what ``populate_*`` recorded, the tokens the framework binds to each flag
+    among it, ``None`` on a parse result confarg registered nothing on; *count*, the adapter's
+    ``bound_count``, counts a flag it did not record by the shape it would have had.
+    *equals_ends_a_run*: the framework binds the value half of a ``--key=value`` and no more to
+    a flag that otherwise takes a run (argparse). *reads* is what the configuration has read,
+    and the copy budget every document read charges.
 
     Returns:
         A plain dict of the merged configuration, with expression strings intact. A list

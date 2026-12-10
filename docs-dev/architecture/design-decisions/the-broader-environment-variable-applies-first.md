@@ -4,13 +4,13 @@ Two environment variables whose paths nest — `APP_USERS-` beside `APP_USERS__0
 At one path, a delete comes first, then a cast (`json` or scalar), then a plain value.
 The mechanism is in [environment parsing](../environment-parsing.md#the-broader-variable-applies-first).
 
-The CLI resolves such a pair by "last typed wins", and the environment has no typing order: a mapping's iteration order is an accident of how it was built, so the pair resolved differently from one process to the next.
-One order had to be chosen, and the library had already chosen it three times: the `<PREFIX>CONFIG__…` pointers load the broader file first ([merge order](../pipeline/merge-order.md#source-precedence)), `<PREFIX>JSON` folds in under the per-field variables, and the plain root variable refines the root cast (REF-44).
-This decision is those three made one rule.
+The CLI resolves such a pair by "last typed wins", and the environment has no typing order: a mapping's iteration order is an accident of how it was built, so the pair would resolve differently from one process to the next.
+The library chooses one order in three other places: the `<PREFIX>CONFIG__…` pointers load the broader file first ([merge order](../pipeline/merge-order.md#source-precedence)), `<PREFIX>JSON` folds in under the per-field variables, and the plain root variable refines the root cast.
+This decision makes those three one rule.
 
-- **Rejected: a delete beats every variable below it.**
-  It fixed only the delete pair, leaving a whole value or a cast beside a sub-path variable to the mapping's order.
-  And it made the environment disagree with `--users- --users.0-` on the CLI.
-- **Rejected: refusing nested pairs.**
+- Rejected: a delete beating every variable below it.
+  It fixes only the delete pair, leaving a whole value or a cast beside a sub-path variable to the mapping's order.
+  And it makes the environment disagree with `--users- --users.0-` on the CLI.
+- Rejected: refusing nested pairs.
   The environment would become stricter than the CLI, which accepts every one of them, against [strict CLI, lenient environment](strict-cli-lenient-environment.md#strict-cli-lenient-environment).
 - Precedent: pydantic-settings reads a complex field's JSON value, then deep-updates it with the field's nested-delimiter variables, whatever their order in the environment.

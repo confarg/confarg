@@ -542,7 +542,7 @@ class TestAListItemReadsTheOps:
     """A dict standing in a file's list reads the merge ops as every other dict of the file does (BUG-237).
 
     It has no layer below it, so it reads as a document merged over nothing: a delete in it
-    deletes nothing and ends there. Only an item beside an include read them, through the merge
+    deletes nothing and ends there. An item beside an include reads them too, through the merge
     of the include's siblings.
     """
 
@@ -759,7 +759,8 @@ class TestNestedIndexMerge:
         """A channel's whole list plus a patch replaces what lower layers deferred, stale keys included.
 
         Two files defer ``{__base__: [1], 1: 5}``; the env's ``[7, 9]`` and its ``.0`` patch arrive as
-        ``{__base__: [7, 9], '0': 8}``, which once deep-merged into the files' patch and kept its ``1``.
+        ``{__base__: [7, 9], '0': 8}``, which replaces the files' patch
+        rather than deep-merging into it and keeping its ``1``.
         """
         WithPair = make_target("t", tuple[int, int])
         a = tmp_yaml("t: [1]\n", "a.yaml")
@@ -924,7 +925,7 @@ class TestListDeleteKeysHoldIndices:
         tmp_json,
         ops: dict[str, Any],
     ) -> None:
-        """The literal ``-`` and ``~`` keys of the original report no longer escape as a ``TypeError``."""
+        """The literal ``-`` and ``~`` keys are refused as a confarg error, not a ``TypeError``."""
         WithList = make_target("xs", list[int], default_factory=list)
         a = tmp_json('{"xs": [1, 2]}', "a.json")
         b = tmp_json(json.dumps({"xs": ops}), "b.json")
@@ -965,8 +966,8 @@ class _OverAPin:
 class TestADictOverAPinReplacesIt:
     """A dict over a lower layer's cast pin replaces it, as it replaces the plain value the pin stands for (BUG-239).
 
-    The pin is a value; the merge read it as one in the override only, and a dict over it was
-    merged into it key by key.
+    The pin is a value in a lower layer as in the override, so a dict over it is not merged into it
+    key by key.
     """
 
     @pytest.mark.parametrize(
@@ -1018,7 +1019,7 @@ class _CallLayers:
 class TestACallReplacesWhatLiesBelow:
     """A ``call:`` is a finished value, so it replaces what a lower layer set, as a class key does (BUG-190).
 
-    No key beside it but ``args`` belongs to it, so a lower layer's keys merged beside it were
+    No key beside it but ``args`` belongs to it, so a lower layer's keys merged beside it would
     read as nothing a call takes, or, before ``args``, silently as its arguments.
     """
 
@@ -1145,9 +1146,8 @@ def _layered(tmp_path, *layers: str, **opts: Any) -> _TypeLayers:
 class TestTheTypeDecidesWhetherAKeyReplaces:
     """A key replaces what lower layers set only where construction reads it as a new value (BUG-232).
 
-    The merge decided by the key alone, so a class key or a ``call`` key the type holds as
-    data dropped the lower layers' keys, and the openers a Callable reads other than ``call``
-    merged key by key with the spec below them (BUG-231).
+    A class key or a ``call`` key the type holds as data keeps the lower layers' keys, and the
+    openers a Callable reads replace the spec below them, as ``call`` does (BUG-231).
     """
 
     def test_a_tag_key_in_a_dict_field_refines(self, tmp_path) -> None:
@@ -1156,7 +1156,7 @@ class TestTheTypeDecidesWhetherAKeyReplaces:
         assert cfg.labels == {"team": "ml", "tier": "gold", "class": "confidential"}
 
     def test_a_call_key_in_a_dict_field_refines(self, tmp_path) -> None:
-        """A ``dict`` field holds ``call`` as data too: the cost BUG-190's rule had there is gone."""
+        """A ``dict`` field holds ``call`` as data too, so BUG-190's rule costs nothing there."""
         cfg = _layered(tmp_path, "labels: {team: ml}\n", "labels: {call: me}\n")
         assert cfg.labels == {"team": "ml", "call": "me"}
 

@@ -6,7 +6,7 @@ Anything accepted or rejected here leaves a decision in [../../architecture/desi
 
 An entry carrying `needs_design: true` is an unvetted idea: it has no design yet, so deciding whether to do it at all is the next actionable step, and its effort sizes that decision.
 
-**The surface is frozen until the [release gate](../README.md#release-gate) is met.**
+The surface is frozen until the [release gate](../README.md#release-gate) is met.
 A feature that adds a type kind, a channel, a front-end, a file format or an in-band spelling to what confarg reads is not proposed, picked or scheduled by an agent before then, whatever its severity: each one multiplies the cells every other feature must be decided for ([why](../../architecture/design-decisions/ticket-severity-and-work-order.md#reach-caps-a-severity)).
 The maintainer may ask for any of them at any time; a ticket asked for is worked on like any other.
 Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, FEAT-59, FEAT-62, FEAT-63 and FEAT-72; the rule decides, not this list.
@@ -15,7 +15,6 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact |
 |---|---|---|---|---|---|
-| [FEAT-26 — The expression whitelist is not documented for users](FEAT-26-the-expression-whitelist-is-not-documented-for-users.md) | minor |  | S | low | none |
 | [FEAT-7 — Lazy resolution between `merge` and `build`](FEAT-7-lazy-resolution-merge-to-build.md) | minor |  | M | high | behavior |
 | [FEAT-8 — Value provenance](FEAT-8-value-provenance.md) | minor |  | M | high | behavior |
 | [FEAT-15 — No way to inspect the flags of a class the tag has not named yet](FEAT-15-inspect-flags-of-unnamed-class.md) | minor |  | M | low | behavior |
@@ -31,6 +30,8 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 | [FEAT-53 — A `collections.abc` implementer reads as a struct](FEAT-53-a-collections-abc-implementer-reads-as-a-struct.md) | minor |  | M | medium | config |
 | [FEAT-54 — A TOML file spells a `None`](FEAT-54-a-toml-file-spells-a-none.md) | minor |  | M | medium | behavior |
 | [FEAT-55 — Dumping a configuration whose root is no struct](FEAT-55-dumping-a-configuration-whose-root-is-no-struct.md) | minor |  | M | low | behavior |
+| [FEAT-63 — A pydantic model reads as its fields](FEAT-63-a-pydantic-model-reads-as-its-fields.md) | minor |  | M | high | behavior |
+| [FEAT-65 — `load()` answers `--help`](FEAT-65-load-answers-help.md) | minor |  | M | medium | behavior |
 | [FEAT-68 — A tag's refusal names each binding's reason](FEAT-68-a-tags-refusal-names-each-bindings-reason.md) | minor |  | M | medium | behavior |
 | [FEAT-69 — Users have no page saying what confarg does not support](FEAT-69-users-have-no-page-saying-what-confarg-does-not-support.md) | minor |  | M | low | none |
 | [FEAT-71 — The differential suite draws no index patch in a layer above](FEAT-71-the-differential-suite-draws-no-index-patch-in-a-layer-above.md) | minor |  | M | low | none |

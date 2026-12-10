@@ -1,7 +1,7 @@
 # The date and time types are built-in leaves
 
 `date`, `datetime`, `time`, `timedelta` and `timezone` are registered leaves with no call to `register_leaf_type`, as `Path`, `Decimal` and `UUID` are ([Decimal and UUID are built-in leaves](decimal-and-uuid-are-built-in-leaves.md#decimal-and-uuid-are-built-in-leaves)): `_coerce._LEAF_COERCIONS` and `_LEAF_SERIALIZERS` hold an entry for each (FEAT-51, every choice below maintainer-chosen).
-Unregistered, none of them was usable: each is built by a `__new__` written in C, whose signature confarg does not read ([a class built by a C `__new__` reads no signature](a-structs-members-are-its-constructors-parameters.md#a-class-built-by-a-c-__new__-reads-no-signature)), so each was an unsupported leaf, refused on every channel and by `dump()`.
+Unregistered, none of them would be usable: each is built by a `__new__` written in C, whose signature confarg does not read ([a class built by a C `__new__` reads no signature](a-structs-members-are-its-constructors-parameters.md#a-class-built-by-a-c-__new__-reads-no-signature)), so each would be an unsupported leaf, refused on every channel and by `dump()`.
 Registered, none is a struct either, so no class tag opens one.
 `zoneinfo.ZoneInfo` stays out: whether `ZoneInfo('Europe/Paris')` exists depends on the machine's time zone database (the `tzdata` package on Windows), so a field typed by one would load on one host and not another.
 
@@ -36,9 +36,9 @@ Rejected: Python's subclass rule, under which a `date` field keeps a YAML `datet
 
 ### An instance is its most specific registered type
 
-`_coerce_registered` used to pass a value through when `isinstance(value, tp)`, which let a `datetime` into a `date` field before the coercion could refuse it, and `_serialize._object_form` took the first registered type the value was an instance of, which wrote a `datetime` with `date.isoformat()`, its time dropped.
+Passing a value through when `isinstance(value, tp)` would let a `datetime` into a `date` field before the coercion could refuse it, and writing a value by the first registered type it is an instance of would write a `datetime` with `date.isoformat()`, its time dropped.
 `_coerce._registered_leaf_of` is the one answer to "which registered leaf is this value?": the first registered class of its MRO, so a `datetime` is a `datetime` and a `WindowsPath` a `Path`.
-Coercion passes a value through only when that answer is the target, serialization writes it with that answer's serializer, `native_types` matches against it, and the default layer asks it whether a default is a leaf ([invariants](../invariants.md#delegate-to-the-canonical-function)).
+Coercion passes a value through only when that answer is the target, and serialization writes it with that answer's serializer ([invariants](../invariants.md#delegate-to-the-canonical-function)).
 
 ### A number is no time and no duration
 
@@ -46,7 +46,7 @@ PyYAML reads YAML 1.1, where an unquoted `10:20` is the base-60 integer 620 and 
 A `time` field refuses an int: ISO reads `10:20` hour first, and 620 read as seconds since midnight would be `00:10:20`.
 A `timedelta` field refuses every number too, a file's and argv's `90` alike: a number carries no unit.
 Both refusals name the type's form, and, for an int of 60 or more, the YAML reading it may have come from, spelled back in base 60: `Cannot coerce int 620 to time at 't': a time is ISO 8601 text, such as '10:20:30'; YAML reads an unquoted 10:20 as the base-60 number 620, so quote it`.
-A quoted duration is still refused, so the duration's message does not say to quote it; its example, `PT1H30M`, is what to write instead.
+A quoted `90` is refused as well, so the duration's message does not say to quote it; its example, `PT1H30M`, is what to write instead.
 Every refusal of the five types ends with the form the type reads (`_coerce._LeafRefusal` carries it to `TypeCoercionError.cannot_coerce`).
 
 ## A duration is ISO 8601 text
@@ -66,7 +66,7 @@ Rejected too: a number as seconds, which msgspec accepts, for the unit it does n
 
 A `timezone` field reads the UTC offset a `datetime`'s text ends with, as `datetime.fromisoformat` reads it (`Z`, `+02:00`, `+0200`, `+02`, `+02:00:30.5`), and `Z` in either case.
 Python's own `str()`, `UTC` and `UTC+02:00`, is refused, being no ISO 8601.
-It is written as `datetime.isoformat()` writes the offset, `+00:00` for UTC rather than RFC 3339's `Z`, so a timezone and a datetime's offset dump alike; a name given at construction (`timezone(+2h, 'CEST')`) is not written, and the value still reads back equal, a `timezone` comparing by its offset.
+It is written as `datetime.isoformat()` writes the offset, `+00:00` for UTC rather than RFC 3339's `Z`, so a timezone and a datetime's offset dump alike; a name given at construction (`timezone(+2h, 'CEST')`) is not written, and the value reads back equal, a `timezone` comparing by its offset.
 No precedent reads one: pydantic builds no schema for `timezone`, msgspec refuses a string.
 
 ## A writer may hold a date natively
@@ -78,7 +78,7 @@ Neither holds a `time`: PyYAML cannot write one, and `tomli_w` refuses one with 
 A datetime whose UTC offset is no whole number of minutes, as `ZoneInfo('Europe/Paris')` gives before 1911 (`+00:09:21`), is written as its text even where its type is native: both writers write such an offset, and neither reads it back (`_serialize._a_writer_holds`).
 Rejected: dropping `datetime` from the automatic sets over it, and refusing the value, which the text form writes correctly.
 `_serialize._DumpOptions` carries the set down the serializers beside the tag policy.
-The raw dict `dump_file()` writes takes the set too, so `merge()`'s dict of a YAML file writes its dates back as YAML dates, as it did before the types were leaves.
+The raw dict `dump_file()` writes takes the set too, so `merge()`'s dict of a YAML file writes its dates back as YAML dates.
 A type no registry names is refused with a `TypeError`: nothing but a registered leaf is serialized to a form it could be kept from.
 
 Rejected: native objects in `dump()`'s own dict, which `json.dumps(confarg.dump(cfg))` could not write; the automatic sets alone, with no parameter, which leaves a user's own writer (ruamel, tomlkit) without them; a mapping keyed by format instead of three constants, whose typo fails only at run time.

@@ -66,15 +66,7 @@ UNSET_KEY = _defaults.UNSET_KEY
 
 
 def _load_toml(data: bytes, loc: str, _copies: Copies) -> dict[str, Any]:
-    """Parse TOML bytes into a dict.
-
-    Args:
-        data: The document's raw bytes.
-        loc: The location they came from, for error messages.
-        _copies: The configuration's copy budget, which nothing in TOML charges.
-
-    Returns:
-        A dict of the parsed TOML contents.
+    """Return the TOML document *data*, read from *loc*, as a dict; nothing in TOML charges *_copies*.
 
     Raises:
         InvalidConfigFileError: If the bytes are not valid UTF-8 TOML.
@@ -116,8 +108,8 @@ def _yaml_loader() -> Any:
     A plain key is resolved as a ``str`` whatever YAML 1.1 would make of it (``off``, ``1``,
     ``null``, ``2001-01-01``), so the target types it, as it types a TOML or a JSON key; ``<<``
     stays YAML's merge key, and a key the author tagged (``!!int 1``) keeps the tag's type.
-    A value is resolved as before. The reading is decided where a scalar is written, so an
-    anchored key aliased as a value is that text too.
+    A value is resolved as the safe loader resolves it. The reading is decided where a scalar
+    is written, so an anchored key aliased as a value is that text too.
 
     A merge key's pairs are merged once each (:meth:`flatten_mapping`), and charged to the
     configuration's copy budget. A mapping writing one key twice is refused, ``<<`` included,
@@ -149,7 +141,7 @@ def _yaml_loader() -> Any:
 
             PyYAML splices every merged pair in ahead of the node's own and leaves the duplicates to
             the dict built from them, so a chain of mappings each merging the one before ten times
-            held 10**n pairs. A later pair wins in that dict, so the one kept for a key is the
+            would hold 10**n pairs. A later pair wins in that dict, so the one kept for a key is the
             last, in the place of the first: a mapping's own key wins, then the earliest merged
             mapping, as YAML's merge says.
 
@@ -247,11 +239,9 @@ def _load_json_item(data: bytes, loc: str, _copies: Copies) -> Any:
         raise InvalidConfigFileError.malformed(msg, loc, e) from e
 
 
-#: Parsers for the configuration-layer formats, by extension — no data format (.csv/.tsv)
-#: appears here, because data is a value rather than a layer and `_load_document` routes it to
-#: `_load_csv` instead. Every entry returns the document's raw top-level value; requiring that
-#: value to be a mapping is _require_layer's call alone, made once for all three formats, for
-#: whatever `__include__` resolves them to and for every mount route.
+#: Parsers for the configuration-layer formats, by extension. A data format (.csv/.tsv) is a
+#: value, not a layer, which `_load_document` reads with `_load_csv`. Each returns the document's
+#: raw top-level value, which `_require_layer` alone requires to be a mapping.
 #: See docs-dev/architecture/config-files/formats.md#format-dispatch-and-optional-dependencies.
 _LOADERS: dict[str, Any] = {
     ".toml": _load_toml,  # TOML root is always a dict
@@ -271,14 +261,9 @@ def _read_rows(f: Any, delimiter: str) -> list[list[_StrToken]]:
 
 
 def _check_rectangular(rows: list[list[_StrToken]], ncols: int, path: str, *, offset: int) -> None:
-    """Raise if any row's cell count differs from ncols.
+    """Raise if a row of *rows* holds other than *ncols* cells, naming it in *path* by its number in the file.
 
-    Args:
-        rows: The data rows to check.
-        ncols: The expected cell count.
-        path: The source location, for the error message.
-        offset: Rows consumed before these (1 when a header row was split off), so the
-            reported row number is 1-based over the whole file.
+    *offset* is the rows consumed before these, 1 when a header row was split off.
     """
     for i, row in enumerate(rows):
         if len(row) != ncols:
@@ -379,8 +364,8 @@ def _load_document(loc: str, options: dict[str, Any] | None = None, *, copies: C
 
     The one place a location becomes a parsed value, for every channel and both kinds of format:
     a data format (.csv/.tsv) is read with *options* (``orient``, ``header``), a configuration
-    layer by the parser `_loader_for` picks. The root-is-a-mapping rule is not applied here --
-    that is `_load_raw`'s alone -- and neither is ``__include__`` resolution, `_resolve_node`'s.
+    layer by the parser `_loader_for` picks. The root-is-a-mapping rule (:func:`_require_layer`)
+    and ``__include__`` resolution (:func:`_resolve_node`) are not applied here.
 
     Raises:
         InvalidConfigFileError: If the location carries no extension or one no parser handles,
@@ -450,12 +435,10 @@ def _unwrap_root_key(value: Any) -> Any:
     expressive range. Only a lone ROOT_KEY unwraps: with siblings the file is saying two
     contradictory things, and leaving it alone lets the usual unknown-field error name it.
 
-    A *document* root is never unwrapped -- there ROOT_KEY carries a non-struct target's value
-    and ``build()`` is what reads it -- which is why this sits on the include path rather than
-    in :func:`_load_any`, and why :func:`_load_includes` calls it only for an include its
-    caller says lands below the configuration root: a file mounted at the root, by ``files=``,
-    ``--config`` or the environment's pointer, or included at the root of one, is a document
-    root (BUG-242).
+    A document root is never unwrapped: there ROOT_KEY carries a non-struct target's value,
+    which ``build()`` reads. So :func:`_load_includes` unwraps only an include its caller says
+    lands below the configuration root; a file mounted at the root, by ``files=``, ``--config``
+    or the environment's pointer, or included at the root of one, is a document root.
 
     Dev Notes:
         docs-dev/architecture/config-files/reserved-keys.md#reserved-file-only-keys
@@ -480,26 +463,24 @@ def _load_includes(  # noqa: PLR0913  # the walk's state: entries, location, cyc
 
     The entries are parts of one source (``_merge._written_within_source``): two dicts merge
     by the type at *mount* below *root*, the configuration root, so a class tag in a later
-    entry discards the earlier node exactly as it does across ``--config`` files, and a key
-    the type holds as data refines it
-    (docs-dev/architecture/design-decisions/the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines).
-    A dict over an entry that deletes its node keeps the delete as its base; anything else
-    replaces the earlier entry, and so does a CSV/TSV entry even when it loads as a dict.
-    ``seen`` grows per
-    entry, not across the list: naming the same document twice is legal, a genuine cycle raises.
+    entry discards the earlier node as it does across ``--config`` files, and a key the type
+    holds as data refines it. A dict over an entry that deletes its node keeps the delete as
+    its base; anything else replaces the earlier entry, a CSV/TSV entry loading as a dict
+    included. ``seen`` grows per entry, not across the list: naming one document twice is
+    legal, a cycle raises.
 
-    *base* is the location of the including document, which each entry resolves against; it is
-    ``None`` for the channel routes, which have no including document and resolve against the
-    process working directory instead. *mount* is where the result lands in the configuration
-    (see :func:`_load_any`), and *relative* says that a list op holds it, so no absolute path
-    reaches it yet. *at_root* says the entries land at the configuration root, where an
-    entry's lone ``__root__`` is kept for ``build()``; below it, they are unwrapped
-    (:func:`_unwrap_root_key`). The caller says so, since *mount* types the node and leaves
-    out an op key, so an include under a root-level ``__append__`` has an empty *mount*.
+    *base* is the location of the including document, which each entry resolves against,
+    ``None`` for a channel route (:func:`~confarg._sources._join`). *mount* is where the result
+    lands in the configuration (see :func:`_load_any`), and *relative* says that a list op holds
+    it, so no absolute path reaches it yet. *at_root* says the entries land at the configuration
+    root, where an entry's lone ``__root__`` is kept for ``build()``; below it, they are
+    unwrapped (:func:`_unwrap_root_key`). The caller says so, since *mount* types the node and
+    leaves out an op key, so an include under a root-level ``__append__`` has an empty *mount*.
 
     Dev Notes:
         docs-dev/architecture/config-files/include-semantics.md#include-semantics
         docs-dev/architecture/config-files/mounting.md#mounting
+        docs-dev/architecture/design-decisions/the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines
     """
     result: Any = None
     for i, (path_str, options) in enumerate(entries):
@@ -553,7 +534,7 @@ def _resolve_node(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycl
     *path_in_file* is the position of *data* relative to the root of the document
     currently being resolved, one segment per key or list index, and it resets to ``()`` on
     entry to each document (see :func:`_load_any`). It is the depth a node-relative reference
-    is clamped to, which is why the check sits on this walk rather than on the mounting pass.
+    is clamped to, so the check sits on this walk, not on the mounting pass.
     *mount* is where that document's root lands in the configuration: each of its bare
     references is prefixed by it, here and only here, since the walk visits the document's
     own nodes and nothing an include brought in. *root* is where the merge stands at the
@@ -565,10 +546,9 @@ def _resolve_node(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycl
     A dict holding INCLUDE_KEY may name one document or a list of them; a list is layered left
     to right by :func:`_load_includes` first. A pure include (no siblings) may yield any type,
     in a dict node and in a list item alike: an include contributes a value, and extending a
-    list is the append op's job, ``__append__`` in a file
-    (docs-dev/architecture/design-decisions/plus-is-a-merge-operator.md#the--suffix-is-a-merge-operator-not-a-list-spelling).
-    With sibling keys it must yield a dict or a delete, and the siblings, resolved as this document's own
-    nodes, merge on top. A present but unusable value (``__include__: null``) raises.
+    list is the append op's job, ``__append__`` in a file. With sibling keys it must yield a
+    dict or a delete, and the siblings, resolved as this document's own nodes, merge on top. A
+    present but unusable value (``__include__: null``) raises.
 
     With *read_ops*, a configuration document's, each dict's op keys are read as the merge
     ops they spell (``_merge._read_file_ops``) once its values are resolved, so an
@@ -578,6 +558,7 @@ def _resolve_node(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycl
     Dev Notes:
         docs-dev/architecture/expressions/reference-anchoring.md#reference-anchoring
         docs-dev/architecture/config-files/include-semantics.md#include-semantics
+        docs-dev/architecture/design-decisions/plus-is-a-merge-operator.md#the--suffix-is-a-merge-operator-not-a-list-spelling
     """
     if isinstance(data, dict):
         return _resolve_dict(
@@ -733,9 +714,9 @@ def _load_any(  # noqa: PLR0913  # the walk's state: location, cycle guard, opti
     """Load one config source as any type (dict, list, or scalar), with its includes resolved.
 
     The single loader: every mount route reaches a document through here, so the accepted
-    formats, the CSV options and the include resolution are one rule rather than three
-    (docs-dev/architecture/config-files/mounting.md#mounting). Whether the result is allowed to be a *document root* is
-    the separate question :func:`_require_layer` asks.
+    formats, the CSV options and the include resolution are one rule rather than three.
+    Whether the result may be a document root is the separate question :func:`_require_layer`
+    asks.
 
     For CSV/TSV, *options* may contain 'orient' and 'header'.
 
@@ -759,6 +740,7 @@ def _load_any(  # noqa: PLR0913  # the walk's state: location, cycle guard, opti
 
     Dev Notes:
         docs-dev/architecture/config-files/formats.md#format-dispatch-and-optional-dependencies
+        docs-dev/architecture/config-files/mounting.md#mounting
         docs-dev/architecture/expressions/reference-anchoring.md#why-the-node-anchor-resolves-late
         docs-dev/architecture/design-decisions/a-configuration-nests-at-most-64-levels.md#a-configuration-nests-at-most-64-levels
         docs-dev/architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#what-copies
@@ -854,20 +836,12 @@ def _load_raw(loc: str, seen: frozenset[str], root: MergeAt = _SHAPE, *, reads: 
 
 
 def _load_file(loc: str | Path, root: MergeAt = _SHAPE, *, reads: Reads) -> MergeDict:
-    """Load a config source, dispatching by extension.
+    """Return the configuration layer at *loc*, a local path, a ``Path`` or a URL, its includes resolved.
 
-    Supports .toml, .yaml, .yml, and .json documents, local or remote -- a data file is a
-    value, not a document root. INCLUDE_KEY entries are resolved recursively after loading.
-
-    Args:
-        loc: Location of the config source -- a local path, a ``Path``, or a URL.
-        root: Where the merge stands at the configuration root, so the parts of the
-            document merge by the type where they land, as layers do; the shape rule by
-            default.
-        reads: What the configuration has read, and its copy budget.
-
-    Returns:
-        A dict of the parsed contents with all includes resolved.
+    A .toml, .yaml, .yml or .json document; a data file is a value, not a layer. *root* is
+    where the merge stands at the configuration root, so the parts of the document merge by
+    the type where they land, as layers do; *reads* is what the configuration has read, and
+    its copy budget.
 
     Raises:
         InvalidConfigFileError: If the format is unsupported, the source cannot be
@@ -893,12 +867,12 @@ def _decode_mount_value(value: Any) -> Any:
     A ``Path`` or a plain string is a location. A string starting with ``{`` or ``[`` is the
     JSON spelling of the dict and list forms, so a ``--config.users`` token can say on argv what
     a file says with a mapping; invalid JSON is a hard error there, as it is for the ``.json``
-    cast (docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#force-casts).
-    Anything else is already in the include grammar -- a
-    ``files=`` caller may pass the dict or list form directly -- and passes through.
+    cast. Anything else is already in the include grammar, a ``files=`` caller passing the
+    dict or list form directly, and passes through.
 
     Dev Notes:
         docs-dev/architecture/config-files/mounting.md#mounting
+        docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#force-casts
     """
     if isinstance(value, Path):
         return str(value)
@@ -936,9 +910,8 @@ def _load_mount_value(  # noqa: PLR0913  # the walk's state: value, location, ro
     """Resolve one channel-supplied mount value to the value it contributes.
 
     The shared half of every non-file mount route: read *value* as an ``__include__`` value and
-    layer its entries. Relative locations resolve against *base* -- the including document for
-    ``__include__`` and, for these routes, the process working directory, which is what the
-    default ``None`` names and the one difference between them. *mount* is where the value
+    layer its entries. Relative locations resolve against *base*, the default ``None`` naming
+    the process working directory (:func:`~confarg._sources._join`). *mount* is where the value
     lands (see :func:`_load_any`), *relative* that a list op holds it.
 
     Dev Notes:
@@ -997,7 +970,7 @@ def _load_subpath_files(entries: Sequence[tuple[str, Any]], root: MergeAt, *, re
     """Load and merge a sequence of (subpath, mount value) pairs into a single dict.
 
     Carries ``files=`` and the ``CONFIG[__SUBPATH]`` environment pointers. Each value is
-    mounted at its subpath by :func:`_load_mount`, so these routes accept exactly what
+    mounted at its subpath by :func:`_load_mount`, so these routes accept what
     ``__include__`` accepts. An empty subpath means the root. Later entries win on conflict.
     """
     result: MergeDict = {}
@@ -1117,14 +1090,10 @@ def _native_types_of(path: Path) -> tuple[type, ...]:
 
 
 def _dump_file(data: dict[str, Any], path: Path) -> None:
-    """Write a dict to a config file, its format chosen by the extension.
+    """Write the dict *data* to the config file *path*, its format chosen by the extension.
 
     The whole text is rendered before the file is opened, so a refused dump leaves the file as
     it was.
-
-    Args:
-        data: The dict to write.
-        path: Path to the output file.
 
     Raises:
         InvalidConfigFileError: If the file format is unsupported or the

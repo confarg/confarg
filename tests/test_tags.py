@@ -70,14 +70,14 @@ class TestPartialConfigFromArgv:
     """Tests for _partial_config_from_argv."""
 
     def test_reads_toml_from_argv(self, tmp_path) -> None:
-        """Test that TOML config file is read from argv."""
+        """TOML config file is read from argv."""
         cfg = tmp_path / "cfg.toml"
         cfg.write_text('[db]\nclass = "myapp.ServerDB"\n')
         result = _partial_config_from_argv([f"--config={cfg}"], "config")
         assert result == {"db": {"class": "myapp.ServerDB"}}
 
     def test_reads_multiple_config_files(self, tmp_path) -> None:
-        """Test that multiple config files are merged together."""
+        """Multiple config files are merged together."""
         cfg1 = tmp_path / "a.toml"
         cfg1.write_text("x = 1\n")
         cfg2 = tmp_path / "b.toml"
@@ -86,7 +86,7 @@ class TestPartialConfigFromArgv:
         assert result == {"x": 1, "y": 2}
 
     def test_missing_file_silently_ignored(self) -> None:
-        """Test that a missing config file is silently ignored."""
+        """A missing config file is silently ignored."""
         result = _partial_config_from_argv(["--config", "/nonexistent/file.toml"], "config")
         assert result == {}
 
@@ -98,7 +98,7 @@ class TestPartialConfigFromArgv:
         assert result == {}
 
     def test_yaml_file_read(self, tmp_path) -> None:
-        """Test that YAML config files are also read correctly."""
+        """YAML config files are also read correctly."""
         pytest.importorskip("yaml")
         cfg = tmp_path / "cfg.yaml"
         cfg.write_text("db:\n  class: myapp.ServerDB\n")
@@ -106,7 +106,7 @@ class TestPartialConfigFromArgv:
         assert result == {"db": {"class": "myapp.ServerDB"}}
 
     def test_empty_argv(self) -> None:
-        """Test that empty argv returns an empty dict."""
+        """Empty argv returns an empty dict."""
         result = _partial_config_from_argv([], "config")
         assert result == {}
 
@@ -165,17 +165,17 @@ class TestTagsFromArgv:
     """Tests for _tags_from_argv."""
 
     def test_space_separated(self) -> None:
-        """Test that space-separated --field.class value is parsed."""
+        """Space-separated --field.class value is parsed."""
         tags = _tags_from_argv(["--db.class", "myapp.ServerDB"])
         assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_equals_form(self) -> None:
-        """Test that --field.class=value form is parsed."""
+        """--field.class=value form is parsed."""
         tags = _tags_from_argv(["--db.class=myapp.ServerDB"])
         assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_multiple_tags(self) -> None:
-        """Test that multiple class tag flags are all collected."""
+        """Multiple class tag flags are all collected."""
         tags = _tags_from_argv(
             ["--db.class", "myapp.ServerDB", "--cache.class", "myapp.Redis"],
         )
@@ -187,23 +187,23 @@ class TestTagsFromArgv:
         assert tags == {"db": ["myapp.ServerDB", "myapp.SQLiteDB"]}
 
     def test_nested_prefix(self) -> None:
-        """Test that a deeply nested class tag is keyed by full prefix."""
+        """A deeply nested class tag is keyed by full prefix."""
         tags = _tags_from_argv(["--db.backend.class", "myapp.Redis"])
         assert tags == {"db.backend": ["myapp.Redis"]}
 
     def test_no_match(self) -> None:
-        """Test that argv with no class tags returns an empty dict."""
+        """Argv with no class tags returns an empty dict."""
         tags = _tags_from_argv(["--host", "localhost", "--port", "5432"])
         assert tags == {}
 
     def test_ignores_flag_without_value(self) -> None:
-        """Test that a class tag flag with no following value is ignored."""
+        """A class tag flag with no following value is ignored."""
         # --db.class at end of argv with no following value
         tags = _tags_from_argv(["--db.class"])
         assert tags == {}
 
     def test_ignores_flag_followed_by_another_flag(self) -> None:
-        """Test that a class tag flag followed by another flag is ignored."""
+        """A class tag flag followed by another flag is ignored."""
         tags = _tags_from_argv(["--db.class", "--other"])
         assert tags == {}
 
@@ -256,19 +256,19 @@ class TestTagsFromConfig:
         assert _tags_from_config({"other": 1}, _SelfHolder) == {}
 
     def test_finds_struct_class_key(self) -> None:
-        """Test that a class key is found in the merged config dict."""
+        """A class key is found in the merged config dict."""
         merged: MergeDict = {"db": {"class": "myapp.ServerDB", "host": "localhost"}}
         tags = _tags_from_config(merged, _AppConfig)
         assert tags == {"db": ["myapp.ServerDB"]}
 
     def test_empty_when_no_class_key(self) -> None:
-        """Test that no class key in config yields an empty dict."""
+        """No class key in config yields an empty dict."""
         merged: MergeDict = {"db": {"host": "localhost"}}
         tags = _tags_from_config(merged, _AppConfig)
         assert tags == {}
 
     def test_empty_when_merged_empty(self) -> None:
-        """Test that an empty merged config yields an empty tags dict."""
+        """An empty merged config yields an empty tags dict."""
         tags = _tags_from_config({}, _AppConfig)
         assert tags == {}
 
@@ -440,9 +440,8 @@ class _HolderConfig:
 class TestAnArgvNamingReplacesALowerOne:
     """A node argv names is typed by no lower layer's naming, however argv spells its tag (REF-125).
 
-    The naming scan ahead of the loop read argv unsplit, so an ``=``-spelled tag named
-    nothing to it: the lower layer's class typed ``f.g`` as a struct, and the class key its
-    whole value holds was collected, and imported, where the loop reads that value as text.
+    The naming scan ahead of the loop splits argv as the loop does, so an ``=``-spelled tag names
+    the class the loop reads, and no lower layer's class types ``f.g``.
     """
 
     @pytest.mark.parametrize(
@@ -493,8 +492,7 @@ class _Collections:
 class TestAnArgvTagIsCollectedWhereItSelectsAClass:
     """argv's class flag is collected only where the type at its path reads it as selecting a class (BUG-286).
 
-    The scan is lexical, and skipped only a union no tag selects a variant of, so a ``dict``'s
-    entry or a leaf's refused tag was imported, running the module it names.
+    A ``dict``'s entry or a leaf's refused tag is not imported, so the module it names does not run.
     """
 
     @pytest.mark.parametrize(
@@ -534,7 +532,7 @@ class TestAnArgvTagIsCollectedWhereItSelectsAClass:
         """A union's variants may type the path apart; one reading the tag as a class is enough.
 
         Folded into one type, ``_Inner | None`` and ``int`` disagree and read as ``str``, which
-        would have dropped a subclass's flags on every adapter.
+        would drop a subclass's flags on every adapter.
         """
         target = make_target("x", _ForkA | _ForkB, default=None)
         tags = collect_tags(["--x.f.class", "myapp.Thing"], target, config_flag="")

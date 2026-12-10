@@ -5,3 +5,7 @@
 line-length = 0
 reflow      = true
 reflow-mode = "sentence-per-line"
+
+[per-file-flavor]
+"docs/**/*.md"     = "mkdocs"
+"examples/**/*.md" = "mkdocs"

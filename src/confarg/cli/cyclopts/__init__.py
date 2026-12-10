@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""cyclopts adapter for confarg."""
+"""Cyclopts adapter: populate an app from dataclass types and construct them back."""
 
 try:
     import cyclopts as _cyclopts  # noqa: F401  # availability check; cyclopts is an optional dependency

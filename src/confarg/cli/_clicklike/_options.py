@@ -3,9 +3,9 @@
 
 """FlagSpec-to-option translation shared by the click and typer adapters.
 
-Both frameworks expose the same option-construction keywords, so the mapping from
-:class:`~confarg.cli.FlagSpec` lives here once and each adapter supplies only what its
-framework spells differently: the option class, the choice type and the completion keyword.
+Both frameworks take the same option keywords, so the mapping from
+:class:`~confarg.cli.FlagSpec` lives here, and each adapter supplies what its framework spells
+differently: the option class, the choice type and the completion keyword.
 
 Dev Notes:
     docs-dev/architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam
@@ -30,10 +30,9 @@ _BARE_ATTR = "__confarg_stands_bare__"
 def _install_bare_filter(parser: Any, name: str) -> None:
     """Record *name* as standing bare on *parser*, wrapping its ``parse_args`` once.
 
-    Both frameworks build a fresh parser per parse and hand it the raw argv, so this is
-    where the bare occurrences an option cannot express are dropped.  ``make_parser``
-    adds every parameter before the parse runs, so the name set is complete by the time
-    the wrapper reads it.
+    Both frameworks build a fresh parser per parse and hand it the raw argv, so this is where
+    the bare occurrences an option cannot express are dropped. ``make_parser`` adds every
+    parameter before the parse runs, so the wrapper reads a complete name set.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
@@ -55,8 +54,8 @@ def _install_bare_filter(parser: Any, name: str) -> None:
 class StandsBareMixin:
     """Let an option's flag stand with no value token, whatever its ``nargs`` says.
 
-    Mixed in ahead of the framework's own option class.  The option keeps its
-    multi-token shape; the bare occurrences are dropped from the argv the parser sees.
+    Mixed in ahead of the framework's own option class. The option keeps its multi-token
+    shape; the bare occurrences are dropped from the argv the parser sees.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
@@ -76,10 +75,9 @@ class StandsBareMixin:
 class DottedNameMixin:
     """Allow an option name that is not a valid Python identifier (``--db.host``).
 
-    Mixed in ahead of the framework's own option class.  Both frameworks derive the
-    parameter name from its declarations and fall back to ``None`` when the result is
-    not an identifier; confarg's names are dotted, so the name is supplied directly
-    instead and the declarations are treated as option strings only.
+    Mixed in ahead of the framework's own option class. Both frameworks derive the parameter
+    name from its declarations, ``None`` when that is no identifier; a confarg name is dotted,
+    so it is supplied as it is, and the declarations are option strings only.
     """
 
     def __init__(self, confarg_name: str, **kwargs: Any) -> None:
@@ -96,7 +94,10 @@ def _nargs(spec: FlagSpec) -> int:
 
     A run is one token per occurrence, with ``multiple=True`` repeating the option
     (``click.Option`` refuses ``nargs=-1``); a fixed-arity flag takes its exact count and
-    declines the whole-value token (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
+    declines the whole-value token.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
     """
     return 1 if (spec.nargs is None or spec.nargs == "*") else int(spec.nargs)
 
@@ -120,25 +121,17 @@ def option_kwargs(
     completer_kwargs: Callable[[Callable[[str], list[str]]], dict[str, Any]],
     help_escape: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
-    """Return the framework-agnostic option keywords for one :class:`FlagSpec`.
+    """Return the ``click.Option`` keywords for *spec*, ``confarg_name`` aside.
 
-    The ``group`` field is not used — neither framework has an argument-group concept.
-
-    Args:
-        spec: The spec to translate.
-        choice_type: Builds the ``type`` keyword from the spec's choices: click's
-            expression-tolerant choice type, or the ``Literal`` typer reads a choice from.
-        completer_kwargs: Builds the framework's completion keyword from the spec's
-            completer.  The two frameworks disagree here — click takes a
-            ``shell_complete`` returning its own completion items, typer takes an
-            ``autocompletion`` returning bare strings and deprecates the other — so
-            each adapter supplies its own.
-        help_escape: Turns plain text into the format the framework renders help in, for
-            the spec's :attr:`~confarg.cli.FlagSpec.note` (``None`` for plain text).
-
-    Returns:
-        ``click.Option`` keywords, excluding ``confarg_name``; the typer adapter's option
-        class turns ``type``, ``nargs`` and ``multiple`` into the annotation typer reads.
+    *choice_type* builds the ``type`` keyword from the spec's choices: click's
+    expression-tolerant choice type, or the ``Literal`` typer reads a choice from.
+    *completer_kwargs* builds the completion keyword from the spec's completer: click takes a
+    ``shell_complete`` returning its own completion items, typer an ``autocompletion``
+    returning bare strings, deprecating the other. *help_escape* turns plain text into the
+    framework's help format, for the spec's :attr:`~confarg.cli.FlagSpec.note` (``None`` for
+    plain text). The typer adapter's option class turns ``type``, ``nargs`` and ``multiple``
+    into the annotation typer reads. The spec's ``group`` goes unused: neither framework has
+    argument groups.
     """
     if spec.value_less:
         # Value-less flag (e.g. a list/dict delete --field.N-): a boolean switch.
@@ -149,7 +142,7 @@ def option_kwargs(
             "required": False,
             "help": spec.rendered_help(help_escape) or None,
             "allow_from_autoenv": False,
-            # A hidden flag is accepted but kept out of --help (BUG-80).
+            # A hidden flag is accepted but kept out of --help.
             "hidden": spec.hidden,
         }
 
@@ -164,10 +157,9 @@ def option_kwargs(
         "required": False,
         "help": spec.rendered_help(help_escape) or None,
         "metavar": spec.metavar,
-        # confarg handles env vars itself via _parse_env; prevent the framework from
-        # also reading them via its auto-envvar prefix.
+        # confarg reads the environment itself, so the framework's auto-envvar prefix must not.
         "allow_from_autoenv": False,
-        # A hidden flag is accepted but kept out of --help (BUG-80).
+        # A hidden flag is accepted but kept out of --help.
         "hidden": spec.hidden,
     }
 

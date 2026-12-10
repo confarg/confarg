@@ -134,7 +134,7 @@ class TestFromNamespaceUnionDispatch:
         assert result.db.port == 9999
 
     def test_dispatch_sqlite_variant(self) -> None:
-        """Test that the SQLite variant is correctly dispatched via class tag."""
+        """The SQLite variant is correctly dispatched via class tag."""
         module = _SQLiteDB.__module__
         parser = argparse.ArgumentParser()
         argv = [f"--db.class={module}._SQLiteDB", "--db.dbpath=/data/mydb.sqlite"]
@@ -197,7 +197,7 @@ class _AppWithLogging:
 
 
 class TestLiteralEnumCompletion:
-    """Tests that Literal and Enum fields register choices= for argcomplete."""
+    """Literal and Enum fields register choices= for argcomplete."""
 
     def _action_for(self, parser: argparse.ArgumentParser, flag: str) -> argparse.Action:
         return next(a for a in parser._actions if f"--{flag}" in a.option_strings)

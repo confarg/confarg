@@ -30,6 +30,7 @@ from confarg._registry import LEAF_COERCIONS, LEAF_SERIALIZERS
 from confarg._types import (
     _builtin_read_as,
     _class_of,
+    _ConfargStr,
     _dict_kv,
     _forbidden_literal_member,
     _is_callable,
@@ -350,16 +351,10 @@ _LEAF_SERIALIZERS.update(
 
 
 def _coerce_bool(s: str) -> bool:
-    """Coerce a string to a boolean value.
-
-    Args:
-        s: The string to coerce (e.g. "true", "1", "yes", "on").
-
-    Returns:
-        The corresponding boolean value.
+    """Return the bool the word *s* spells, in any case: ``true``, ``1``, ``yes``, ``on`` and their opposites.
 
     Raises:
-        TypeCoercionError: If the string is not a recognized boolean representation.
+        TypeCoercionError: If *s* spells no bool.
     """
     low = s.lower()
     if low in _TRUTHY:
@@ -553,20 +548,16 @@ def _steal_rank(tp: Any) -> int:
 
 
 def _steal_order(variants: list[Any], *, key: Any) -> list[Any]:
-    """Sort variants into stealing priority, declaration order breaking ties.
+    """Sort *variants* into stealing priority, each by the type *key* returns for it, declaration order breaking ties.
 
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#stealing-rule
-
-    Args:
-        variants: The list to order.
-        key: Callable returning the type to classify each variant by.
     """
     return sorted(variants, key=lambda v: _steal_rank(_resolve_type(key(v))))
 
 
 def _match_literal_member(v: Any, value: Any, path: str) -> bool:  # noqa: PLR0911  # one branch per member kind
-    """Return True if value matches Literal member v.
+    """Return True if *value* matches the Literal member *v*.
 
     One rule for both channels: a ``_StrToken`` from the CLI and a native value
     from a config file. For an ``Enum`` member, the value may be the member
@@ -621,8 +612,8 @@ def _coerce_literal_value(tp: Any, value: Any, path: str) -> Any:
     """Coerce a raw value to a Literal type.
 
     Every value meets the members in stealing rank, a token and a file's value alike, through
-    ``_match_literal_member`` — one rule — so a ``Literal`` over ``Enum`` accepts the same
-    text in both channels and reads it as the same member. Only a token reads a none word.
+    ``_match_literal_member``, so a ``Literal`` over ``Enum`` accepts the same text in both
+    channels and reads it as the same member. Only a token reads a none word.
 
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#stealing-rule
@@ -1021,11 +1012,9 @@ def _is_eagerly_coercible(tp: Any) -> bool:
 
     The leaf types whose coerced value is one a file holds natively, so a token holds in the
     merged dict what a file would: the scalar numbers (bool, int, float), None, and a
-    Literal over them. ``str`` is excluded — a ``str`` token is already a str subclass and
-    passes through — and so is a type whose value is an object no file holds
-    (:func:`_reads_as_object`), which stays as written. This mirrors the branches of
-    :func:`_coerce_leaf`; the two diverge on raise-vs-return, so share only the predicate,
-    not the behavior.
+    Literal over them. ``str`` is excluded, a ``str`` token being a str already, and so is a
+    type whose value is an object no file holds (:func:`_reads_as_object`), which stays as
+    written.
 
     Dev Notes:
         docs-dev/architecture/expressions/deferral-rule.md#deferral-rule
@@ -1082,34 +1071,30 @@ def _held_by_any(value: Any) -> Any:
     """Return what an ``Any`` leaf holds of *value*: the value itself, a token as its text.
 
     The leaf half of what an ``Any`` node holds, construction's and a dict key's alike: a
-    token, a CSV cell's keys included, becomes the plain ``str`` it spells. A container is
+    token, a CSV cell's keys included, and text resolution computed from one become the plain
+    ``str`` they spell. A container is
     construction's to walk, each item an ``Any`` node in turn
     (:func:`~confarg.typedload._construct._construct_any`).
 
     Dev Notes:
         docs-dev/architecture/types/leaf-coercion.md#leaf-coercion
     """
-    return str(value) if isinstance(value, _StrToken) else value
+    return str(value) if isinstance(value, _ConfargStr) else value
 
 
 def _coerce_leaf(tp: Any, value: Any, path: str = "") -> Any:  # noqa: PLR0911  # one branch per leaf type
-    """Coerce a raw value to the target leaf type.
+    """Coerce *value* to the leaf type *tp*, *path* the dotted field path error messages name.
 
-    Handles bool, int, float, str, NoneType, Literal, Enum, Any, and registered
-    leaf types (``Path`` and any type passed to ``confarg.register_leaf_type``). Only
-    string tokens from the CLI, env vars or CSV files are parsed from text; any other
-    value must already have the target type.
-
-    Args:
-        tp: The target type to coerce to.
-        value: The raw value to coerce.
-        path: Dot-separated field path for error messages.
-
-    Returns:
-        The coerced value matching the target type.
+    A scalar, ``None``, a ``Literal``, an ``Enum``, ``Any``, a builtin's subclass and a
+    registered leaf type, built-in (``Path``, ``Decimal``, ``UUID``, the date and time types) or
+    registered by ``confarg.register_leaf_type``. A number, a bool and ``None`` are read from
+    text only where it is a token, which the CLI, the environment and a CSV file give; a
+    registered leaf reads the text its coercion reads, from any channel. An unsupported leaf
+    takes only its own instances (:func:`_unsupported_leaf_instance`).
 
     Raises:
-        TypeCoercionError: If the value cannot be coerced to the target type.
+        TypeCoercionError: If *value* is no value of *tp*, or *tp* reaches a Literal member
+            PEP 586 forbids.
     """
     tp = _resolve_type(tp)
     _refuse_a_forbidden_literal(tp, path)
@@ -1138,7 +1123,7 @@ def _unsupported_leaf_instance(tp: Any, value: Any, path: str) -> Any:
     """Return *value*, an instance of the unsupported leaf *tp*: the one reading such a leaf has.
 
     So ``{call: threading.Lock}`` and a caller's own lock build a lock field, as its default
-    factory does (BUG-268).
+    factory does.
 
     Raises:
         TypeCoercionError: If *value* is no instance of *tp*, which no other value reads as.
@@ -1154,17 +1139,16 @@ def _unsupported_leaf_instance(tp: Any, value: Any, path: str) -> Any:
 
 
 def _try_coerce(ft: Any, token: _StrToken, spelling: str) -> Any:
-    """Coerce a string token to the target type if unambiguous.
+    """Return *token* read as the field type *ft* where that type is one a file holds natively, else *token*.
 
-    Coerces immediately to a value a file holds natively (:func:`_is_eagerly_coercible`:
-    bool, int, float, None, a Literal over them) so the merged dict holds what a file
-    would.  str tokens are returned unchanged — _StrToken is already a str subclass — and
-    so are tokens for an Enum or a registered leaf type, which a file holds as text too.
-    For multi-variant unions, returns token unchanged for construct() to handle.  Never
-    raises: a failed coercion also returns the token.  Expression tokens are always
-    returned unchanged.  A number too large for a float reads as its infinity, as
-    construction reads it, and warns naming *spelling*, the flag or variable that gave it:
-    the field's path is construction's to spell.
+    Such a type is a bool, an int, a float, None or a Literal over them
+    (:func:`_is_eagerly_coercible`), an optional's other variant included
+    (:func:`_certain_leaf`), so the merged dict holds what a file would. Any other token is
+    returned as written, for construction to read: one for a str, an Enum, a registered leaf
+    or a union of several variants, an expression, and one the type refuses, so this never
+    raises. A number too large for a float reads as its infinity, as construction reads it,
+    and warns naming *spelling*, the flag or variable that gave it: the field's path is
+    construction's to spell.
 
     Dev Notes:
         docs-dev/architecture/expressions/deferral-rule.md#deferral-rule

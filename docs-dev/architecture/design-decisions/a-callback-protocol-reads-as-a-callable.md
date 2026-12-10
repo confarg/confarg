@@ -23,5 +23,5 @@ Two predicates move together, since `_KIND_ORDER` asks `STRUCT` before `CALLABLE
 `_types._expected_call_signature` answers `__call__`'s signature, and `_callable._unproducible_return` reads `__call__`'s return annotation.
 A callback Protocol holds what a Callable holds, anything callable.
 
-Rejected: **struct-like only**, which refuses a function a type checker accepts, so the more precise annotation would be the harder one to configure.
+Rejected: struct-like only, which refuses a function a type checker accepts, so the more precise annotation would be the harder one to configure.
 Precedent: jsonargparse takes a function for a Protocol only when `__call__` is its single member; PEP 544 presents callback Protocols as `Callable`'s richer spelling.

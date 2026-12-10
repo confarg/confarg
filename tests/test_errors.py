@@ -432,9 +432,8 @@ class _Feat46Factory:
 class TestAUnionRefusalNamesEachVariantsReason:
     """A union's refusal gives each variant's reason on a line of its own, where it says more than the union (FEAT-46).
 
-    Each variant's reason was computed and dropped as the walk tried the next variant, so the
-    refusal named the field and the union and never why: a typo'd import, an Enum's members, a
-    field a struct variant does not declare. A variant that only says the value is no value of
+    The refusal says why each variant refuses: a typo'd import, an Enum's members, a field a
+    struct variant does not declare. A variant that only says the value is no value of
     its type, or of its shape, has no line.
     """
 
@@ -531,7 +530,7 @@ class TestAUnionRefusalNamesEachVariantsReason:
         )
 
     def test_no_line_leaves_the_one_line_refusal(self) -> None:
-        """Where every variant says only "not one", the refusal is the one line it was."""
+        """Where every variant says only "not one", the refusal is one line."""
         Target = make_target("n", int | float, default=0)
         assert self._refusal(Target, {"n": "abc"}) == "Cannot coerce str 'abc' to int | float at 'n'"
 
@@ -631,8 +630,8 @@ class TestAUnionRefusalNamesEachVariantsReason:
         """A refusal raised below the union's position gives its whole message, which names where it stands (BUG-329).
 
         The reason a factory says apart is relative to the position it was raised at, so a
-        union's line gave ``list[Color]: valid members ...``, naming neither the value nor
-        the position refused.
+        union's line gives the whole message rather than ``list[Color]: valid members ...``,
+        which names neither the value nor the position refused.
         """
         Target = make_target("v", field_type, default=None)
         refusal = self._refusal(Target, {"v": value})
@@ -653,7 +652,7 @@ class TestTheAmbiguityRemedyNamesTheClassPath:
     """An ambiguous union's remedy spells the class key's value as the dotted path it is imported by."""
 
     def test_the_remedy_is_a_value_the_class_key_takes(self) -> None:
-        """The example names the class by its path, which builds the variant: a bare name did not import."""
+        """The example names the class by its path, which builds the variant: a bare name does not import."""
         Holder = make_target("g", _AmbiguousA | _AmbiguousB)
         with pytest.raises(confarg.exceptions.AmbiguousUnionError) as excinfo:
             confarg.from_dict(Holder, {"g": {}})
@@ -670,9 +669,8 @@ class _Ref101Base:
 class TestAClassPathIsRefusedInOneWording:
     """A ``type`` field's path, a tag and a ``class:`` spec are read by one reader, each refusal keeping its subject.
 
-    The ``type`` field's reader used to repeat the tag's step for step, in other words: a tag
-    naming nothing pointed at ``'mypackage.mymodule.MyClass'``, and one naming a function said
-    it "must be a class path" (REF-101).
+    A tag naming nothing and one naming a function are refused as a ``type`` field's value is
+    (REF-101).
     """
 
     #: Each place a class path is read, its field's type, and the data holding *path* there.
@@ -865,7 +863,7 @@ class TestUnknownArguments:
         assert "confarg.cli" in str(exc.value)
 
     def test_another_unknown_flag_carries_no_help_hint(self) -> None:
-        """Only the two help spellings get the hint: any other unknown flag is refused as before."""
+        """Only the two help spellings get the hint: any other unknown flag is refused without it."""
         with pytest.raises(confarg.exceptions.UnknownArgumentError) as exc:
             confarg.load(make_target("x", int, default=1), argv=["--helpme"], env={})
         assert "Vanilla load() has no --help" not in str(exc.value)
@@ -1016,8 +1014,8 @@ class _ColorishOrWord:
 class TestASequenceRefusalIsOneSpelling:
     """A fixed-length sequence's arity and index-key refusals each have one spelling (REF-77).
 
-    Each site spelled them inline, and they had drifted on the type's name: a namedtuple by its
-    ``__name__``, a fixed tuple by its repr, which names a class by its module.
+    Spelled inline at each site, they would drift on the type's name, a namedtuple named by its
+    ``__name__`` and a fixed tuple by its repr, which names a class by its module.
     """
 
     @pytest.mark.parametrize(

@@ -297,33 +297,15 @@ def _format_constructor_params(cls: type) -> str:
 
 
 def _resolve_callable_spec(spec: Any, tp: Any, path: FieldPath, construct_fn: Any) -> Any:
-    """Resolve a Callable value from a raw spec (string or dict).
+    """Resolve a value of the Callable *tp* from *spec*: a dotted path, a dict spec or a callable.
 
-    Bare string:
-      - If the import resolves to a class → the class itself is the callable
-        (factory-like): return functools.partial(cls). Calling it constructs an
-        instance. To use an *instance* as the callable, use the dict form the class key
-        opens. When the Callable declares a concrete return type the class cannot produce,
-        this raises and points at that form.
-      - Otherwise (function/method) → use as-is.
-
-    Dict with 'bind' key:
-      - The target, resolved as a bare string is (or, when it is a dict, as a callable spec
-        of its own), with the kwargs under 'args' partially applied: functools.partial(target,
-        **args). With no argument, the target itself, so '{bind: T}' and 'T' are one spec.
-
-    Dict with the class key:
-      - Instantiate the class with the other keys as its fields; the instance is the
-        callable (it must define __call__).
-
-    Dict with 'call' key:
-      - Call the target (a dotted path, or a callable spec of its own) with the kwargs
-        under 'args', and read its value as configuration written in its place: a callable
-        as it is, a dotted path or a spec as above, its signature checked.
-
-    Dict with 'classfn' key:
-      - Build the owner of the instance method it names from the other keys; the bound
-        method is the callable.
+    A dotted path is its target (:func:`_import_target`), a class as a factory. Of a dict,
+    ``bind:`` applies the mapping under ``args`` to its target, the class key builds a
+    callable instance from the other keys, ``call:`` calls its target and reads the value as
+    configuration written in its place, and ``classfn:`` builds the owner of the instance
+    method it names and yields the bound method. A class given as an object is checked as a
+    factory, as one a path names is. The result's call shape is checked against *tp*
+    (:func:`_check_callable_signature`), a ``call:``'s value where construction reads it.
     """
     where = _spell_field_path(path)
     if isinstance(spec, str):
@@ -414,27 +396,16 @@ def _as_callable(target: Any) -> Any:
 
 
 def _resolve_bare_string(path_str: str, path: str, callable_tp: Any = None) -> Any:
-    """Resolve a bare import-path string to a callable.
-
-    A class resolves to the class itself, used factory-like: return
-    functools.partial(cls) with no pre-bound kwargs, so calling it constructs an
-    instance. To use an instance as the callable, use the dict form the class key opens.
-    Functions and methods are used as-is (see :func:`_import_target`).
-    """
+    """Return the callable the dotted *path_str* names, a class as a bare factory (:func:`_import_target`)."""
     return _as_callable(_import_target(path_str, path, callable_tp))
 
 
 def _unproducible_return(cls: type, callable_tp: Any) -> str | None:
-    """Describe the Callable's declared return type when a bare ``cls`` factory can't produce it.
+    """Return the return type *callable_tp* declares where *cls* used as a factory cannot produce it, else None.
 
-    Returns a short human description (e.g. ``'_Optimizer'``, ``'None'``) when ``cls``
-    used factory-like would yield the wrong type, or ``None`` when it is a valid factory
-    — including when the Callable declares no concrete return type (bare ``Callable``,
-    ``Callable[..., TypeVar]``), in which case the user is trusted.
-
-    Note: ``get_args`` reports the return of ``Callable[..., None]`` as the object
-    ``None`` (not ``NoneType``), so a lookup answering ``None`` for a bare ``Callable``
-    could not tell the two apart; the raw args are inspected here instead.
+    The type is spelled for a message (``'_Optimizer'``, ``'None'``). None also where the
+    Callable declares no class to check (a bare ``Callable``, ``Callable[..., T]`` over a
+    TypeVar).
     """
     if callable_tp is None:
         return None
@@ -481,12 +452,11 @@ def _unknown_argument_names(target: Any, names: Iterable[str]) -> tuple[list[str
 
 
 def _coerce_kwargs(target: Any, kwargs: dict, ctx: _SpecContext, *, kind: str, subject: str) -> dict:
-    """Validate and typed-construct kwargs against a callable's signature.
+    """Build the arguments *kwargs* of a ``bind:`` or ``call:`` against the signature of *target*.
 
-    Shared by 'call', the class key (factory), and 'bind' kwargs: unknown keys raise, and
-    each value is built through *ctx*, one key below its path, as the type
-    :func:`argument_types` reads it as. Where the target takes ``**kwargs``, the refusal says
-    an extra keyword goes under it.
+    A name it takes no argument by raises, and each value is built through *ctx*, one key
+    below its path, as the type :func:`argument_types` reads it as. Where the target takes
+    ``**kwargs``, the refusal says an extra keyword goes under it.
 
     Dev Notes:
         docs-dev/architecture/callables.md#one-coercion-route
@@ -511,7 +481,7 @@ def _split_arguments(target: Any, kwargs: dict, ctx: _SpecContext) -> tuple[list
     """Return the built *kwargs* of a ``bind:`` or ``call:`` as the arguments *target* takes by position and by keyword.
 
     :meth:`~confarg._types._CallShape.arguments` decides, as it does for a struct's members, so
-    a positional-only parameter is reached by name (BUG-156), the ``*args`` list follows the
+    a positional-only parameter is reached by name, the ``*args`` list follows the
     positional ones and the ``**kwargs`` mapping joins the keywords. A target whose signature
     cannot be read takes them all by keyword.
 
@@ -538,7 +508,7 @@ def _split_arguments(target: Any, kwargs: dict, ctx: _SpecContext) -> tuple[list
 
 
 def _resolve_call_kwargs(func: Any, kwargs: dict, ctx: _SpecContext) -> dict:
-    """Coerce and validate kwargs against func's signature using typed construction."""
+    """Build the arguments of a ``call:`` against the signature of *func* (:func:`_coerce_kwargs`)."""
     subject = repr(getattr(func, "__qualname__", repr(func)))
     return _coerce_kwargs(func, kwargs, ctx, kind="kwargs", subject=subject)
 
@@ -864,12 +834,11 @@ def resolve_held_spec(spec: dict, path: FieldPath, construct_fn: Any) -> Any:
 
 
 def _hints_source(callable_obj: Any) -> Any:
-    """Return the object whose type hints describe callable_obj's parameters.
+    """Return the object carrying the annotations of *callable_obj*'s parameters.
 
-    ``inspect.signature`` already yields the user-facing params for every callable
-    shape (function, bound method, class, callable instance), but ``get_type_hints``
-    needs the object that actually carries the parameter annotations: ``__init__``
-    for a class, ``__call__`` for a callable instance, the object itself otherwise.
+    ``__init__`` for a class, ``__call__`` for a callable instance, the object itself for a
+    function or a method: ``get_type_hints`` reads the object that declares them, where
+    ``inspect.signature`` reads any callable.
     """
     from confarg.typedload._phase import UnbuiltCallable  # noqa: PLC0415  # import cycle
 
@@ -884,11 +853,7 @@ def _hints_source(callable_obj: Any) -> Any:
 
 
 def _resolve_bind_kwargs(callable_obj: Any, bind: dict, ctx: _SpecContext) -> dict:
-    """Validate and typed-construct a ``bind:`` spec's arguments against callable_obj's signature.
-
-    Values go through :func:`_coerce_kwargs`, so bound arguments get full typed
-    construction (enums, dataclasses, lists, unions) and bad values raise.
-    """
+    """Build the arguments of a ``bind:`` against the signature of *callable_obj* (:func:`_coerce_kwargs`)."""
     from confarg.typedload._phase import class_of  # noqa: PLC0415  # import cycle
 
     subject = getattr(callable_obj, "__qualname__", None) or class_of(callable_obj).__qualname__
@@ -996,14 +961,11 @@ def _instantiate_class_spec(spec: _ClassSpec, ctx: _SpecContext) -> Any:
 
 
 def _resolve_class_spec(spec: _ClassSpec, ctx: _SpecContext) -> Any:
-    """Resolve a 'class:' callable spec: instantiate the class; the instance is the callable.
+    """Return the instance a spec the class key opens builds, the other keys its constructor arguments.
 
-    ``init_kwargs`` (the other keys) are the constructor arguments; the instance must be
-    callable (define ``__call__``). A partial over the instance is a ``bind:`` spec whose
-    target is this one. The instance dumps back from the fields it holds (:func:`_serialize_callable`).
-
-    To use a class as a *factory* (calling it constructs an instance), give its bare
-    fully-qualified name, or ``bind: <class>`` with pre-applied constructor args under ``args``.
+    The instance must define ``__call__``; the refusal points at the factory spellings, the
+    bare path and ``bind:``. A partial over the instance is a ``bind:`` spec whose target is
+    this one. The instance dumps back from the fields it holds (:func:`_serialize_callable`).
     """
     instance = _instantiate_class_spec(spec, ctx)
     if not callable(instance):

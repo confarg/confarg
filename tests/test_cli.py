@@ -149,11 +149,7 @@ class TestCliPrefix:
             )
 
     def test_prefix_bare_flag_on_struct_root_refused(self) -> None:
-        """The bare --<prefix> flag names no field of a struct-like root, so it is refused (BUG-91).
-
-        It used to consume its value and silently drop it: the empty path made the
-        write a no-op.
-        """
+        """The bare --<prefix> flag names no field of a struct-like root, so it is refused (BUG-91)."""
         with pytest.raises(confarg.exceptions.UnknownArgumentError, match="'--app'") as exc:
             confarg.load(WithDefaults, argv=["--app", "val"], env={}, cli_prefix="app")
         assert str(exc.value) == (
@@ -204,21 +200,13 @@ class TestCliPrefix:
         ],
     )
     def test_prefix_bare_flag_with_a_merge_suffix_refused(self, target: Any, argv: list[str], says: str) -> None:
-        """A merge suffix on the bare --<prefix> is refused as one onto the root, not as a foreign flag (BUG-178).
-
-        The namespace check used to read ``app+`` as a flag outside ``--app``, and say so of
-        the very token it quoted.
-        """
+        """A merge suffix on the bare --<prefix> is refused as one onto the root, not as a foreign flag (BUG-178)."""
         with pytest.raises(confarg.exceptions.UnknownArgumentError) as exc:
             confarg.merge(target, argv=argv, env={}, cli_prefix="app")
         assert str(exc.value) == f"Unknown argument: {argv[0]!r}. {says}."
 
     def test_prefix_bare_flag_on_leaf_root_refused(self, leaf_registry: None) -> None:
-        """A registered leaf as the root refuses the bare --<prefix> flag the same way (BUG-91).
-
-        It used to consume its value and drop it, leaving ``build()`` to complain that
-        the dict it got does not coerce — advice the user had already followed.
-        """
+        """A registered leaf as the root refuses the bare --<prefix> flag the same way (BUG-91)."""
         confarg.register_leaf_type(uuid.UUID, uuid.UUID)
         with pytest.raises(confarg.exceptions.UnknownArgumentError, match="'--app'"):
             confarg.load(
@@ -239,18 +227,18 @@ class TestCliBoolValueToken:
 
     @pytest.mark.parametrize("token", ["true", "True", "TRUE", "1", "yes", "on"])
     def test_truthy_tokens(self, token: str) -> None:
-        """Test that truthy string tokens set bool field to True."""
+        """Truthy string tokens set bool field to True."""
         result = confarg.load(WithDefaults, argv=["--verbose", token], env={})
         assert result.verbose is True
 
     @pytest.mark.parametrize("token", ["false", "False", "FALSE", "0", "no", "off"])
     def test_falsy_tokens(self, token: str) -> None:
-        """Test that falsy string tokens set bool field to False."""
+        """Falsy string tokens set bool field to False."""
         result = confarg.load(WithDefaults, argv=["--verbose", token], env={})
         assert result.verbose is False
 
     def test_nested_bool_true(self) -> None:
-        """Test that bool value token sets nested bool field to True."""
+        """Bool value token sets nested bool field to True."""
         result = confarg.load(
             AppConfig,
             argv=["--db.host", "h", "--db.port", "1", "--db.name", "n", "--debug", "true"],
@@ -259,7 +247,7 @@ class TestCliBoolValueToken:
         assert result.debug is True
 
     def test_nested_bool_false(self) -> None:
-        """Test that bool value token sets nested bool field to False."""
+        """Bool value token sets nested bool field to False."""
         result = confarg.load(
             AppConfig,
             argv=["--db.host", "h", "--db.port", "1", "--db.name", "n", "--cache.enabled", "false"],
@@ -268,13 +256,13 @@ class TestCliBoolValueToken:
         assert result.cache.enabled is False
 
     def test_optional_bool_none(self) -> None:
-        """Test that 'none' token sets optional bool field to None."""
+        """'none' token sets optional bool field to None."""
         WithOptBool = make_target("flag", bool | None, default=None)
         result = confarg.load(WithOptBool, argv=["--flag", "none"], env={})
         assert result.flag is None
 
     def test_bool_missing_value_raises(self) -> None:
-        """Test that a bool flag without a value raises ConfargError."""
+        """A bool flag without a value raises ConfargError."""
         with pytest.raises(confarg.exceptions.ConfargError, match="Missing value"):
             confarg.load(WithDefaults, argv=["--verbose"], env={})
 
@@ -289,7 +277,7 @@ class TestCliBoolValueToken:
             confarg.load(WithDefaults, argv=["--name.+"], env={})
 
     def test_misplaced_delete_minus_raises_missing_field_name(self) -> None:
-        """--foo.- misses its name as --foo.+ does, where it was an unknown field named ``-`` (BUG-265)."""
+        """--foo.- misses its name as --foo.+ does, not as an unknown field named ``-`` (BUG-265)."""
         with pytest.raises(confarg.exceptions.UnknownArgumentError) as excinfo:
             confarg.load(WithDefaults, argv=["--name.-"], env={})
         assert str(excinfo.value) == "Missing field name after '--name.'"
@@ -699,11 +687,7 @@ class TestCliEdgeCases:
             confarg.load(WithInt, argv=["--count"], env={})
 
     def test_missing_value_for_struct_field_raises(self) -> None:
-        """--field with no following value raises for a dataclass field too (BUG-8).
-
-        The bare form used to be silently accepted for a non-optional dataclass field
-        and merge nothing, which no CLI adapter could reproduce.
-        """
+        """--field with no following value raises for a dataclass field too (BUG-8)."""
         Outer = make_dataclass("Outer", [("cache", CacheConfig, field(default_factory=CacheConfig))])
         with pytest.raises(ConfargError, match="Missing value for '--cache'"):
             confarg.load(Outer, argv=["--cache"], env={})
@@ -833,7 +817,7 @@ class TestCliNoneToken:
     )
     @pytest.mark.parametrize("token", ["none", "None", "NONE", "null", "Null", "NULL"])
     def test_none_token_sets_optional_to_none(self, target_cls, token: str) -> None:
-        """Test that none/null tokens set optional fields to None."""
+        """None/null tokens set optional fields to None."""
         result = confarg.load(target_cls, argv=["--value", token], env={})
         assert result.value is None
 
@@ -844,7 +828,7 @@ class TestCliNoneToken:
         assert result.value is None
 
     def test_nested_optional_field(self) -> None:
-        """Test that 'none' token sets optional nested dataclass field to None."""
+        """'none' token sets optional nested dataclass field to None."""
         Inner = make_dataclass("Inner", [("x", int, field(default=1))])
         Outer = make_dataclass("Outer", [("inner", Inner | None, field(default=None))])
         result: Any = confarg.load(Outer, argv=["--inner", "none"], env={})
@@ -873,72 +857,72 @@ class TestCliStealRule:
     """When str is in a union, non-str types steal their natural string forms."""
 
     def test_str_none_none_token(self) -> None:
-        """Test that 'none' token in str | None resolves to Python None."""
+        """'none' token in str | None resolves to Python None."""
         T = make_target("v", str | None, default="x")
         assert confarg.load(T, argv=["--v", "none"], env={}).v is None
 
     def test_str_none_null_token(self) -> None:
-        """Test that 'null' token in str | None resolves to Python None."""
+        """'null' token in str | None resolves to Python None."""
         T = make_target("v", str | None, default="x")
         assert confarg.load(T, argv=["--v", "null"], env={}).v is None
 
     def test_str_float_inf(self) -> None:
-        """Test that 'inf' token in str | float resolves to float infinity."""
+        """'inf' token in str | float resolves to float infinity."""
         T = make_target("v", str | float, default=0.0)
         assert confarg.load(T, argv=["--v", "inf"], env={}).v == float("inf")
 
     def test_str_float_plus_inf(self) -> None:
-        """Test that '+inf' token in str | float resolves to positive float infinity."""
+        """'+inf' token in str | float resolves to positive float infinity."""
         T = make_target("v", str | float, default=0.0)
         assert confarg.load(T, argv=["--v", "+inf"], env={}).v == float("inf")
 
     def test_str_float_minus_inf(self) -> None:
-        """Test that '-inf' token in str | float resolves to negative float infinity."""
+        """'-inf' token in str | float resolves to negative float infinity."""
         T = make_target("v", str | float, default=0.0)
         assert math.isinf(confarg.load(T, argv=["--v", "-inf"], env={}).v)
 
     def test_str_float_nan(self) -> None:
-        """Test that 'nan' token in str | float resolves to float NaN."""
+        """'nan' token in str | float resolves to float NaN."""
         T = make_target("v", str | float, default=0.0)
         assert math.isnan(confarg.load(T, argv=["--v", "nan"], env={}).v)
 
     def test_str_bool_true(self) -> None:
-        """Test that 'true' token in str | bool resolves to True."""
+        """'true' token in str | bool resolves to True."""
         T = make_target("v", str | bool, default=False)
         assert confarg.load(T, argv=["--v", "true"], env={}).v is True
 
     def test_str_bool_false(self) -> None:
-        """Test that 'false' token in str | bool resolves to False."""
+        """'false' token in str | bool resolves to False."""
         T = make_target("v", str | bool, default=True)
         assert confarg.load(T, argv=["--v", "false"], env={}).v is False
 
     def test_str_float_decimal(self) -> None:
-        """Test that a decimal string in str | float resolves to float."""
+        """A decimal string in str | float resolves to float."""
         T = make_target("v", str | float, default=0.0)
         assert confarg.load(T, argv=["--v", "0.1"], env={}).v == pytest.approx(0.1)
 
     def test_str_float_negative_decimal(self) -> None:
-        """Test that a negative decimal string in str | float resolves to float."""
+        """A negative decimal string in str | float resolves to float."""
         T = make_target("v", str | float, default=0.0)
         assert confarg.load(T, argv=["--v", "-0.1"], env={}).v == pytest.approx(-0.1)
 
     def test_str_float_positive_decimal(self) -> None:
-        """Test that a positive-signed decimal string in str | float resolves to float."""
+        """A positive-signed decimal string in str | float resolves to float."""
         T = make_target("v", str | float, default=0.0)
         assert confarg.load(T, argv=["--v", "+0.1"], env={}).v == pytest.approx(0.1)
 
     def test_int_str_positive(self) -> None:
-        """Test that '+N' string in int | str resolves to int."""
+        """'+N' string in int | str resolves to int."""
         T = make_target("v", int | str, default="")
         assert confarg.load(T, argv=["--v", "+1"], env={}).v == 1
 
     def test_int_str_negative(self) -> None:
-        """Test that '-N' string in int | str resolves to int."""
+        """'-N' string in int | str resolves to int."""
         T = make_target("v", int | str, default="")
         assert confarg.load(T, argv=["--v", "-1"], env={}).v == -1
 
     def test_str_float_scientific(self) -> None:
-        """Test that scientific notation string in str | float resolves to float."""
+        """Scientific notation string in str | float resolves to float."""
         T = make_target("v", str | float, default=0.0)
         assert confarg.load(T, argv=["--v", "1e-1"], env={}).v == pytest.approx(0.1)
 
@@ -1400,8 +1384,8 @@ class TestConfigFileAppend:
     def test_wrapped_file_is_one_element(self, tmp_yaml) -> None:
         """A file that wraps its items under the field name is one element, not its items.
 
-        It used to be spliced, by matching its single key against the mounted key -- which
-        made a fragment depend on where it was mounted, against the promise in
+        Splicing it by matching its single key against the mounted key would make a fragment
+        depend on where it is mounted, against the promise in
         docs-dev/architecture/config-files/mounting.md#mounting.
         """
         WithRows = make_target("rows", list[str], default_factory=list)
@@ -1514,9 +1498,7 @@ class TestConfigFileAppend:
     def test_append_without_subpath_raises(self, tmp_yaml) -> None:
         """--config+ has no field path to append to, and says so.
 
-        ``--config+`` used to fall through to field lookup and report an unknown argument,
-        while ``--config.+`` reported the specific error: two spellings of one mistake with
-        two different errors.
+        ``--config+`` and ``--config.+``, two spellings of one mistake, get the same error.
         """
         extra = tmp_yaml("host: a\nport: 1\nname: db1\n", "extra.yaml")
         for flag in ("--config+", "--config.+"):
@@ -1525,6 +1507,15 @@ class TestConfigFileAppend:
             assert str(exc_info.value) == (
                 f"{flag} requires a field path to append to. Use --config.fieldname+ /path/to/file."
             )
+
+    def test_append_without_subpath_is_named_in_the_prefix(self, tmp_yaml) -> None:
+        """Under a ``cli_prefix``, the refusal and its remedy spell the flag with the prefix."""
+        extra = tmp_yaml("host: a\nport: 1\nname: db1\n", "extra.yaml")
+        with pytest.raises(confarg.exceptions.ConfargError) as exc_info:
+            confarg.load_known(WithNestedList, argv=["--cfg.config+", str(extra)], env={}, cli_prefix="cfg")
+        assert str(exc_info.value) == (
+            "--cfg.config+ requires a field path to append to. Use --cfg.config.fieldname+ /path/to/file."
+        )
 
 
 # ---------------------------------------------------------------------------

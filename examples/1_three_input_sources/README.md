@@ -66,41 +66,41 @@ Confarg supports the following formats for configurations:
 
 - **JSON**:
 
-  <!-- snippet: postgres.json -->
-  ```json
-  {"host": "example.com","schema_name": "mydb"}
-  ```
+    <!-- snippet: postgres.json -->
+    ```json
+    {"host": "example.com","schema_name": "mydb"}
+    ```
 
-  ```console
-  $ uv run myapp.py --config postgres.json
-  PostgreSQLConfig(host='example.com', port=5432, schema_name='mydb')
-  ```
+    ```console
+    $ uv run myapp.py --config postgres.json
+    PostgreSQLConfig(host='example.com', port=5432, schema_name='mydb')
+    ```
 
 - **TOML**:
 
-  <!-- snippet: postgres.toml -->
-  ```toml
-  host        = "example.com"
-  schema_name = "mydb"
-  ```
+    <!-- snippet: postgres.toml -->
+    ```toml
+    host        = "example.com"
+    schema_name = "mydb"
+    ```
 
-  ```console
-  $ uv run myapp.py --config postgres.toml
-  PostgreSQLConfig(host='example.com', port=5432, schema_name='mydb')
-  ```
+    ```console
+    $ uv run myapp.py --config postgres.toml
+    PostgreSQLConfig(host='example.com', port=5432, schema_name='mydb')
+    ```
 
 - **YAML**, if the `pyyaml` package is installed:
 
-  <!-- snippet: postgres.yaml -->
-  ```yaml title="postgres.yaml"
-  host: example.com
-  schema_name: mydb
-  ```
+    <!-- snippet: postgres.yaml -->
+    ```yaml title="postgres.yaml"
+    host: example.com
+    schema_name: mydb
+    ```
 
-  ```console
-  $ uv run myapp.py --config postgres.yaml
-  PostgreSQLConfig(host='example.com', port=5432, schema_name='mydb')
-  ```
+    ```console
+    $ uv run myapp.py --config postgres.yaml
+    PostgreSQLConfig(host='example.com', port=5432, schema_name='mydb')
+    ```
 
 The configuration can also be specified from the environment:
 

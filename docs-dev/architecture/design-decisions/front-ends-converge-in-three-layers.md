@@ -1,8 +1,7 @@
 # Front-ends converge in three layers
 
-[Cross-channel parity](../invariants.md#cross-channel-parity) was read, one ticket after another, as "an adapter answers every argv the way vanilla does, down to who words a refusal".
-A review of two months of tickets counted 64 of 305 bugs on that reading, and each fix added a per-host seam to the loop that reads argv.
-The reading went past what parity was written for, and no comparable library promises it.
+Read as "an adapter answers every argv the way vanilla does, down to who words a refusal", [cross-channel parity](../invariants.md#cross-channel-parity) cost 64 of 305 bugs over two months of tickets, and each fix added a per-host seam to the loop that reads argv.
+That reading goes past what parity is written for, and no comparable library promises it.
 What the five front-ends owe each other is three different things, held to three different bars.
 
 | Layer | What it promises | Whose it is |
@@ -13,8 +12,8 @@ What the five front-ends owe each other is three different things, held to three
 
 The three channels (files, environment, command line) are not concerned: between them, parity stays as the invariant states it.
 
-The layers describe the adapters, which serve a **foreground** configuration: one tweaked run by run from the command line, where `--help` and completion decide, and both need the flags registered with the host.
-A **background** configuration, always loaded and the same across an application's commands, needs neither.
+The layers describe the adapters, which serve a foreground configuration: one tweaked run by run from the command line, where `--help` and completion decide, and both need the flags registered with the host.
+A background configuration, always loaded and the same across an application's commands, needs neither.
 It is better read off argv ahead of the host's parser, by vanilla's grammar and with no registration, the rest handed to the host: `load_known()` and `merge_known()` do that ([reading beside a host](../cli-parsing/reading-beside-a-host.md#reading-beside-a-host)).
 
 Vanilla `load()` has no help of its own: help and completion are the host's, so they come with an adapter.
@@ -32,7 +31,7 @@ The list is closed, so that it is read neither wider nor narrower than it is:
 - name the class or the callable a node is built from;
 - mount a config file.
 
-The test is whether a user can get the value into the configuration from this front-end's command line **at all**.
+The test is whether a user can get the value into the configuration from this front-end's command line at all.
 Whether the same keystrokes do it on every front-end is the spelling layer.
 A whole-value JSON token is a spelling, not a capability: click and typer decline it on a fixed-arity flag because `--pair 13 42` reaches the same value ([CLI adapters](../cli-adapters/whole-value-flags.md#whole-value-flags)).
 The generated differential suite checks the layer for the kinds its tables carry, since it spells each value per front-end with that front-end's own encoder ([testing](../testing.md#the-differential-suite)).
@@ -47,7 +46,7 @@ So before a capability is declared unreachable on a host, these are tried in ord
 4. another spelling on that host, documented;
 5. unreachable on that host, with the maintainer's approval and a line in [limitations](../limitations.md) naming the file or the variable that does it instead.
 
-One bound holds on every rung: none may make confarg's loop learn how the host binds the host application's **own** parameters.
+One bound holds on every rung: none may make confarg's loop learn how the host binds the host application's own parameters.
 Confarg cannot read that off its registration, and asking for it one case at a time is where the seams came from.
 
 ## Meaning
@@ -65,11 +64,11 @@ Each adapter reads the count off the `nargs` it gave its framework, and the loop
 Asking the argparse parser which token it reads as an option is no question about the host's parameters: it is argparse's tokenizer, which changed its reading of a negative number in Python 3.14, so only the parser can answer it for the Python it runs on.
 
 Where click binds an exact count of several tokens to a fixed-arity flag, they are its positions.
-Rejected: *positions wherever a host bound several tokens*, on argparse and cyclopts too; their greedy run already agrees with vanilla's reading, the whole value then the stray it refuses, and the rule would make argparse accept `--spair '["a","b"]' c` that vanilla refuses.
+Rejected: positions wherever a host bound several tokens, on argparse and cyclopts too; their greedy run agrees with vanilla's reading, the whole value then the stray it refuses, and the rule would make argparse accept `--spair '["a","b"]' c` that vanilla refuses.
 
 On an adapter, confarg stops reading at the first bare `--`.
 All four hosts give what follows it to the application's positionals, so nothing after it is a confarg flag, and every reader of argv stops there, registration's scans included.
-Vanilla has no host and keeps refusing the token.
+Vanilla has no host and refuses the token.
 A `--` click took as an option's value is not followed: confarg refuses that command line, and `--host=--` spells the value ([the adapter model](../cli-adapters/model.md#the-hosts---)).
 
 One double reading is accepted: a host option that misses its value, on click and typer.
@@ -77,7 +76,7 @@ In `--name --host y` click binds `--host` to `--name` and confarg reads `--host 
 The input is a mistake, click does the same between two of its own options (`--name --verbose`), and confarg cannot know that `--name` takes a value without learning the host's parameters.
 `--name=--host` is the spelling that says what is meant.
 
-Rejected: *refusing whenever a host parameter's value is a token confarg read as a flag*, because it needs no per-host code but refuses `--name=--host --host y`, which is unambiguous.
+Rejected: refusing whenever a host parameter's value is a token confarg read as a flag, because it needs no per-host code but refuses `--name=--host --host y`, which is unambiguous.
 
 ## Spelling and refusal
 
@@ -111,21 +110,21 @@ Not a defect:
 
 ## The alternatives
 
-Rejected: *full parity, every divergence a bug*, the reading above.
-It is the only bar no precedent sets, and its cost was a third of the adapter tickets.
+Rejected: full parity, every divergence a bug, the reading above.
+It is the only bar no precedent sets.
 
-Rejected for now: *one reader inside the host*.
+Rejected for now: one reader inside the host.
 The flags stay registered, for help and completion, and the host's parse is wrapped so that confarg's loop takes its tokens out of argv before the host parses the rest.
 A prototype with the real registration and the real loop works on all four hosts, completion included, and it removes double reading as a class.
 It was not taken because confarg's flags would then answer by vanilla's grammar on every host:
 
 - a list's run swallows what follows it, so `--xs 1 2 a.txt` and `--xs 1 2 -v` give the host's positional and its short option to `xs`;
-- the host no longer checks a choice, so `--color green` is refused at build, in confarg's words;
+- the host does not check a choice, so `--color green` is refused at build, in confarg's words;
 - click's help describes its own list spelling while vanilla's is the one read.
 
-It stays the fallback if double reading keeps producing tickets under the rule above; the [questions board](../../todo/questions/README.md) holds the review.
+It stays the fallback if double reading keeps producing tickets under the rule above.
 
-Rejected: *fewer hosts*.
+Rejected: fewer hosts.
 Dropping cyclopts closed no open ticket, and dropping click and typer gives up the two frameworks whose own idiom is furthest from vanilla's, which is what the spelling layer is for.
 
 Precedents: none promises identical behaviour on several host frameworks.

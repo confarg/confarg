@@ -225,19 +225,19 @@ class TestGetFieldDocstrings:
     """Tests for _get_field_docstrings helper."""
 
     def test_extracts_docstrings(self) -> None:
-        """Test that field docstrings are extracted correctly."""
+        """Field docstrings are extracted correctly."""
         docs = _get_field_docstrings(Simple)
         assert docs["host"] == "Database hostname."
         assert docs["port"] == "Port to connect on."
         assert docs["debug"] == "Enable debug mode."
 
     def test_no_docstrings(self) -> None:
-        """Test that a class with no docstrings returns an empty dict."""
+        """A class with no docstrings returns an empty dict."""
         docs = _get_field_docstrings(NoDocstrings)
         assert docs == {}
 
     def test_dynamic_class_returns_empty(self) -> None:
-        """Test that dynamically created dataclasses return an empty docstring dict."""
+        """Dynamically created dataclasses return an empty docstring dict."""
         Dyn = make_dataclass("Dyn", [("x", int)])
         assert _get_field_docstrings(Dyn) == {}
 
@@ -256,7 +256,7 @@ class TestPopulateParser:
         return {s for a in parser._actions for s in a.option_strings}
 
     def test_simple_flags_registered(self) -> None:
-        """Test that simple fields register the expected CLI flags."""
+        """Simple fields register the expected CLI flags."""
         flags = self._flags(Simple)
         assert "--host" in flags
         assert "--port" in flags
@@ -264,21 +264,21 @@ class TestPopulateParser:
         assert "--no-debug" not in flags
 
     def test_nested_flags_registered(self) -> None:
-        """Test that nested dataclass fields register dot-separated flags."""
+        """Nested dataclass fields register dot-separated flags."""
         flags = self._flags(AppConfig)
         assert "--db.host" in flags
         assert "--db.port" in flags
         assert "--debug" in flags
 
     def test_collection_flags(self) -> None:
-        """Test that collection fields register the expected flags."""
+        """Collection fields register the expected flags."""
         flags = self._flags(WithCollections)
         assert "--tags" in flags
         assert "--coords" in flags
         assert "--scores" in flags
 
     def test_enum_flag(self) -> None:
-        """Test that Enum fields register choices from enum members."""
+        """Enum fields register choices from enum members."""
         parser = argparse.ArgumentParser()
         populate_parser(WithEnum, parser)
         color_action = next(a for a in parser._actions if "--color" in a.option_strings)
@@ -286,7 +286,7 @@ class TestPopulateParser:
         assert set(color_action.choices) == {"RED", "GREEN", "BLUE", "red", "green", "blue"}
 
     def test_literal_flag(self) -> None:
-        """Test that Literal fields register choices from literal values."""
+        """Literal fields register choices from literal values."""
         parser = argparse.ArgumentParser()
         populate_parser(WithLiteral, parser)
         level_action = next(a for a in parser._actions if "--level" in a.option_strings)
@@ -377,14 +377,14 @@ class TestPopulateParser:
         assert "--color.value" not in flags
 
     def test_argument_groups_for_nested(self) -> None:
-        """Test that nested dataclasses create named argument groups."""
+        """Nested dataclasses create named argument groups."""
         parser = argparse.ArgumentParser()
         populate_parser(AppConfig, parser)
         group_titles = {g.title for g in parser._action_groups}
         assert "db" in group_titles
 
     def test_suppress_default_not_in_namespace(self) -> None:
-        """Test that unprovided optional fields are absent from the namespace."""
+        """Unprovided optional fields are absent from the namespace."""
         parser = argparse.ArgumentParser()
         populate_parser(Simple, parser)
         ns = parser.parse_args(["--host", "localhost"])
@@ -409,30 +409,30 @@ class TestHelpText:
         return ""
 
     def test_docstring_used_as_help(self) -> None:
-        """Test that field docstrings are used as help text."""
+        """Field docstrings are used as help text."""
         h = self._help(Simple, "--host")
         assert "Database hostname" in h
 
     def test_default_appended_to_help(self) -> None:
-        """Test that the default value is appended to help text."""
+        """The default value is appended to help text."""
         h = self._help(Simple, "--port")
         assert "5432" in h
 
     def test_fieldmeta_help_overrides_docstring(self) -> None:
-        """Test that FieldMeta.help overrides the field docstring."""
+        """FieldMeta.help overrides the field docstring."""
         h = self._help(WithFieldMeta, "--port")
         assert "TCP port." in h
         assert "Fallback" not in h
 
     def test_fieldmeta_metavar(self) -> None:
-        """Test that FieldMeta.metavar is applied to the argparse action."""
+        """FieldMeta.metavar is applied to the argparse action."""
         parser = argparse.ArgumentParser()
         populate_parser(WithFieldMeta, parser)
         action = next(a for a in parser._actions if "--port" in a.option_strings)
         assert action.metavar == "PORT"
 
     def test_no_docstring_no_crash(self) -> None:
-        """Test that fields without docstrings do not cause a crash."""
+        """Fields without docstrings do not cause a crash."""
         h = self._help(NoDocstrings, "--name")
         assert isinstance(h, str)
 
@@ -457,7 +457,7 @@ class TestFromNamespace:
     """Tests for from_namespace round-trip parsing."""
 
     def test_fixed_tuple_field(self) -> None:
-        """Test that fixed-length tuple fields parse positional values."""
+        """Fixed-length tuple fields parse positional values."""
         parser = argparse.ArgumentParser()
         populate_parser(WithCollections, parser)
         argv = ["--coords", "1.5", "2.5"]
@@ -466,7 +466,7 @@ class TestFromNamespace:
         assert result.coords == (1.5, 2.5)
 
     def test_enum_field(self) -> None:
-        """Test that Enum fields parse to the correct Enum member."""
+        """Enum fields parse to the correct Enum member."""
         parser = argparse.ArgumentParser()
         populate_parser(WithEnum, parser)
         argv = ["--color", "BLUE"]
@@ -603,8 +603,8 @@ class TestFromNamespace:
     ) -> None:
         """The token after an ``=`` value is the host's own positional: argparse binds the ``=`` text alone.
 
-        ``--pair=[1,2] 3`` was refused as a stray although argparse bound the ``3`` to the host's
-        positional (BUG-345); the append, which asks the same question since, must not be.
+        ``--pair=[1,2] 3`` leaves the ``3`` to the host's positional, which argparse binds it to
+        (BUG-345), and so does the append, which asks the same question.
         """
         parser = argparse.ArgumentParser()
         parser.add_argument("rest", nargs="*")
@@ -957,12 +957,7 @@ class TestArgvIsTheParsedArgv:
             from_namespace(Simple, ns, argv=[], env={}, config_flag="")
 
     def test_the_bare_prefix_flag_argv_spells_is_read(self) -> None:
-        """The parse result's bare ``--app`` names the root, spelled when argv spells it, whatever the root holds.
-
-        Its key had the prefix stripped to ``""``, which argv's stripped flags never spell,
-        and on a dict root a key path below the root is no unknown path, so the parse
-        result was refused as one argv does not spell.
-        """
+        """The parse result's bare ``--app`` names the root, spelled when argv spells it, whatever the root holds."""
         parser = make_parser(dict[str, int], cli_prefix="app", config_flag="")
         argv = ["--app", '{"a": 1}']
         ns = parser.parse_args(argv)

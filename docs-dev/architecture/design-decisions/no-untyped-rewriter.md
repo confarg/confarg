@@ -1,7 +1,7 @@
 # No untyped rewriter
 
 confarg types no env or argv override from the values a document holds, so it offers no command or function that composes files, overrides a few values and writes one file back.
-Decided on Q-6, which dropped the plan of a `confarg merge base.yaml prod.yaml -o out.yaml -- --db.port 5433` command.
+Decided on Q-6.
 
 Why: the override half would need a second env and argv parser, which take from the composed document the key casing, the arity and the types the first pair takes from the target, and a second pipeline, which loads the files before it reads the overrides.
 [One merge pipeline](one-merge-pipeline.md) exists so that no reading of the sources drifts from another.
@@ -20,9 +20,9 @@ Cost: `dump_file()` keeps no comment or quoting and writes YAML keys sorted, and
 
 Rejected:
 
-- **The plan as drafted on 2026-09-26**, `confarg.untyped` inside this distribution: coerce an override to the type of the value the file holds, refuse a path the files do not hold, write through ruamel.yaml or tomlkit.
-  The typed env and argv parsers it would mirror have about doubled since, and its own parity suite was there to catch the drift a second pipeline brings.
-- **A ticket that keeps the want open**: it would have no planned start, and it serves a user confarg is not for.
+- The plan as drafted on 2026-09-26, a `confarg merge base.yaml prod.yaml -o out.yaml -- --db.port 5433` command in a `confarg.untyped` module of this distribution: coerce an override to the type of the value the file holds, refuse a path the files do not hold, write through ruamel.yaml or tomlkit.
+  The typed env and argv parsers it would mirror are about twice their size at that date, and it needs a parity suite of its own to catch the drift a second pipeline brings.
+- A ticket that keeps the want open: it would have no planned start, and it serves a user confarg is not for.
 
 Precedents: `yq` and `dasel` edit a document with no schema, and that is all they do (not run).
 OmegaConf 2.4.0 does it since none of its containers needs a schema: `merge(create(text), from_dotlist(["port=5433"]))` gives the integer by YAML's rules rather than by the value it replaces, `db.prot=1` and `maxconnections=9` each add a key, and `to_yaml()` drops the comments.

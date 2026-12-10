@@ -146,10 +146,9 @@ class TestEnvCoercion:
     def test_expression_survives_coercion_to_a_registered_leaf(self, loader: ConfargLoader) -> None:
         """An env expression stays a str through coercion so the resolver can still see it.
 
-        ``Path("${base}/logs")`` coerces *successfully*, so without the explicit
-        expression check in ``_try_coerce`` env coercion turned the token into a
-        ``Path`` that ``resolve_expressions`` never revisited — leaving a literal
-        ``${base}/logs``, while the same value from a config file resolved.
+        ``Path("${base}/logs")`` coerces, so ``_try_coerce`` checks for an expression explicitly:
+        otherwise the token would become a ``Path`` that ``resolve_expressions`` never revisits, a
+        literal ``${base}/logs`` where the same value from a config file resolves.
         """
         cls = make_dataclass("WithLeafExpr", [("base", str, "/app"), ("log", Path, Path())])
         merged = loader.merge(
@@ -243,12 +242,12 @@ class TestEnvNoneSentinel:
         ids=["Optional[int]", "int|None", "str|None"],
     )
     def test_none_sentinel_sets_optional_to_none(self, loader: ConfargLoader, target_cls) -> None:
-        """Test that 'none' env var value sets an Optional field to None."""
+        """'none' env var value sets an Optional field to None."""
         result = loader.load(target_cls, argv=[], env={"MYAPP_VALUE": "none"}, env_prefix="MYAPP_")
         assert result.value is None
 
     def test_none_sentinel_case_insensitive(self, loader: ConfargLoader) -> None:
-        """Test that 'none'/'None'/'NONE'/'null'/'Null'/'NULL' all set Optional to None."""
+        """'none'/'None'/'NONE'/'null'/'Null'/'NULL' all set Optional to None."""
         WithOpt = make_target("value", Optional[int], default=99)
         for val in ["none", "None", "NONE", "null", "Null", "NULL"]:
             result = loader.load(WithOpt, argv=[], env={"MYAPP_VALUE": val}, env_prefix="MYAPP_")
@@ -261,13 +260,13 @@ class TestEnvNoneSentinel:
         assert result.value is None
 
     def test_none_sentinel_with_prefix(self, loader: ConfargLoader) -> None:
-        """Test that none sentinel works when an env_prefix is set."""
+        """None sentinel works when an env_prefix is set."""
         WithOpt = make_target("value", Optional[int], default=99)
         result = loader.load(WithOpt, argv=[], env={"APP__VALUE": "none"}, env_prefix="APP")
         assert result.value is None
 
     def test_none_sentinel_nested(self, loader: ConfargLoader) -> None:
-        """Test that none sentinel works for a nested optional dataclass field."""
+        """None sentinel works for a nested optional dataclass field."""
         Inner = make_dataclass("Inner", [("x", int, field(default=1))])
         Outer = make_dataclass("Outer", [("inner", Inner | None, field(default=None))])
         result: Any = loader.load(Outer, argv=[], env={"MYAPP_INNER": "none"}, env_prefix="MYAPP_")
@@ -609,8 +608,8 @@ class TestConfargWarning:
     ) -> None:
         """The bare prefix variable on a struct-like root is told why it names nothing (BUG-183).
 
-        It used to be warned about as a failed field lookup of the empty segment (``segment ''
-        not found``), where the CLI's bare flag gets the cause, which both now share.
+        The warning gives the cause the CLI's bare flag gets, not a failed field lookup of the
+        empty segment.
         """
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -670,8 +669,7 @@ class TestConfargWarning:
     ) -> None:
         """A merge suffix on the bare prefix variable is warned about as one onto the root (BUG-178).
 
-        The suffix used to read as a segment below the root (``segment '+' is below the list
-        root``) or as a field of a struct root, as ``--app+`` was read as a flag outside ``--app``.
+        The suffix reads as neither a segment below the root nor a field of a struct root.
         """
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
@@ -721,11 +719,7 @@ class TestConfargWarningPlainClass:
     """
 
     def test_unknown_field_warns_on_plain_class_target(self) -> None:
-        """Unknown env var on a plain-class target emits ConfargWarning.
-
-        Previously the guard used _is_dc which returned False for plain classes,
-        so unknown fields were silently accepted instead of triggering a warning.
-        """
+        """Unknown env var on a plain-class target emits ConfargWarning."""
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             confarg.load(
@@ -769,11 +763,7 @@ class TestConfargWarningUnionWithPlainVariant:
     """Union targets: plain-class variant fields must suppress the warning."""
 
     def test_field_only_in_plain_variant_no_warning(self) -> None:
-        """A field that exists only in the plain-class union variant must not warn.
-
-        Previously only DC variants were checked, so a field exclusive to a plain
-        class in the union was falsely treated as unknown and silently dropped.
-        """
+        """A field that exists only in the plain-class union variant must not warn."""
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             confarg.merge(
@@ -818,9 +808,8 @@ class _EnvTagSub(_EnvTagBase):
 class TestEnvRootTagSegment:
     """A root-level tag segment names a real member, as the CLI and file channels accept it (BUG-90).
 
-    The env channel's first-segment check asked only ``parts[0] in _struct_fields(root)``,
-    so the tag — not a field — was warned away and dropped on every struct-walked root,
-    while the same configuration built from argv or a file.
+    The tag is no field, yet the first-segment check takes it on every struct-walked root, as
+    argv and a file do.
     """
 
     def test_tag_on_registered_leaf_root(
@@ -1001,7 +990,7 @@ class TestEnvDelete:
 
         The broader variable applies first, as ``--items- --items.0-``: the whole-field
         delete cuts the field off from the file, so the index delete meets no base list,
-        whichever of the two the mapping yields first.  Its descent once read the delete
+        whichever of the two the mapping yields first, never reading the delete
         sentinel as a dict (BUG-77).
         """
         WithList = make_target("items", list[str], default_factory=list)
@@ -1140,9 +1129,7 @@ class _EnvAppendable:
 class TestEnvAppend:
     """A variable whose name ends in ``+`` appends, as the flag of the same path does (FEAT-18).
 
-    The environment had no append: ``APP_XS+`` was warned about as naming no field, while
-    ``APP_D__K+`` appended, as its key reached the merge and was read there as a file's ``k+:``
-    (BUG-201).
+    ``APP_XS+`` appends to the field, as ``APP_D__K+`` does to the dict's key (BUG-201).
     """
 
     @pytest.fixture
@@ -1488,9 +1475,8 @@ class _EnvTwoRefusals:
 class TestEnvSequenceSegment:
     """Below a sequence an env segment is an index as ``str()`` writes one, or is refused at parse (BUG-170).
 
-    The segment was stored as written, so ``APP_XS__+`` appended, ``APP_XS__-`` deleted and
-    ``APP_PAIR__*=12`` built ``(1, 2)``: the user's segment landed in the merge's own patch
-    vocabulary, where no build can tell it apart from a patch.
+    Stored as written, ``APP_XS__+``, ``APP_XS__-`` and ``APP_PAIR__*`` would land in the merge's
+    own patch vocabulary, where no build can tell them apart from a patch.
     """
 
     @pytest.mark.parametrize(
@@ -1554,9 +1540,8 @@ class _EnvDeepPaths:
 class TestEnvUnknownPathBelowTheFirstSegment:
     """Below its first segment, a variable no flag reaches is refused at parse, with the flag's cause (BUG-265).
 
-    It was stored as spelled and left for ``build()``: the error blamed the value below a
-    leaf (``Cannot coerce dict {'': '1'} to int``), and a delete naming no member was dropped
-    without a word, where its flag is refused. The first segment is still warned about.
+    It is not left for ``build()``, whose error would blame the value below a leaf, and a delete
+    naming no member is refused as its flag is. The first segment is warned about.
     """
 
     @pytest.mark.parametrize(
@@ -1699,6 +1684,13 @@ class TestEnvLoneValueIsARun:
         """``APP_P='a-${...}'`` keeps the one-item fallback ``APP_P=hello`` has at ``bool | list[str]`` (BUG-366)."""
         files = [str(tmp_yaml("other: [x]\n"))]
         assert _env_run(loader, bool | list[str], value, files=files) == expected
+
+    @pytest.mark.parametrize("tp", [list[int] | None, int | list[int]], ids=["optional-list", "union"])
+    def test_computed_lone_value_is_named_str(self, loader: ConfargLoader, tmp_yaml, tp: Any) -> None:
+        """The text ``APP_P='a-${...}'`` computes is named a ``str`` in its refusal, as a written value is."""
+        files = [str(tmp_yaml("other: [x]\n"))]
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match=re.escape("Cannot coerce str 'a-x' to int")):
+            _env_run(loader, tp, "a-${other[0]}", files=files)
 
     @pytest.mark.parametrize(
         ("tp", "value", "refusal"),
@@ -1860,10 +1852,9 @@ class TestEnvSpellsWhatTheWalkReaches:
     """An env variable merges what the CLI flag of the same path merges.
 
     The env channel's own rule is case-insensitivity: a segment takes the exact spelling of
-    the member it names, and the path is then typed by the CLI channel's walk. A second walk
-    kept beside it lagged every rule the canonical one gained: it dropped a namedtuple's
-    negative index, skipped the non-struct variants of a union, lowercased a field below
-    variants that disagree, and could not see a subclass-only field (REF-73, BUG-104).
+    the member it names, and the path is then typed by the CLI channel's walk. So a
+    namedtuple's negative index, the non-struct variants of a union, a field below variants
+    that disagree and a subclass-only field read as on the CLI (REF-73, BUG-104).
     """
 
     @pytest.mark.parametrize(
@@ -1987,10 +1978,7 @@ class TestEnvNonStructRoot:
         value: str,
         expected: Any,
     ) -> None:
-        """``APP_='[1, 2]'`` sets a collection root as ``APP_XS='[1, 2]'`` sets a field of its type (BUG-177).
-
-        The bare variable was stored as a token, never decoded, so construction refused the string.
-        """
+        """``APP_='[1, 2]'`` sets a collection root as ``APP_XS='[1, 2]'`` sets a field of its type (BUG-177)."""
         assert loader.load(target, argv=[], env={"APP_": value}, env_prefix="APP_") == expected
 
     def test_bare_variable_on_a_list_root_is_a_run_of_one_token(self, loader: ConfargLoader) -> None:

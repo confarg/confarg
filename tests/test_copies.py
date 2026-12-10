@@ -7,8 +7,9 @@ A copy is a position an alias, a YAML merge key, a location read again, a refere
 part a caller's data shares produces beyond its first occurrence; a written position is never
 counted. Each route is tested at the bound, which loads, and one position past it, which is
 refused, with the bound lowered to 100 so that a test stays fast; and with a bomb a few
-hundred bytes long against the real bound, refused with a bounded amount of work where it took minutes. That
-work is counted in Python calls, not timed, so a loaded machine or ``--cov`` does not fail a test (REF-119).
+hundred bytes long against the real bound, refused with a bounded amount of work, where an
+unbounded walk takes minutes. That work is counted in Python calls, not timed, so a loaded
+machine or ``--cov`` does not fail a test (REF-119).
 The front-ends share the count, which ``tests/cli/test_backend_contract.py`` checks.
 """
 

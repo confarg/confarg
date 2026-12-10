@@ -43,24 +43,17 @@ def _run_command(command: Any, bound: Any) -> Any:
 def merge_app(target: object, app: cyclopts.App, **opts: Unpack[MergeOptions]) -> dict[str | ListOp, Any]:
     """Collect and merge configuration from all sources into a raw dict.
 
-    Same as :func:`from_app` but returns the raw merged dict instead of a
-    constructed dataclass.  ``${...}`` expression strings are preserved — call
-    :func:`confarg.resolve` to resolve them, then :func:`confarg.build` or
-    :func:`confarg.from_dict` to construct the dataclass.
-
-    Like :func:`from_app`, this function calls :meth:`~cyclopts.App.parse_args`
-    and will call :func:`sys.exit` if ``--help`` or ``--version`` was requested.
-
-    :func:`populate_app` must have been called on *app* before calling this
-    function.
+    :func:`from_app` without the construction: ``${...}`` expressions stay as written, for
+    :func:`confarg.resolve`, then :func:`confarg.build` or :func:`confarg.from_dict`. Like
+    :func:`from_app`, it calls :meth:`~cyclopts.App.parse_args`, which exits on
+    ``--help`` or ``--version``.
 
     Args:
         target: The dataclass type to construct.
-        app: The cyclopts :class:`~cyclopts.App` populated by
-            :func:`populate_app`.
+        app: The cyclopts :class:`~cyclopts.App` :func:`populate_app` populated.
         **opts: The sources to read and how to read them, as for :func:`confarg.merge`; see
-            :class:`confarg.MergeOptions`.  ``argv`` is the token list *app* parses.
-            Omitted, an option is the one ``populate_*`` read the sources by; one that
+            :class:`confarg.MergeOptions`. ``argv`` is the token list *app* parses.
+            An option omitted is the one ``populate_*`` read the sources by; one that
             differs from it is refused, the framework having split the command line by it.
 
     Returns:
@@ -95,21 +88,18 @@ def _merge_app(target: object, app: cyclopts.App, options: _Options, reads: Read
     """Parse *app*'s argv and merge every source; :func:`merge_app` with its options resolved."""
     meta = _app_meta.get(id(app))
 
-    # Parse CLI tokens; exits on errors (exit_on_error=True by default).  cyclopts is
-    # handed the argv without the bare occurrences of a flag that takes zero *or* more
-    # items: it reads one as an implicit empty container and then asserts when that
-    # meets a real token.  A fixed-arity flag cannot drop its bare occurrence -- the
-    # occurrence is a missing value, not a no-op -- so it is refused instead, before
-    # cyclopts parses, with confarg's own error.  Both scans read the argv the user
-    # typed (docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare),
-    # up to a help or version flag, so an earlier --help still shows help, and up to a bare
-    # `--`, after which no token is confarg's.
+    # cyclopts exits on errors. It is handed the argv without the bare occurrences of a flag
+    # taking zero or more items: it reads one as an implicit empty container, then asserts
+    # when that meets a real token. A fixed-arity flag's bare occurrence is a missing value, so
+    # it is refused before cyclopts parses, with confarg's own error. Both scans read the argv
+    # the user typed up to a help or version flag, so an earlier --help still shows help, and
+    # up to a bare `--`, after which no token is confarg's
+    # (docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare).
     prefix = _app_prefix(app, options)
     tokens = options.argv
     scanned = _before_eager_flag(before_separator(tokens), app)
     if options.config_flag:
-        # A bare --config[.subpath] must be refused before cyclopts parses it, with
-        # confarg's own error rather than the framework's implicit-token assertion.
+        # A bare --config[.subpath] is refused before cyclopts parses it, with confarg's own error.
         _config_pairs_in(scanned, target, prefix, options.config_flag)
     refuse_bare_occurrences(scanned, meta["refuses_bare"] if meta else {})
     command, bound, _ = app.parse_args(
@@ -122,8 +112,7 @@ def _merge_app(target: object, app: cyclopts.App, options: _Options, reads: Read
         result = _run_command(command, bound)
         sys.exit(result if isinstance(result, int) else 0)
 
-    # Extract CLI-provided values from the bound arguments.
-    # Filter out None (= not provided by user) just as the synthetic fn would.
+    # A parameter the command line does not spell is bound to None.
     name_map: dict[str, str] = meta["name_map"] if meta else {}
     raw: dict[str, Any] = {k: v for k, v in bound.arguments.items() if v is not None}
     flat: dict[str, Any] = {name_map.get(k, k): v for k, v in raw.items()}
@@ -142,25 +131,16 @@ def _merge_app(target: object, app: cyclopts.App, options: _Options, reads: Read
 def from_app(target: object, app: cyclopts.App, **opts: Unpack[MergeOptions]) -> Any:
     """Parse CLI arguments and construct a dataclass from all sources.
 
-    Calls :meth:`~cyclopts.App.parse_args` on *app* to parse *argv*, then
-    merges CLI values with config files and environment variables — in the
-    same priority order as :func:`confarg.load` — and returns the
-    constructed dataclass.
-
-    If ``--help`` or ``--version`` was requested, this function handles the
-    output and calls :func:`sys.exit` as expected; the caller never receives
-    a return value in that case.
-
-    :func:`populate_app` must have been called on *app* before calling this
-    function.
+    Calls :meth:`~cyclopts.App.parse_args` on *app* to parse *argv*, then merges the CLI values
+    with the other sources :func:`confarg.load` reads, in its priority order. On ``--help`` or
+    ``--version`` it prints the output and exits.
 
     Args:
         target: The dataclass type to construct.
-        app: The cyclopts :class:`~cyclopts.App` populated by
-            :func:`populate_app`.
+        app: The cyclopts :class:`~cyclopts.App` :func:`populate_app` populated.
         **opts: The sources to read and how to read them, as for :func:`confarg.load`; see
-            :class:`confarg.MergeOptions`.  ``argv`` is the token list *app* parses.
-            Omitted, an option is the one ``populate_*`` read the sources by; one that
+            :class:`confarg.MergeOptions`. ``argv`` is the token list *app* parses.
+            An option omitted is the one ``populate_*`` read the sources by; one that
             differs from it is refused, the framework having split the command line by it.
 
     Returns:
