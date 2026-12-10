@@ -1,0 +1,17 @@
+# Files that carry no header of their own: documentation, examples and fixtures whose bytes appear
+# in the docs or are compared, data files, and configuration that takes no comment.
+# Code carries the SPDX header inline, so it is listed nowhere here: a file missing it fails `reuse lint`.
+version = 1
+
+[[annotations]]
+path = [
+    "**/*.md",
+    "docs/**",
+    "examples/**",
+    "uv.lock",
+    ".gitattributes",
+    ".gitignore",
+    ".python-version",
+]
+SPDX-FileCopyrightText = "2026 confarg contributors"
+SPDX-License-Identifier = "MPL-2.0"

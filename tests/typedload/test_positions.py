@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 confarg contributors
+# SPDX-License-Identifier: MPL-2.0
+
 """The one reader and speller of a fixed-length sequence's position, in ``_types`` (REF-105)."""
 
 from collections import namedtuple

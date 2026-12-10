@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 confarg contributors
+# SPDX-License-Identifier: MPL-2.0
+
 """Regenerate each board's ticket table from the ticket files themselves, and query them.
 
 Every ticket is its own file; a board's ``README.md`` carries a table of them. That table is a

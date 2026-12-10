@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 confarg contributors
+# SPDX-License-Identifier: MPL-2.0
+
 """Check that every architecture anchor cited in the code names a heading that exists.
 
 A ``Dev Notes:`` section or a comment cites one document and one heading
