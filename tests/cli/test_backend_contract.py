@@ -12672,6 +12672,14 @@ class _WithStructUnions:
     label: str = ""
 
 
+@dataclass
+class _ListOfStructUnions:
+    """A list of a union of structs no class key names, and a label referencing into it."""
+
+    items: list[_Sqlite | _Postgres] = dataclasses.field(default_factory=list)
+    label: str = ""
+
+
 class TestADefaultBelowAUnionAStructuralMatchDecides:
     """The default layer lays the variant construction's struct match picks: a reference reads it (BUG-357)."""
 
@@ -12735,6 +12743,14 @@ class TestAReferenceBelowAnUndecidedUnionReportsItsRefusal:
         cfg = tmp_yaml(f"db: {db}\nlabel: 'port ${{db.port}}'\n")
         with pytest.raises(error, match=match) as raised:
             loader.load(_WithStructUnions, files=[cfg], argv=[], env={})
+        assert isinstance(raised.value.__cause__, MissingReferenceError)
+
+    @pytest.mark.parametrize("index", ["0", "-1"])
+    def test_an_index_reaches_the_union_by_its_position(self, loader: ConfargLoader, tmp_yaml, index: str) -> None:
+        """``items[-1]`` of a one-item list is ``items[0]``: the union there is refused either way."""
+        cfg = tmp_yaml(f"items: [{{}}]\nlabel: '${{items[{index}].port}}'\n")
+        with pytest.raises(AmbiguousUnionError, match=r"Ambiguous union at 'items\[0\]'") as raised:
+            loader.load(_ListOfStructUnions, files=[cfg], argv=[], env={})
         assert isinstance(raised.value.__cause__, MissingReferenceError)
 
     def test_a_miss_elsewhere_stays_a_miss(self, loader: ConfargLoader, tmp_yaml) -> None:
