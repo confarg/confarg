@@ -27,9 +27,33 @@ Reading these calls nothing: the defaults stay the class's business, confarg rea
 - A fixed-length node a source spells by key gets, at each position it leaves unset, what construction fills it with (`typedload._construct.unset_position`): a namedtuple field's class default, a fixed tuple's `None` where its type takes it.
   So `${pt.x}` reads 1 under `--pt.y 5` whatever the field default, as `pt.x` builds to, and a position a delete unset reads its class default ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#how-each-stage-carries-it)).
   Until BUG-243 such a node got no default laid inside it.
-- Below a node, the defaults laid are those of the class construction will build there: the class a `class:` tag names (`_tags._tag_named_struct`, as construction dispatches), the one non-`None` variant of an optional, the variant a tag selects in a union.
-  Where that is not certain — a tag that is an expression, a union a structural match decides, a struct with subclasses and no tag — nothing is laid below.
+- Below a node, the defaults laid are those of the class construction will build there: the class a `class:` tag names (`_tags._tag_named_struct`, as construction dispatches), the one non-`None` variant of an optional, the variant a tag selects in a union, and, with no tag, the struct variant construction's struct match picks (`typedload._construct.struct_variant_matched_before_resolution`, BUG-357).
+  Where that is not certain — a tag that is an expression, a struct with subclasses and no tag, a struct match picking no variant or several, or one finding its variant only by trying to build each — nothing is laid below.
+- The struct match is asked as construction asks it: in its order (a node of list ops, the class key, a callable spec, then the struct match), over the node with its unmet deletes dropped, as construction reads it.
+  So under `db: Sqlite | Postgres`, `--db.host db1` lays `port: 5432` and `${db.port}` reads it, as the built `Postgres` holds it, and `--db.path- --db.host db1` does too.
+  It runs before resolution, so it follows the [deferral rule](../expressions/deferral-rule.md#deferral-rule): where the keys leave several variants and a value the match would read by its type holds an expression, nothing is laid.
+  Under `v: IntX | StrX`, two structs whose `x` is an `int` and a `str`, `--v.x ${k}` reads as text before resolution, picking `StrX`, where construction builds `IntX` from the resolved `5`; where the keys alone decide, as `--db.host ${h}` does, the expression is never read and the variant is laid.
+  Rejected: **the keys alone deciding** (`_builds_by_fields`), which no value misleads, but which leaves `--v.x 7` with no default laid where the built value holds `IntX`'s, a second, narrower copy of the match (maintainer's choice).
 - A node that replaces what lies below is never combined with a default: one carrying its own `__base__`, a cast pin, or one construction reads as naming what it builds, a class key or a typed `call:` (`typedload._construct.reads_as_new_value`).
+
+## A reference below an undecided union reports its refusal
+
+A union's dict whose struct match picks no variant, or several, gets no default laid, and construction refuses it unless its fallback builds a struct by trying each.
+Resolution runs first, so a reference below it, `${db.port}` beside `db: {}` under `Sqlite | Postgres`, missed with a `MissingReferenceError` that hid the refusal naming the cause and the class key.
+The layer records each such node (`Undecided`), and a miss reaching below one raises what construction's dry pass refuses there (`_default_layer.refusal_below`), the miss as its `__cause__`: the `AmbiguousUnionError` for `db: {}`, the `TypeCoercionError` listing each variant's unknown fields for `db: {host: db1, path: x}` (BUG-357, maintainer's choice).
+
+- Construction words the refusal, so it reads as it does with no reference; the dry pass calls no constructor ([no constructor runs before every error is found](no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
+- A node construction builds after all, `{owner: ops}` under `Job | dict[str, str]`, refuses nothing, and the miss stays.
+- A miss elsewhere stays a miss: the reference must reach below the node (`MissingReferenceError.parts`).
+- A node holding an expression anywhere is not recorded, by the [deferral rule](../expressions/deferral-rule.md#deferral-rule): construction would read its text, and the deferred case of the struct match keeps its miss ([limitations](../limitations.md#field-defaults)).
+
+Rejected:
+
+- **A note on the miss** naming the union and the class key: a second wording of construction's refusal, which drifts.
+- **Refusing the union in the layer**, reference or not: `resolve()` would refuse `db: {}` where it returns the dict, and the refusal would hide every other error the dry pass groups with it.
+- **Ambiguity alone**, by `_ambiguous_union_msg`: a node no variant covers would keep the miss.
+
+Precedent: Python's `raise … from …`, which reports the root cause with the error it caused.
 
 ## A delete meets the defaults last
 

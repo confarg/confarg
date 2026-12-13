@@ -62,23 +62,28 @@ from confarg._types import (
     _union_has_seq_variant,
 )
 from confarg.dictexpr import contains_expression, escape_expressions
-from confarg.exceptions import TypeCoercionError, _spell_field_path
+from confarg.exceptions import ConfargError, TypeCoercionError, _spell_field_path
 from confarg.typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
 from confarg.typedload._construct import _UNSET as _UNSET_POSITION
 from confarg.typedload._construct import (
     TagReading,
     _is_typed_call,
     builds_from_nothing,
+    construct,
     reads_as_new_value,
+    spec_reading_variant,
+    struct_variant_matched_before_resolution,
     tag_reading,
     unset_position,
 )
+from confarg.typedload._phase import two_phase
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Sequence
 
     from confarg._merge import MergeDict
     from confarg.dictexpr._expressions import Settler
+    from confarg.exceptions import MissingReferenceError
 
 #: A position in the data, one segment per step: a dict key as the data holds it (a pending
 #: op's marker included) or a list index.
@@ -95,19 +100,32 @@ _SEQUENCE_KINDS = frozenset(
 )
 
 
+class Undecided(NamedTuple):
+    """A union's dict whose struct match picked no variant or several, no expression standing in its way.
+
+    Construction will refuse it, or build it only by trying each struct; nothing is laid below it.
+    """
+
+    path: DataPath
+    tp: Any
+    node: MergeDict
+
+
 class LaidDefaults(NamedTuple):
-    """The data with the defaults laid under it, and where it holds a default nobody touched."""
+    """The data with the defaults laid under it, where it holds a default nobody touched, and its undecided unions."""
 
     data: MergeDict
     untouched: tuple[DataPath, ...]
+    undecided: tuple[Undecided, ...] = ()
 
 
 @dataclasses.dataclass
 class _Walk:
-    """What one laying walk carries: its mode, and the untouched paths it records."""
+    """What one laying walk carries: its mode, and the untouched paths and undecided unions it records."""
 
     for_resolution: bool
     untouched: list[DataPath] = dataclasses.field(default_factory=list)
+    undecided: list[Undecided] = dataclasses.field(default_factory=list)
 
 
 def lay_defaults(target: Any, data: MergeDict, *, for_resolution: bool) -> LaidDefaults:
@@ -153,7 +171,40 @@ def lay_defaults(target: Any, data: MergeDict, *, for_resolution: bool) -> LaidD
         laid = _with_namespaces_applied(laid, _locals_keys(target), ())
     else:
         laid = data
-    return LaidDefaults(laid, tuple(walk.untouched))
+    return LaidDefaults(laid, tuple(walk.untouched), tuple(walk.undecided))
+
+
+def refusal_below(laid: LaidDefaults, miss: MissingReferenceError) -> ConfargError | None:
+    """Return what construction refuses at the undecided union *miss* reached below, None where there is none.
+
+    A reference below a union whose struct match decided nothing misses the defaults no
+    variant laid, before construction has refused the union: the refusal, the one it raises
+    without the reference, is the cause to report. Construction's dry pass finds it, calling
+    no constructor; a union it builds after all, by trying each struct, refuses nothing.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-reference-below-an-undecided-union-reports-its-refusal
+    """
+    reached = tuple(str(p) for p in miss.parts)
+    below = [u for u in laid.undecided if reached[: len(spelled := _segments(u.path))] == spelled]
+    if not below:
+        return None
+    undecided = below[0]
+    where = [s for s in undecided.path if not isinstance(s, ListOp)]
+    if where[:1] == [_defaults.ROOT_KEY]:
+        where = where[1:]
+    field_path = tuple(s if isinstance(s, int) else str(s) for s in where)
+    tp, node = undecided.tp, undecided.node
+    try:
+        two_phase(lambda: construct(tp, node, path=field_path), _spell_type(tp), real=False)
+    except ConfargError as refusal:
+        return refusal
+    return None
+
+
+def _segments(path: DataPath) -> tuple[str, ...]:
+    """Spell a data path as a reference reaching it does, segment by segment: the pending ops left out."""
+    return tuple(str(s) for s in path if not isinstance(s, ListOp))
 
 
 def settle_pending(target: Any) -> Settler:
@@ -383,7 +434,16 @@ def _struct_built_from(tp: Any, node: MergeDict) -> Any:
 
 
 def _union(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
-    """Lay defaults below a union-typed node where one variant is certain: the only one, or the tagged one."""
+    """Lay defaults below a union-typed node where one variant is certain, asked in construction's order.
+
+    The only variant; a sequence variant taking a node of list ops; the struct a class key
+    selects; else, unless a variant reads the node as a callable spec, the struct variant
+    construction's struct match picks, over the node with its unmet deletes dropped, as
+    construction reads it (:func:`~confarg.typedload._construct.struct_variant_matched_before_resolution`).
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code
+    """
     variants = _union_branches(tp)
     if len(variants) == 1:
         return _node(variants[0], node, path, walk)
@@ -391,7 +451,45 @@ def _union(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
         sequence = _sequence_taking_ops(variants)
         if sequence is not None:
             return _sequence(sequence, node, path, walk)
-    if not isinstance(node, dict) or _defaults.CLASS_KEY not in node or tag_reading(tp) is not TagReading.SELECTS:
+    if not isinstance(node, dict):
+        return _untyped(node)
+    if _defaults.CLASS_KEY in node:
+        return _tagged_variant(tp, variants, node, path, walk)
+    kept = _untyped(node)
+    if kept is _PRUNED or spec_reading_variant(tp, kept) is not None:
+        return kept
+    return _matched_variant(tp, kept, path, walk)
+
+
+def _matched_variant(tp: Any, node: MergeDict, path: DataPath, walk: _Walk) -> Any:
+    """Lay the defaults of the struct variant the struct match picks for *node*; record it where it picks none.
+
+    A node no expression stands in is recorded as undecided, for a reference missing below it
+    to report construction's refusal there (:func:`refusal_below`).
+    """
+    try:
+        match = struct_variant_matched_before_resolution(tp, node)
+    except _INTROSPECTION_ERRORS:
+        return node
+    if match.variant is not None:
+        return _struct(match.variant, node, path, walk)
+    if not match.deferred and not _holds_an_expression(node):
+        walk.undecided.append(Undecided(path, tp, node))
+    return node
+
+
+def _holds_an_expression(value: Any) -> bool:
+    """Whether *value*, or anything at any depth below it, is a string resolution would rewrite."""
+    if isinstance(value, dict):
+        return any(_holds_an_expression(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_holds_an_expression(v) for v in value)
+    return contains_expression(value)
+
+
+def _tagged_variant(tp: Any, variants: list[Any], node: MergeDict, path: DataPath, walk: _Walk) -> Any:
+    """Lay the defaults of the struct variant the class key *node* holds selects, nothing where none is certain."""
+    if tag_reading(tp) is not TagReading.SELECTS:
         return _untyped(node)
     cls = _tagged_class(node[_defaults.CLASS_KEY])
     # A generic parameterized apiece (Box[int] | Box[str]) matches once per binding, which only

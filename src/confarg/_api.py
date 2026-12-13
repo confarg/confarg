@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from typing import TypeAliasType
 
 from confarg import _defaults
-from confarg._default_layer import drop_untouched, lay_defaults, settle_pending
+from confarg._default_layer import drop_untouched, lay_defaults, refusal_below, settle_pending
 from confarg._defaults import MergeOptions, _Options, _resolve_options
 from confarg._depth import Copies, refuse_overflow
 from confarg._files import Reads, _dump_file, _native_types_of
@@ -41,7 +41,7 @@ from confarg._typed_read import TypedReading, type_numbers
 from confarg._types import _MISSING, TagPolicy, _computed_text, _resolve_type, _root_kind, _spell_type
 from confarg.dictexpr import resolve_expressions
 from confarg.dictexpr._expressions import escape_data, unescape_data
-from confarg.exceptions import ConfargErrorGroup, MissingFieldError, TypeCoercionError
+from confarg.exceptions import ConfargErrorGroup, MissingFieldError, MissingReferenceError, TypeCoercionError
 from confarg.typedload._coerce import _type_kind, _TypeKind
 from confarg.typedload._construct import build_from_nothing
 from confarg.typedload._construct import construct as _tc
@@ -238,15 +238,21 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> Me
     """
     laid = lay_defaults(target_r, data, for_resolution=True)
     settle = settle_pending(target_r)
-    resolved = resolve_expressions(
-        laid.data,
-        read=TypedReading(target_r),
-        write=written_form,
-        leave=left_form,
-        keep=_computed_text,
-        settle=settle,
-        copies=copies,
-    )
+    try:
+        resolved = resolve_expressions(
+            laid.data,
+            read=TypedReading(target_r),
+            write=written_form,
+            leave=left_form,
+            keep=_computed_text,
+            settle=settle,
+            copies=copies,
+        )
+    except MissingReferenceError as miss:
+        refusal = refusal_below(laid, miss)
+        if refusal is None:
+            raise
+        raise refusal from miss
     resolved = drop_untouched(resolved, laid.untouched)
     # An expression standing for a value copies it where it is written, so the tree can be deeper
     # now; a default nothing touched is left out, as construction never walks it.

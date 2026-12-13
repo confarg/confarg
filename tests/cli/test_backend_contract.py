@@ -67,11 +67,13 @@ from confarg.cli import FieldMeta, FlagSpec
 from confarg.cli._build import _whole_root_spec, build_dynamic_flags, build_static_flags
 from confarg.cli.argparse import make_parser
 from confarg.exceptions import (
+    AmbiguousUnionError,
     ConfargError,
     ConfargErrorGroup,
     ConfargWarning,
     InvalidConfigFileError,
     MissingFieldError,
+    MissingReferenceError,
     TypeCoercionError,
     UnknownArgumentError,
     UnsafeExpressionError,
@@ -12484,6 +12486,134 @@ class _WithShape:
     """A field whose class a tag selects."""
 
     shape: _ShapeBase = dataclasses.field(default_factory=_ShapeBase)
+
+
+@dataclass
+class _Sqlite:
+    """A variant a structural match tells apart by its keys."""
+
+    path: str = "db.sqlite"
+
+
+@dataclass
+class _Postgres:
+    """The other variant, holding the default a reference reads."""
+
+    host: str = "localhost"
+    port: int = 5432
+
+
+@dataclass
+class _IntX:
+    """A variant a structural match tells apart from ``_StrX`` by the value at ``x``."""
+
+    x: int = 0
+    n: int = 1
+
+
+@dataclass
+class _StrX:
+    """The same keys as ``_IntX``, another default at ``n``."""
+
+    x: str = ""
+    n: int = 2
+
+
+@dataclass
+class _Job:
+    """A struct variant beside a dict one."""
+
+    name: str
+    retries: int = 0
+
+
+@dataclass
+class _WithStructUnions:
+    """Unions of structs no class key names, and a label referencing below them (BUG-357)."""
+
+    k: int = 5
+    db: _Sqlite | _Postgres = dataclasses.field(default_factory=_Sqlite)
+    v: _IntX | _StrX = dataclasses.field(default_factory=_IntX)
+    job: _Job | dict[str, str] = dataclasses.field(default_factory=dict)
+    label: str = ""
+
+
+class TestADefaultBelowAUnionAStructuralMatchDecides:
+    """The default layer lays the variant construction's struct match picks: a reference reads it (BUG-357)."""
+
+    @pytest.mark.parametrize(
+        ("argv", "label"),
+        [
+            (["--db.host", "db1", "--label", "port ${db.port}"], "port 5432"),
+            (["--db.path-", "--db.host", "db1", "--label", "port ${db.port}"], "port 5432"),
+            (["--v.x", "7", "--label", "n=${v.n}"], "n=1"),
+            (["--v.x", "abc", "--label", "n=${v.n}"], "n=2"),
+        ],
+        ids=["keys", "keys-after-a-delete", "value-int", "value-str"],
+    )
+    def test_a_reference_reads_the_matched_variants_default(
+        self,
+        loader: ConfargLoader,
+        argv: list[str],
+        label: str,
+    ) -> None:
+        """The reference reads what the built value holds."""
+        assert loader.load(_WithStructUnions, argv=argv, env={}).label == label
+
+    def test_a_file_value_decides_as_on_argv(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A file's native ``7`` picks ``_IntX`` as the token does."""
+        cfg = tmp_yaml("v: {x: 7}\nlabel: 'n=${v.n}'\n")
+        assert loader.load(_WithStructUnions, files=[cfg], argv=[], env={}).label == "n=1"
+
+    def test_an_expression_the_keys_settle_lays_the_variant(self, loader: ConfargLoader) -> None:
+        """The keys alone pick ``_Postgres``: the expression at ``host`` is never read."""
+        argv = ["--db.host", "${label}", "--label", "x", "--v.x", "${db.port}"]
+        assert loader.load(_WithStructUnions, argv=argv, env={}).v == _IntX(x=5432)
+
+    def test_an_expression_the_values_would_read_lays_nothing(self, loader: ConfargLoader) -> None:
+        """Before resolution ``${k}`` reads as text, picking ``_StrX``; the build is ``_IntX``, so nothing is laid."""
+        built = loader.load(_WithStructUnions, argv=["--v.x", "${k}"], env={})
+        assert built.v == _IntX(x=5, n=1)
+        with pytest.raises(MissingReferenceError, match=r"v\.n"):
+            loader.load(_WithStructUnions, argv=["--v.x", "${k}", "--label", "${v.n}"], env={})
+
+
+class TestAReferenceBelowAnUndecidedUnionReportsItsRefusal:
+    """A reference missing below a union construction refuses raises that refusal, the miss its cause (BUG-357)."""
+
+    @pytest.mark.parametrize(
+        ("db", "error", "match"),
+        [
+            ("{}", AmbiguousUnionError, r"Ambiguous union at 'db'"),
+            ("{host: db1, path: x}", TypeCoercionError, r"Postgres: unknown field\(s\) \['path'\]"),
+        ],
+        ids=["ambiguous", "no-variant-covers"],
+    )
+    def test_the_refusal_is_raised(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        db: str,
+        error: type[Exception],
+        match: str,
+    ) -> None:
+        """The error construction raises without the reference, worded as it words it."""
+        cfg = tmp_yaml(f"db: {db}\nlabel: 'port ${{db.port}}'\n")
+        with pytest.raises(error, match=match) as raised:
+            loader.load(_WithStructUnions, files=[cfg], argv=[], env={})
+        assert isinstance(raised.value.__cause__, MissingReferenceError)
+
+    def test_a_miss_elsewhere_stays_a_miss(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """The refusal stands only for a reference below the union."""
+        cfg = tmp_yaml("db: {}\nlabel: '${nope}'\n")
+        with pytest.raises(MissingReferenceError, match="nope"):
+            loader.load(_WithStructUnions, files=[cfg], argv=[], env={})
+
+    def test_a_union_construction_builds_keeps_the_miss(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``{owner: ops}`` builds the dict variant: nothing is refused, the key is missing."""
+        cfg = tmp_yaml("job: {owner: ops}\nlabel: '${job.name}'\n")
+        with pytest.raises(MissingReferenceError, match=r"job\.name"):
+            loader.load(_WithStructUnions, files=[cfg], argv=[], env={})
 
 
 class TestAFieldDefaultIsTheBaseLayer:

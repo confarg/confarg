@@ -133,6 +133,54 @@ class _HoldsUnion:
 
 
 @dataclass
+class _Sqlite:
+    """A variant a structural match tells apart by its keys."""
+
+    path: str = "db.sqlite"
+
+
+@dataclass
+class _Postgres:
+    """The other variant."""
+
+    host: str = "localhost"
+    port: int = 5432
+
+
+@dataclass
+class _IntX:
+    """A variant a structural match tells apart from ``_StrX`` by the value at ``x``."""
+
+    x: int = 0
+    n: int = 1
+
+
+@dataclass
+class _StrX:
+    """The same keys as ``_IntX``."""
+
+    x: str = ""
+    n: int = 2
+
+
+@dataclass
+class _Job:
+    """A struct variant beside a dict one, with a required field."""
+
+    name: str
+    retries: int = 0
+
+
+@dataclass
+class _HoldsStructUnions:
+    """Unions of structs no class key names."""
+
+    db: _Sqlite | _Postgres = field(default_factory=_Sqlite)
+    v: _IntX | _StrX = field(default_factory=_IntX)
+    job: _Job | dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
 class _HoldsList:
     """Struct items below a list, a dict and a tuple field."""
 
@@ -266,6 +314,62 @@ class TestWhereItIsLaid:
         """A tag naming a subclass of exactly one variant lays that class's defaults."""
         data, _ = _lay(_HoldsUnion, {"either": {_TAG: f"{__name__}._Other"}})
         assert data["either"]["size"] == 5
+
+    @pytest.mark.parametrize(
+        ("field_name", "node", "laid"),
+        [
+            ("db", {"host": "db1"}, {"host": "db1", "port": 5432}),
+            ("db", {"host": "${h}"}, {"host": "${h}", "port": 5432}),
+            ("db", {"path": DICT_DELETE, "host": "db1"}, {"host": "db1", "port": 5432}),
+            ("v", {"x": 7}, {"x": 7, "n": 1}),
+            ("v", {"x": "abc"}, {"x": "abc", "n": 2}),
+            ("job", {"name": "build"}, {"name": "build", "retries": 0}),
+        ],
+        ids=["keys", "keys-over-an-expression", "keys-after-a-delete", "value-int", "value-str", "struct-beside-dict"],
+    )
+    def test_a_structural_match_lays_the_variant_it_picks(
+        self,
+        field_name: str,
+        node: dict[str, Any],
+        laid: dict[str, Any],
+    ) -> None:
+        """The variant construction's struct match picks, over the node construction reads (BUG-357)."""
+        data, untouched = _lay(_HoldsStructUnions, {field_name: node})
+        assert data[field_name] == laid
+        assert (field_name, next(iter(laid.keys() - node.keys()))) in untouched
+
+    @pytest.mark.parametrize(
+        ("field_name", "node"),
+        [
+            ("v", {"x": "${k}"}),
+            ("v", {"x": "a$${k}"}),
+            ("db", {}),
+            ("db", {"host": "db1", "path": "x"}),
+            ("job", {"owner": "ops"}),
+        ],
+        ids=["value-expression", "value-escape", "ambiguous", "no-variant-covers", "dict-variant"],
+    )
+    def test_no_variant_certain_before_resolution_lays_nothing(self, field_name: str, node: dict[str, Any]) -> None:
+        """An expression the value step would read defers it; no single match, nothing (BUG-357)."""
+        data, _ = _lay(_HoldsStructUnions, {field_name: node})
+        assert data[field_name] is node
+
+    @pytest.mark.parametrize(
+        ("field_name", "node", "recorded"),
+        [
+            ("db", {}, True),
+            ("db", {"host": "db1", "path": "x"}, True),
+            ("job", {"owner": "ops"}, True),
+            ("db", {"host": "db1"}, False),
+            ("v", {"x": "${k}"}, False),
+            ("db", {"host": "${h}", "path": "x"}, False),
+        ],
+        ids=["ambiguous", "no-variant-covers", "dict-variant", "decided", "deferred", "holding-an-expression"],
+    )
+    def test_an_undecided_union_is_recorded(self, field_name: str, node: dict[str, Any], *, recorded: bool) -> None:
+        """The match decided nothing and no expression stood in its way: a miss below reports it (BUG-357)."""
+        undecided = lay_defaults(_HoldsStructUnions, {field_name: node}, for_resolution=True).undecided
+        assert [(u.path, u.node) for u in undecided] == ([((field_name,), node)] if recorded else [])
 
     def test_containers_are_walked(self) -> None:
         """A list item, an appended item and a dict value each get the item's defaults.

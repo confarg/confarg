@@ -76,7 +76,8 @@ A field default is the layer below every source only where the class declares it
 - A `default_factory` is never called to be laid, so a list, dict or set default is no base: a `list[int]` defaulting to `[0]` with `--xs+ 1` builds `[1]`, and `${xs}` misses (tier 2).
 - A struct instance default is not laid, nor its fields: `${sub.a}` misses under `sub: Sub = field(default_factory=Sub)` unless a source names `sub` (tier 3).
 - A default of a leaf type confarg has no registration for (`complex`, `ZoneInfo`) is not laid.
-- Below a tag that is an expression, a union a structural match decides, or a struct with subclasses and no tag, no default is laid: which class's defaults apply is not known before construction.
+- Below a tag that is an expression, or a struct with subclasses and no tag, no default is laid: which class's defaults apply is not known before construction.
+- Below a union whose struct variants share the keys a value gives, where a value telling them apart by its type holds an expression, no default is laid either: `--v.x ${k}` under `v: IntX | StrX` builds `IntX`, but `${v.n}` beside it misses; the class key, `--v.class …IntX`, lays its defaults ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code)).
 - An expression that produces a patch dict replaces the default rather than patching it: the defaults are combined with the data before expressions resolve.
 
 ## Casts
