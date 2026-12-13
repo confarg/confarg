@@ -3,8 +3,6 @@ filed: 2026-09-24
 where:
   - src/confarg/cli/click/_context.py
   - src/confarg/cli/typer/_context.py
-  - src/confarg/cli/click/_completion.py
-  - src/confarg/cli/typer/_completion.py
 effort: S
 risk: low
 impact: none
@@ -14,11 +12,11 @@ needs_design: true  # the choice below is the maintainer's; the work after it is
 
 # REF-41 — Keep the click and typer docstrings literal, or assign them from a template
 
-What the two pairs, `cli/{click,typer}/_context.py` and `cli/{click,typer}/_completion.py`, still duplicate is docstring prose only.
-Every body is a one-line forward to the shared layer (`_clicklike.merge_from_ctx`, `construct_from_ctx`, `setup_completion`), and the one difference in *code* is the annotation (`click.Context` against `typer.Context`, `click.Command` against `typer._click.Command`), which stays per framework so the narrowing type is not lost.
-The invariant that "anything both adapters need lives in `cli/_clicklike/`" ([invariants.md#fragile-couplings](../../architecture/invariants.md#fragile-couplings)) is met by the code; the question is whether it extends to the prose, which differs by a framework's name (`click.get_current_context` against "declare it as a parameter", "Click" against "Typer", `command.main()` against "invoking the command").
+What the pair `cli/{click,typer}/_context.py` still duplicates is docstring prose only (the `_completion.py` pair went with BUG-359).
+Every body is a one-line forward to the shared layer (`_clicklike.merge_from_ctx`, `construct_from_ctx`), and the one difference in *code* is the annotation (`click.Context` against `typer.Context`), which stays per framework so the narrowing type is not lost.
+The invariant that "anything both adapters need lives in `cli/_clicklike/`" ([invariants.md#fragile-couplings](../../architecture/invariants.md#fragile-couplings)) is met by the code; the question is whether it extends to the prose, which differs by a framework's name (`click.get_current_context` against "declare it as a parameter", "Click" against "Typer").
 
-Sharing the prose means assigning `__doc__` at runtime from a template, in each of the four modules.
+Sharing the prose means assigning `__doc__` at runtime from a template, in each of the two modules.
 What that costs:
 
 - IDE hover and static documentation readers (griffe) see no docstring, since neither runs the assignment.

@@ -990,14 +990,13 @@ class TestArgvIsTheParsedArgv:
 
 
 def test_public_api() -> None:
-    """confarg.cli.argparse exports exactly the six documented public functions."""
+    """confarg.cli.argparse exports exactly the five documented public functions."""
     assert set(confargargparse.__all__) == {
         "from_namespace",
         "load_flags_into_parser",
         "make_parser",
         "merge_namespace",
         "populate_parser",
-        "setup_completion",
     }
     for name in confargargparse.__all__:
         assert hasattr(confargargparse, name)

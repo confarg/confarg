@@ -1670,18 +1670,6 @@ def _is_pep_586_member(member: Any) -> bool:
     return _is_readable_literal_member(member) or isinstance(member, bytes)
 
 
-def _is_singleton_literal(tp: Any) -> bool:
-    """Check whether a type is a Literal with exactly one allowed value.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is Literal[X] for a single value X.
-    """
-    return _is_literal(tp) and len(_literal_values(tp)) == 1
-
-
 def _is_enum(tp: Any) -> bool:
     """Check whether a type is an Enum subclass.
 

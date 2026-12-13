@@ -18,6 +18,7 @@ import contextlib
 import dataclasses
 import enum
 import inspect
+import logging
 import operator
 import re
 import warnings
@@ -389,6 +390,8 @@ def _class_name(tp: Any, generic: str) -> str:
 
 
 # An index spelling's own segment: ``0``, ``-1`` — either sign, digits only.
+_log = logging.getLogger(__name__)
+
 _INDEX_SEGMENT = re.compile(r"-?\d+")
 
 # What each opener builds from the flags around it, given what the spec yields. The flags are placeholders:
@@ -622,13 +625,14 @@ def _collect_callable_factory_specs(
     return result
 
 
-def _collect_callable_field_specs(
+def _collect_callable_field_specs(  # noqa: PLR0913  # the spec, its opener, the names held, and where it sits
     field_flag: str,
     target_path: str,
     mode: str,
     existing_names: set[str],
     *,
     grouped: bool = True,
+    outer: Any = None,
 ) -> list[FlagSpec]:
     """Build the argument FlagSpecs for one callable spec given its target and its opener, *mode*.
 
@@ -640,13 +644,43 @@ def _collect_callable_field_specs(
     """
     if mode == _defaults.CLASSFN_KEY:
         owner = _instance_method_owner(target_path)
-        return [] if owner is None else _collect_callable_factory_specs(field_flag, owner, existing_names)
+        return [] if owner is None else _class_field_specs(field_flag, owner, existing_names, outer)
     if mode == _defaults.CLASS_KEY:
         with contextlib.suppress(SymbolImportError):
             cls = _import_dotted(target_path)
             if isinstance(cls, type):
-                return _collect_callable_factory_specs(field_flag, cls, existing_names)
+                return _class_field_specs(field_flag, cls, existing_names, outer)
     return _collect_callable_argument_specs(field_flag, target_path, existing_names, grouped=grouped)
+
+
+def _class_field_specs(flag: str, cls: type, existing_names: set[str], outer: Any = None) -> list[FlagSpec]:
+    """Build the FlagSpecs of the fields of *cls*, which a class key names at *flag*, as the static walk does.
+
+    A struct is walked as a field typed by it is, nested structs and the stop at a node already
+    on the path included, so a member below a nested struct is offered as it is accepted; the
+    walk starts with *outer*, the target, on its path beside *cls*. Any other class, a namedtuple
+    included, registers its constructor's parameters, flat.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone
+    """
+    if _resolve_struct(cls) is None:
+        return _collect_callable_factory_specs(flag, cls, existing_names)
+    descent = _Descent().entering([*_ancestors(outer, flag), cls])
+    specs = [s for s in _collect_struct_specs(cls, flag, descent=descent) if s.name not in existing_names]
+    existing_names.update(s.name for s in specs)
+    return specs
+
+
+def _ancestors(outer: Any, flag: str) -> list[Any]:
+    """Return the nodes from *outer* down to the one holding *flag*, each type the walk reaches, or none."""
+    # Imported here: a module-level import would create an import cycle with _parse_cli.
+    from confarg._parse_cli import _field_types  # noqa: PLC0415
+
+    if outer is None:
+        return []
+    parts = flag.split(".")
+    return [outer, *(tp for end in range(1, len(parts)) for tp in _field_types(outer, parts[:end]))]
 
 
 def _match_opener_suffix(key: str) -> tuple[str, str] | None:
@@ -797,7 +831,7 @@ def _callable_argument_targets(
     values, and from its opener flags, which beat the blob they refine, as the merge does.
     The flags below ``field_flag`` are the arguments of ``target_path`` as *mode* reads them
     (:func:`_collect_callable_field_specs`), grouped under the field when it is a Callable
-    one. Flag registration and argparse's completion both ask it.
+    one. Flag registration asks it, completion's included.
     """
     config_fns = _fn_paths_at(config_positions(config_dict, target))
     blob_fns = _fn_paths_at(argv_document_positions(argv, target, below=config_dict, config_flag=config_flag))
@@ -1926,6 +1960,7 @@ def registered_flags(
     below: MergeDict,
     *,
     config_subkeys: bool = True,
+    quiet: bool = False,
 ) -> list[FlagSpec]:
     """Return every flag ``populate_*`` registers for *target*: the static specs, then the dynamic ones.
 
@@ -1938,6 +1973,8 @@ def registered_flags(
         options: The caller's resolved options; ``argv``, ``cli_prefix`` and ``config_flag`` are read.
         below: What the layers below argv hold, merged (:func:`~confarg.cli._sources.registration_inputs`).
         config_subkeys: Whether to register the ``--<config_flag>.<path>`` flags of every mount point.
+        quiet: Whether a failing dynamic scan is logged rather than warned: a shell completing a line
+            would show the warning on the terminal, mid-line (:func:`build_dynamic_flags`).
     """
     cli_prefix = options.cli_prefix or ""
     static = build_static_flags(
@@ -1948,13 +1985,26 @@ def registered_flags(
         config_subkeys=config_subkeys,
         below=below,
     )
-    dynamic = build_dynamic_flags(
-        target,
-        options.argv,
-        cli_prefix=cli_prefix,
-        config_flag=options.config_flag,
-        below=below,
-    )
+    if quiet:
+        try:
+            dynamic = _dynamic_flags(
+                target,
+                options.argv,
+                cli_prefix=cli_prefix,
+                config_flag=options.config_flag,
+                below=below,
+            )
+        except Exception:  # noqa: BLE001  # best-effort as build_dynamic_flags is, with no warning on the terminal
+            _log.debug("dynamic flag registration failed", exc_info=True)
+            dynamic = []
+    else:
+        dynamic = build_dynamic_flags(
+            target,
+            options.argv,
+            cli_prefix=cli_prefix,
+            config_flag=options.config_flag,
+            below=below,
+        )
     static, dynamic = widen_static(static, dynamic)
     return static + dynamic
 
@@ -2040,36 +2090,8 @@ def build_dynamic_flags(
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
     """
-    try:  # noqa: PLW0717  # best-effort: any failure degrades silently
-        # Strip first: the scans below resolve dotted paths against *target*, which
-        # knows nothing of the prefix (docs-dev/architecture/cli-parsing/cli-prefix.md#cli_prefix).
-        argv_list = strip_argv_prefix(argv, cli_prefix)
-        # A subclass is invisible to the walks below until its module has run, and the
-        # tag is the only thing that says which module that is
-        # (docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md).
-        # Read once, for the import and the walks below alike.
-        if below is None:
-            below = _partial_config_from_argv(argv_list, config_flag) if config_flag else {}
-        config_dict = below
-        import_tagged_classes(argv_list, target, config_flag=config_flag, below=below)
-
-        existing_names: set[str] = set()
-        # First: the flags below a node naming a class are typed as vanilla's loop types them.
-        result = _collect_loop_typed_specs(target, argv_list, config_flag, config_dict, existing_names)
-        # Then, as the static flags it stands in for are loaded before every other dynamic one.
-        result += _collect_unentered_argv_specs(target, argv_list, existing_names)
-        for field_flag, target_path, mode, grouped in _callable_argument_targets(
-            target,
-            argv_list,
-            config_dict,
-            config_flag,
-        ):
-            result.extend(_collect_callable_field_specs(field_flag, target_path, mode, existing_names, grouped=grouped))
-        result.extend(_collect_callable_key_argv_specs(target, argv_list, existing_names))
-        result.extend(_collect_leaf_tag_argv_specs(target, argv_list, existing_names))
-        if config_flag:
-            result.extend(_collect_config_argv_specs(argv_list, config_flag))
-        result.extend(_collect_patch_argv_specs(target, argv_list, config_flag, existing_names))
+    try:
+        return _dynamic_flags(target, argv, cli_prefix=cli_prefix, config_flag=config_flag, below=below)
     except Exception as exc:  # noqa: BLE001 — best-effort; must not crash populate_parser
         warnings.warn(
             f"Dynamic CLI flag registration failed ({type(exc).__name__}: {exc});"
@@ -2080,5 +2102,49 @@ def build_dynamic_flags(
             stacklevel=2,
         )
         return []
-    else:
-        return apply_prefix(result, cli_prefix)
+
+
+def _dynamic_flags(
+    target: object,
+    argv: Sequence[str],
+    *,
+    cli_prefix: str,
+    config_flag: str,
+    below: MergeDict | None,
+) -> list[FlagSpec]:
+    """Return :func:`build_dynamic_flags`' flags, raising what the scan raises.
+
+    The caller says how a failure is reported: a warning on a run, a debug log while completing.
+    """
+    # Strip first: the scans below resolve dotted paths against *target*, which
+    # knows nothing of the prefix (docs-dev/architecture/cli-parsing/cli-prefix.md#cli_prefix).
+    argv_list = strip_argv_prefix(argv, cli_prefix)
+    # A subclass is invisible to the walks below until its module has run, and the
+    # tag is the only thing that says which module that is
+    # (docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md).
+    # Read once, for the import and the walks below alike.
+    if below is None:
+        below = _partial_config_from_argv(argv_list, config_flag) if config_flag else {}
+    config_dict = below
+    import_tagged_classes(argv_list, target, config_flag=config_flag, below=below)
+
+    existing_names: set[str] = set()
+    # First: the flags below a node naming a class are typed as vanilla's loop types them.
+    result = _collect_loop_typed_specs(target, argv_list, config_flag, config_dict, existing_names)
+    # Then, as the static flags it stands in for are loaded before every other dynamic one.
+    result += _collect_unentered_argv_specs(target, argv_list, existing_names)
+    for field_flag, target_path, mode, grouped in _callable_argument_targets(
+        target,
+        argv_list,
+        config_dict,
+        config_flag,
+    ):
+        result.extend(
+            _collect_callable_field_specs(field_flag, target_path, mode, existing_names, grouped=grouped, outer=target),
+        )
+    result.extend(_collect_callable_key_argv_specs(target, argv_list, existing_names))
+    result.extend(_collect_leaf_tag_argv_specs(target, argv_list, existing_names))
+    if config_flag:
+        result.extend(_collect_config_argv_specs(argv_list, config_flag))
+    result.extend(_collect_patch_argv_specs(target, argv_list, config_flag, existing_names))
+    return apply_prefix(result, cli_prefix)

@@ -17,7 +17,6 @@ import click
 from click.testing import CliRunner
 
 from confarg.cli.click import from_context, populate_command
-from confarg.cli.click._completion import setup_completion as _click_setup_completion
 from tests._cov_helpers import _COV_MOD, _CovDCResult, _CovOuter, _WithCovCallable
 
 if TYPE_CHECKING:
@@ -95,24 +94,3 @@ class TestClickRegisterGaps:
         )
         names = {p.name for p in cmd.params}
         assert "fn.args.x" in names
-
-
-class TestClickCompletionGaps:
-    """Uncovered branches in click/_completion.py."""
-
-    def test_setup_completion_outer_except(self, monkeypatch) -> None:
-        """setup_completion swallows any outer exception."""
-        monkeypatch.setenv("_CMD_COMPLETE", "bash_complete")
-
-        # Monkeypatch the shared partial_argv_from_env to raise
-        monkeypatch.setattr(
-            "confarg.cli._clicklike._completion.partial_argv_from_env",
-            lambda: (_ for _ in ()).throw(RuntimeError("boom")),
-        )
-
-        @click.command(name="cmd")
-        def cmd(**_kwargs):
-            pass
-
-        # Must not raise
-        _click_setup_completion(cmd, _CovDCResult)

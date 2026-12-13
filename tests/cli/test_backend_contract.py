@@ -8765,6 +8765,19 @@ class TestANamedNodeRegistersItsClassAloneContract:
         assert flags is not None
         assert _members_below(flags, "item") == {"two"}
 
+    @pytest.mark.parametrize("layer", ["files", "env"])
+    def test_a_tag_below_an_empty_argv(self, populating_loader: ConfargLoader, tmp_path: Path, layer: str) -> None:
+        """A layer below argv names the node with nothing on argv, as with a token: an empty line completes by it."""
+        named = f"{__name__}._AloneS2"
+        config = tmp_path / "c.json"
+        config.write_text(json.dumps({"item": {"class": named}}))
+        sources: dict[str, Any] = (
+            {"files": [config]} if layer == "files" else {"env": {"APP_ITEM__CLASS": named}, "env_prefix": "APP_"}
+        )
+        flags = populating_loader.registered_flags(_Alone, argv=[], **sources)
+        assert flags is not None
+        assert _members_below(flags, "item") == {"two"}
+
     @pytest.mark.parametrize(
         "tag",
         [
@@ -8820,6 +8833,127 @@ class TestANamedNodeRegistersItsClassAloneContract:
         env = {f"{prefix}CLASS": f"{__name__}.{named}", f"{prefix}{member.upper()}": "5"}
         with pytest.raises(ConfargError, match="has no matching field"):
             loader.merge(_Alone, argv=[], env=env, env_prefix="APP_")
+
+
+@dataclass
+class _SlotApp:
+    """A slot any class may fill, named by its class key."""
+
+    slot: Any = None
+
+
+@dataclass
+class _SlotFlat:
+    a: int = 0
+
+
+@dataclass
+class _SlotSelfHolding:
+    a: int = 0
+    child: _SlotSelfHolding | None = None
+
+
+@dataclass
+class _SlotPing:
+    a: int = 0
+    pong: _SlotPong | None = None
+
+
+@dataclass
+class _SlotPong:
+    b: int = 0
+    ping: _SlotPing | None = None
+
+
+@dataclass
+class _SlotInner:
+    x: int = 0
+
+
+@dataclass
+class _SlotOuter:
+    inner: _SlotInner = dataclasses_field(default_factory=_SlotInner)
+
+
+@dataclass
+class _SlotCycleBase:
+    a: int = 0
+    kid: _SlotCycleBase | None = None
+
+
+@dataclass
+class _SlotCycleSub(_SlotCycleBase):
+    extra: int = 0
+
+
+@dataclass
+class _SlotMid:
+    """A root holding the slot one level down, so the slot's holder lies between the root and the slot."""
+
+    mid: _SlotApp = dataclasses_field(default_factory=_SlotApp)
+
+
+@dataclass
+class _SlotBack:
+    """A class holding the slot's holder: named in the slot, it holds a node already on the path."""
+
+    y: int = 0
+    holder: _SlotApp | None = None
+
+
+class TestAClassAnAnySlotNamesContract:
+    """A class the class key names below an ``Any`` registers its fields as a field typed by it does.
+
+    Its fields were registered flat, so ``--slot.inner.x`` was accepted and never offered; the
+    walk below it stops at a node already on its path (BUG-225).
+    """
+
+    @pytest.mark.parametrize(
+        ("cls", "expected"),
+        [
+            pytest.param(_SlotFlat, {"a"}, id="flat"),
+            pytest.param(_SlotSelfHolding, {"a", "child"}, id="self-holding"),
+            pytest.param(_SlotPing, {"a", "pong", "pong.b", "pong.ping"}, id="mutual"),
+            pytest.param(_SlotOuter, {"inner", "inner.x"}, id="nested-not-cut"),
+            pytest.param(
+                _SlotCycleSub,
+                # the base is entered once, below the subclass, then is on the path
+                {"a", "extra", "kid", "kid.a", "kid.class", "kid.extra", "kid.kid"},
+                id="through-a-subclass",
+            ),
+        ],
+    )
+    def test_the_named_class_down_to_the_node_on_its_path(
+        self,
+        populating_loader: ConfargLoader,
+        cls: type,
+        expected: set[str],
+    ) -> None:
+        """The class's flags are offered down to the node already on the path, which keeps its whole-value flag."""
+        flags = populating_loader.registered_flags(_SlotApp, argv=["--slot.class", f"{__name__}.{cls.__qualname__}"])
+        assert flags is not None
+        assert {f.removeprefix("slot.") for f in flags if f.startswith("slot.")} - {"class"} == expected
+
+    @pytest.mark.parametrize("root", [_SlotApp, _SlotMid], ids=["at-the-root", "one-level-down"])
+    def test_the_slot_holder_is_on_the_path(self, populating_loader: ConfargLoader, root: type) -> None:
+        """Every node from the root down to the slot is on the path, as in the static walk: the holder stays flat."""
+        slot = "slot" if root is _SlotApp else "mid.slot"
+        flags = populating_loader.registered_flags(root, argv=[f"--{slot}.class", f"{__name__}._SlotBack"])
+        assert flags is not None
+        assert {f.removeprefix(f"{slot}.") for f in flags if f.startswith(f"{slot}.")} == {"class", "y", "holder"}
+
+    def test_under_a_prefix(self, populating_loader: ConfargLoader) -> None:
+        """The stop holds below a ``cli_prefix``, where the flags land under it."""
+        argv = ["--app.slot.class", f"{__name__}._SlotSelfHolding"]
+        flags = populating_loader.registered_flags(_SlotApp, argv=argv, cli_prefix="app")
+        assert flags is not None
+        assert {"app.slot.a", "app.slot.child"} <= flags
+        assert not [f for f in flags if f.startswith("app.slot.child.")]
+
+    def test_a_member_below_a_nested_struct_builds(self, loader: ConfargLoader) -> None:
+        """What is offered is accepted: the nested member builds on every front-end."""
+        argv = ["--slot.class", f"{__name__}._SlotOuter", "--slot.inner.x", "5"]
+        assert loader.load(_SlotApp, argv=argv, env={}).slot == _SlotOuter(inner=_SlotInner(x=5))
 
 
 @dataclass

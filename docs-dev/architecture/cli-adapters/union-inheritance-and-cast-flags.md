@@ -5,8 +5,6 @@
 - A base class with subclasses registers the tag and all subclass fields (recursively for completion paths).
   "Has subclasses" means *imported* subclasses, so the class a tag names on argv or in a `--config` file is imported first, by `_tags.import_tagged_classes` ([design decisions](../design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration)); without that the selector and the subclass's own flags exist or not depending on which modules happened to load.
   The completer is left unset when the subclass list is empty — an empty one suppresses the shell's own suggestions.
-
-  The argparse completion pre-extend resolves the tags it reads through `_tags._tag_named_struct`.
 - A path whose type shows no subclass accepts the tag too, and so does any other path the walk reaches the tag at: a struct with no subclasses, a leaf field, a namedtuple, a scalar root.
   Vanilla's tag rule answers the segment whatever the parent, and `build()` raises its own complaint for a class path that selects nothing.
   The static walk registers the tag only where it can see subclasses.

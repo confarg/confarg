@@ -16,7 +16,6 @@ Dev Notes:
     docs-dev/architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam
 """
 
-from confarg.cli._clicklike._completion import partial_argv_from_env, setup_completion
 from confarg.cli._clicklike._context import (
     command_prefix,
     construct_from_ctx,
@@ -42,8 +41,6 @@ __all__ = [
     "load_flags_into_command",
     "merge_from_ctx",
     "option_kwargs",
-    "partial_argv_from_env",
     "populate_command",
     "registered_prefix",
-    "setup_completion",
 ]

@@ -53,6 +53,7 @@ from typer.main import get_command
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
     from types import UnionType
     from typing import TypeAliasType
 
@@ -98,7 +99,7 @@ class ConfargLoader(ABC):
         """Merge all sources into a raw dict (mirrors ``confarg.merge``)."""
         return self._run(target, construct=False, **_resolved("merge", opts))
 
-    def registered_flags(
+    def registered_flags(  # noqa: PLR0913  # the populate_* keywords a test varies
         self,
         target: type | TypeAliasType | UnionType,
         *,
@@ -106,12 +107,16 @@ class ConfargLoader(ABC):
         cli_prefix: str = "",
         config_flag: str = _defaults.CONFIG_FLAG,
         config_subkeys: bool = True,
+        files: Sequence[str | Path] = (),
+        env: Mapping[str, str] | None = None,
+        env_prefix: str | None = None,
     ) -> set[str] | None:
         """Dotted flag names that ``populate_*`` registers, or None (vanilla: no registration).
 
         ``argv`` is what ``populate_*`` sees: it selects the dynamic flags, and it names the
         classes whose subclasses registration can see at all
         (docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags).
+        ``files``, ``env`` and ``env_prefix`` are the layers below argv, whose class keys name nodes too.
         """
         return None
 
@@ -156,7 +161,7 @@ class ArgparseLoader(ConfargLoader):
         fn = from_namespace if construct else merge_namespace
         return fn(target, ns, argv=argv)
 
-    def registered_flags(
+    def registered_flags(  # noqa: PLR0913  # the populate_* keywords a test varies
         self,
         target: type | TypeAliasType | UnionType,
         *,
@@ -164,6 +169,9 @@ class ArgparseLoader(ConfargLoader):
         cli_prefix: str = "",
         config_flag: str = _defaults.CONFIG_FLAG,
         config_subkeys: bool = True,
+        files: Sequence[str | Path] = (),
+        env: Mapping[str, str] | None = None,
+        env_prefix: str | None = None,
     ) -> set[str] | None:
         parser = make_parser(
             target,
@@ -171,6 +179,9 @@ class ArgparseLoader(ConfargLoader):
             config_flag=config_flag,
             config_subkeys=config_subkeys,
             argv=list(argv),
+            files=list(files),
+            env=env,
+            env_prefix=env_prefix,
         )
         return {s[2:] for a in parser._actions for s in a.option_strings if s.startswith("--") and s != "--help"}
 
@@ -219,7 +230,7 @@ class ClickLoader(ConfargLoader):
             raise SystemExit(result.exit_code)
         return result_holder[0]
 
-    def registered_flags(
+    def registered_flags(  # noqa: PLR0913  # the populate_* keywords a test varies
         self,
         target: type | TypeAliasType | UnionType,
         *,
@@ -227,6 +238,9 @@ class ClickLoader(ConfargLoader):
         cli_prefix: str = "",
         config_flag: str = _defaults.CONFIG_FLAG,
         config_subkeys: bool = True,
+        files: Sequence[str | Path] = (),
+        env: Mapping[str, str] | None = None,
+        env_prefix: str | None = None,
     ) -> set[str] | None:
         cmd = click.command()(lambda **kwargs: None)
         populate_command(
@@ -236,6 +250,9 @@ class ClickLoader(ConfargLoader):
             config_flag=config_flag,
             config_subkeys=config_subkeys,
             argv=list(argv),
+            files=list(files),
+            env=env,
+            env_prefix=env_prefix,
         )
         return {opt[2:] for p in cmd.params for opt in p.opts if opt.startswith("--")}
 
@@ -292,7 +309,7 @@ class TyperLoader(ConfargLoader):
             raise SystemExit(1)
         return result_holder[0]
 
-    def registered_flags(
+    def registered_flags(  # noqa: PLR0913  # the populate_* keywords a test varies
         self,
         target: type | TypeAliasType | UnionType,
         *,
@@ -300,6 +317,9 @@ class TyperLoader(ConfargLoader):
         cli_prefix: str = "",
         config_flag: str = _defaults.CONFIG_FLAG,
         config_subkeys: bool = True,
+        files: Sequence[str | Path] = (),
+        env: Mapping[str, str] | None = None,
+        env_prefix: str | None = None,
     ) -> set[str] | None:
         app = typer.Typer(add_completion=False)
 
@@ -314,6 +334,9 @@ class TyperLoader(ConfargLoader):
             config_flag=config_flag,
             config_subkeys=config_subkeys,
             argv=list(argv),
+            files=list(files),
+            env=env,
+            env_prefix=env_prefix,
         )
         return {opt[2:] for p in cmd.params for opt in p.opts if opt.startswith("--")}
 
@@ -352,7 +375,7 @@ class CycloptsLoader(ConfargLoader):
         fn = confargcyclopts.from_app if construct else confargcyclopts.merge_app
         return fn(target, app, argv=argv)
 
-    def registered_flags(
+    def registered_flags(  # noqa: PLR0913  # the populate_* keywords a test varies
         self,
         target: type | TypeAliasType | UnionType,
         *,
@@ -360,6 +383,9 @@ class CycloptsLoader(ConfargLoader):
         cli_prefix: str = "",
         config_flag: str = _defaults.CONFIG_FLAG,
         config_subkeys: bool = True,
+        files: Sequence[str | Path] = (),
+        env: Mapping[str, str] | None = None,
+        env_prefix: str | None = None,
     ) -> set[str] | None:
         app = cyclopts.App()
         populate_app(
@@ -369,6 +395,9 @@ class CycloptsLoader(ConfargLoader):
             config_flag=config_flag,
             config_subkeys=config_subkeys,
             argv=list(argv),
+            files=list(files),
+            env=env,
+            env_prefix=env_prefix,
         )
         meta = _app_meta[id(app)]
         return set(meta["name_map"].values())

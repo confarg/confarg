@@ -18,7 +18,7 @@ They are a translation layer, never a second implementation: every adapter must 
 `from_*` = `merge_*` + `build()`.
 Only the flattening is per-adapter, so the four cannot drift.
 `merge_*` and `from_*` take `confarg.load`'s own keywords, `**opts: Unpack[MergeOptions]` ([pipeline](../pipeline/api-seams.md#one-option-set)).
-`populate_*` defaults `argv` to `sys.argv[1:]` like `merge_*`, so the host parser accepts every flag `merge_*` will consume; `argv=[]` registers only static flags.
+`populate_*` defaults `argv` to `sys.argv[1:]` like `merge_*`, so the host parser accepts every flag `merge_*` will consume; with `argv=[]` it still reads the layers below, so a class `files=` or the environment names narrows its node, and while the framework completes a line that line is its argv ([completion](completion.md#completion)).
 
 Asymmetry: cyclopts is signature-driven and has no separate parse result to hand over, so `merge_app`/`from_app` call `app.parse_args` themselves and `sys.exit` on `--help`/`--version`.
 Typer is signature-driven too, but it compiles the signature down to a command object, so `populate_command` takes what `typer.main.get_command(app)` returns and the pair is click's.

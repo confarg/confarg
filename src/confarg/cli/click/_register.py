@@ -119,8 +119,9 @@ def populate_command(
             options below the nodes they name. ``argv`` is scanned to register the
             argv-derived dynamic options: ``--<field>.<param>`` for a callable spec,
             ``--<config_flag>.<subpath>[+]`` mounts, list-index / append / delete /
-            dict-subkey patches; it defaults to ``sys.argv[1:]``, and ``[]`` registers
-            only the static, type-derived options. ``cli_prefix`` is the namespace every
+            dict-subkey patches; it defaults to ``sys.argv[1:]``. While click completes a
+            line, the words before the cursor are read in its place, so the fields of
+            a class the line names are offered. ``cli_prefix`` is the namespace every
             confarg option lives under, so ``--<prefix>.<field>`` stays distinguishable
             from the host application's own; a non-struct (scalar) target is
             registered as the bare ``--<prefix>`` option, and has no CLI spelling

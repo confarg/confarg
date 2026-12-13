@@ -18,6 +18,7 @@ Dev Notes:
 from __future__ import annotations
 
 import dataclasses
+import logging
 import os
 from typing import TYPE_CHECKING, Any
 
@@ -32,8 +33,10 @@ from confarg._defaults import _Options, _resolve_options
 from confarg._parse_cli import HostBound, _config_pairs_in, _EqValue, _looks_like_flag
 from confarg._pipeline import below_argv, reads_environment, reads_variables
 from confarg.cli._argv import before_separator
-from confarg.cli._build import host_count
+from confarg.cli._build import build_static_flags, host_count, registered_flags
 from confarg.exceptions import ConfargError
+
+_log = logging.getLogger(__name__)
 
 #: The attribute the registration is recorded under: on an argparse Namespace, a click or
 #: typer option, a cyclopts app's metadata.
@@ -149,19 +152,87 @@ def registration_inputs(
     Raises:
         TypeError: If *given* holds a keyword :class:`~confarg.MergeOptions` does not declare.
     """
-    options = _resolve_options(caller, given)
+    return _inputs_of(target, _resolve_options(caller, given), given, binds=binds)
+
+
+def _inputs_of(
+    target: Any,
+    options: _Options,
+    given: Mapping[str, Any],
+    *,
+    binds: HostBinds,
+) -> tuple[_Options, MergeDict, dict[str, Any]]:
+    """Return :func:`registration_inputs` for *options*, already resolved from *given*."""
     options = dataclasses.replace(options, argv=before_separator(options.argv))
     prefix = options.cli_prefix or ""
     try:
         configs = _config_pairs_in(options.argv, target, prefix, options.config_flag, host_binds=binds)
     except ConfargError:
         configs = []  # the merge raises it, naming the flag
+    # Read whatever argv holds: a class a layer below names narrows its node with an empty argv too.
+    below = below_argv(target, configs, options)
+    return options, below, _recorded_sources(options, given)
+
+
+def _recorded_sources(options: _Options, given: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the sources a registration records, :data:`RECORDED_OPTIONS`.
+
+    `env` is `None` where *given* left it to `os.environ`, which the merge then reads again.
+    """
     sources = {key: getattr(options, key) for key in RECORDED_OPTIONS}
     if given.get("env") is None:
         sources["env"] = None
-    # argv=[] registers only the static, type-derived flags: nothing below argv types one.
-    below = below_argv(target, configs, options) if options.argv else {}
-    return options, below, sources
+    return sources
+
+
+def registration_flags(  # noqa: PLR0913  # registration_inputs' arguments, the walk's switch and the line
+    target: Any,
+    caller: str,
+    given: Mapping[str, Any],
+    *,
+    binds: HostBinds,
+    config_subkeys: bool,
+    completing: Sequence[str] | None = None,
+) -> tuple[_Options, list[FlagSpec], dict[str, Any]]:
+    """Return the options ``populate_*`` read, the flags it registers, and the sources to record.
+
+    *completing* is the line a shell is completing, the words before the cursor, ``None`` in any
+    other run. It is registration's argv, whatever *given* holds, so a class the line names
+    narrows its node as the same tokens do on a run. Completion must never fail the shell: a
+    registration that raises while completing registers the declared type's flags alone, read
+    from no source, and a failing dynamic scan is logged rather than warned on the terminal.
+    An unknown keyword is refused before the line is read, on every run.
+
+    Raises:
+        TypeError: If *given* holds a keyword :class:`~confarg.MergeOptions` does not declare.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/completion.md#completion
+        docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone
+    """
+    if completing is not None:
+        given = {**given, "argv": list(completing)}
+    options = _resolve_options(caller, given)
+
+    def registered() -> tuple[_Options, list[FlagSpec], dict[str, Any]]:
+        read, below, sources = _inputs_of(target, options, given, binds=binds)
+        flags = registered_flags(target, read, below, config_subkeys=config_subkeys, quiet=completing is not None)
+        return read, flags, sources
+
+    if completing is None:
+        return registered()
+    try:
+        return registered()
+    except Exception:  # noqa: BLE001  # completion degrades to the static flags, never fails the shell
+        _log.debug("registering the line being completed failed", exc_info=True)
+    flags = build_static_flags(
+        target,
+        cli_prefix=options.cli_prefix or "",
+        config_flag=options.config_flag,
+        config_subkeys=config_subkeys,
+        below={},
+    )
+    return dataclasses.replace(options, argv=()), flags, _recorded_sources(options, given)
 
 
 def reconcile(registration: Registration | None, given: Mapping[str, Any], caller: str) -> dict[str, Any]:

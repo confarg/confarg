@@ -13,14 +13,12 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import sys
-import types
 import warnings
 from collections.abc import (
     Callable,  # noqa: TC003  # runtime import: confarg resolves test-class annotations via get_type_hints
 )
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 import confarg.cli._build as build_mod
@@ -38,14 +36,6 @@ from confarg.cli._build import (
 )
 from confarg.cli._spec import FlagSpec, _get_field_docstrings
 from confarg.cli.argparse import from_namespace, populate_parser
-from confarg.cli.argparse._completion import (
-    _extend_walk,
-    _pre_extend_parser_for_completion,
-    _WalkCtx,
-)
-from confarg.cli.argparse._completion import (
-    setup_completion as _argparse_setup_completion,
-)
 from confarg.cli.argparse._register import _register_spec
 from confarg.exceptions import ConfargWarning
 from tests._cov_helpers import (
@@ -54,12 +44,8 @@ from tests._cov_helpers import (
     _CovDCResult,
     _CovOuter,
     _CovUninspectable,
-    _CovWithDict,
-    _CovWithKwargs,
     _WithCovCallable,
-    _WithUnionForCompletion,
 )
-from tests.conftest import WithDefaults
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -528,141 +514,3 @@ class TestCompletionGaps:
         result = _tags_from_config(config, _WithOptionalSub)
         # No class key in sub → tags is empty but shouldn't crash
         assert isinstance(result, dict)
-
-    def test_extend_walk_concrete_singleton_literal_skipped(self) -> None:
-        """_extend_walk skips singleton literal fields when concrete=True."""
-
-        @dataclass
-        class _WithLiteral:
-            kind: Literal["fixed"] = "fixed"
-            value: int = 0
-
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser, existing_dests=set())
-        _extend_walk(_WithLiteral, ctx, parser, "", concrete=True)
-        dests = {a.dest for a in parser._actions}
-        assert "kind" not in dests  # singleton literal skipped in concrete mode
-        assert "value" in dests  # non-singleton fields are added
-
-    def test_extend_walk_callable_field(self) -> None:
-        """_extend_walk registers callable bind/class/call flags for Callable fields."""
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser, existing_dests={a.dest for a in parser._actions})
-        _extend_walk(_WithCovCallable, ctx, parser, "")
-        dests = {a.dest for a in parser._actions}
-        assert "fn.bind" in dests
-
-    def test_pre_extend_parser_outer_except(self, monkeypatch) -> None:
-        """_pre_extend_parser_for_completion swallows any outer exception."""
-        # Monkeypatch _partial_config_from_argv to raise an unexpected exception
-        monkeypatch.setattr(
-            "confarg.cli.argparse._completion._partial_config_from_argv",
-            lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("boom")),
-        )
-        parser = argparse.ArgumentParser()
-        # Must not raise
-        _pre_extend_parser_for_completion(parser, WithDefaults, "config", [])
-
-    def test_pre_extend_parser_with_class_key(self) -> None:
-        """_pre_extend_parser_for_completion extends parser when a union class tag is in argv."""
-        cls_path = f"{_COV_MOD}._ConstructAVariant"
-        parser = argparse.ArgumentParser()
-        populate_parser(_WithUnionForCompletion, parser)
-        _pre_extend_parser_for_completion(
-            parser,
-            _WithUnionForCompletion,
-            "config",
-            [f"--val.class={cls_path}"],
-        )
-        dests = {a.dest for a in parser._actions}
-        assert "val.x" in dests
-
-    def test_pre_extend_parser_with_callable_bind(self) -> None:
-        """_pre_extend_parser_for_completion registers argument flags for --fn.bind in argv."""
-        parser = argparse.ArgumentParser()
-        populate_parser(_WithCovCallable, parser)
-        _pre_extend_parser_for_completion(
-            parser,
-            _WithCovCallable,
-            "config",
-            [f"--fn.bind={_COV_MOD}._cov_call_fn"],
-        )
-        dests = {a.dest for a in parser._actions}
-        assert "fn.args.x" in dests
-
-    def test_extend_walk_var_params_listed(self) -> None:
-        """_extend_walk offers a ``**kwargs`` member's whole-value flag, as a dict field's (FEAT-58)."""
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser, existing_dests={a.dest for a in parser._actions})
-        _extend_walk(_CovWithKwargs, ctx, parser, "")
-        dests = {a.dest for a in parser._actions}
-        assert "extra" in dests
-
-    def test_extend_walk_struct_group_already_exists(self) -> None:
-        """_extend_walk reuses an existing group when the struct field was already walked."""
-        parser = argparse.ArgumentParser()
-        # First walk creates the "inner" group
-        ctx = _WalkCtx(parser=parser, existing_dests=set())
-        _extend_walk(_CovOuter, ctx, parser, "")
-        # Second walk finds the group already exists
-        _extend_walk(_CovOuter, ctx, parser, "")
-        # Should not raise
-        assert any(g.title == "inner" for g in parser._action_groups)
-
-    def test_extend_walk_dict_field_offers_only_the_whole_value_flag(self) -> None:
-        """_extend_walk offers --settings for a dict field; its keys are unknown statically."""
-        parser = argparse.ArgumentParser()
-        ctx = _WalkCtx(parser=parser, existing_dests={a.dest for a in parser._actions})
-        _extend_walk(_CovWithDict, ctx, parser, "")
-        dests = {a.dest for a in parser._actions}
-        assert "settings" in dests
-        assert not any(d.startswith("settings.") for d in dests)
-        assert "name" in dests
-
-    def test_pre_extend_parser_non_struct_class_skipped(self) -> None:
-        """_pre_extend_parser_for_completion skips class_path that resolves to non-struct."""
-        parser = argparse.ArgumentParser()
-        populate_parser(_WithUnionForCompletion, parser)
-        # "builtins.int" is a type but NOT a struct → skipped
-        _pre_extend_parser_for_completion(
-            parser,
-            _WithUnionForCompletion,
-            "config",
-            ["--val.class=builtins.int"],
-        )
-        # Should not crash; val.x/val.y are already registered by populate_parser
-        # (not added by _pre_extend_parser_for_completion from a non-struct class).
-        dests = {a.dest for a in parser._actions}
-        assert "val.x" in dests
-        assert "val.class" in dests
-
-    def test_pre_extend_parser_bind_flags_exception(self, monkeypatch) -> None:
-        """_pre_extend_parser_for_completion swallows exception from _collect_callable_field_specs."""
-
-        def _boom(*args, **kwargs):
-            msg = "deliberate bind boom"
-            raise RuntimeError(msg)
-
-        monkeypatch.setattr("confarg.cli.argparse._completion._collect_callable_field_specs", _boom)
-        parser = argparse.ArgumentParser()
-        populate_parser(_WithCovCallable, parser)
-        # Must not raise even though _collect_callable_field_specs raises
-        _pre_extend_parser_for_completion(
-            parser,
-            _WithCovCallable,
-            "config",
-            [f"--fn.bind={_COV_MOD}._cov_call_fn"],
-        )
-
-    def test_setup_completion_argv_defaults_to_sys_argv(self, monkeypatch) -> None:
-        """setup_completion defaults argv to sys.argv[1:] when argv=None."""
-        # Inject a mock argcomplete so ImportError is avoided
-        mock_argcomplete = types.ModuleType("argcomplete")
-        mock_argcomplete.autocomplete = lambda *a, **kw: None  # ty: ignore[unresolved-attribute]  # dynamically adding attribute to a mock module
-        monkeypatch.setitem(sys.modules, "argcomplete", mock_argcomplete)
-
-        parser = argparse.ArgumentParser()
-        populate_parser(_CovDCResult, parser)
-        monkeypatch.setattr(sys, "argv", ["prog", "--result_val=hello"])
-        # argv=None → sys.argv[1:] is used
-        _argparse_setup_completion(parser, _CovDCResult, argv=None)

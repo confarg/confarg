@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from confarg.cli._spec import FlagSpec
 
 from confarg._defaults import MergeOptions, _is_merge_option
-from confarg.cli._build import bound_counts, registered_flags
+from confarg.cli._build import bound_counts
 from confarg.cli._markup import escape_percent
 from confarg.cli._prefix import PREFIX_ATTR
 from confarg.cli._sources import (
@@ -23,8 +23,9 @@ from confarg.cli._sources import (
     Registration,
     host_binds,
     refuse_a_second_target,
-    registration_inputs,
+    registration_flags,
 )
+from confarg.cli.argparse._completion import completion_line
 from confarg.dictexpr import contains_expression
 from confarg.exceptions import ConfargError
 
@@ -231,7 +232,8 @@ def populate_parser(
             ``--<field>.<param>`` for a callable spec, ``--<config_flag>.<subpath>[+]``
             mounts, list-index / append / delete / dict-subkey patches -- so the parser
             accepts every flag ``from_namespace`` will consume; it defaults to
-            ``sys.argv[1:]``, and ``[]`` registers only the static, type-derived flags.
+            ``sys.argv[1:]``. While argcomplete completes, the line being completed is
+            read in its place, so the fields of a class the line names are offered.
             ``cli_prefix`` is the namespace every confarg flag lives under, so
             ``--<prefix>.<field>`` stays distinguishable from the host application's
             own; a non-struct (scalar) target is registered as the bare ``--<prefix>``
@@ -246,9 +248,15 @@ def populate_parser(
     refuse_a_second_target(parser.get_default(REGISTRATION_ATTR), target, "parser")
     ends_run = parse_optional(parser)
     binds = host_binds({}, bound_count, ends_run=ends_run, equals_ends_a_run=True)
-    options, below, sources = registration_inputs(target, "populate_parser", opts, binds=binds)
+    options, flags, sources = registration_flags(
+        target,
+        "populate_parser",
+        opts,
+        binds=binds,
+        config_subkeys=config_subkeys,
+        completing=completion_line(parser.prefix_chars),
+    )
     cli_prefix = options.cli_prefix or ""
-    flags = registered_flags(target, options, below, config_subkeys=config_subkeys)
     load_flags_into_parser(flags, parser)
     # argparse hands the merge only a Namespace, so what registration read rides on it.
     registration = Registration(sources, bound_counts(flags, cli_prefix, bound_count), target, ends_run)
