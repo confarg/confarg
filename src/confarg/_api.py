@@ -260,9 +260,9 @@ def _construct_resolved(target_r: Any, resolved: MergeDict, *, real: bool = True
     In two passes (:func:`~confarg.typedload._phase.two_phase`), the dry one alone where *real* is off.
 
     Raises:
-        TypeCoercionError: If the dict of a root set whole holds a key beside ``__root__``, a
-            pending op aside: at a root that is no struct nothing reads the key, and at a mixed
-            one nothing says which of the two a root file holding both wrote last.
+        TypeCoercionError: If the dict of a root set whole holds a key beside ``__root__``: at
+            a root that is no struct nothing reads the key, and at a mixed one nothing says which
+            of the two a root file holding both wrote last.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/cli-prefix.md#a-root-set-whole-reads-no-key-beside-its-root
@@ -273,7 +273,7 @@ def _construct_resolved(target_r: Any, resolved: MergeDict, *, real: bool = True
 def _construct_resolved_once(target_r: Any, resolved: MergeDict) -> Any:
     """:func:`_construct_resolved` in the pass construction is in."""
     if _root_kind(target_r).held_whole(resolved):
-        if keys := [k for k in resolved if k != _defaults.ROOT_KEY and not isinstance(k, ListOp)]:
+        if keys := [k for k in resolved if k != _defaults.ROOT_KEY]:
             raise TypeCoercionError.keys_beside_a_whole_root(_spell_type(target_r), _defaults.ROOT_KEY, keys)
         raw = resolved.get(_defaults.ROOT_KEY, _MISSING)
         if raw is _MISSING:

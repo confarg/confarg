@@ -207,7 +207,11 @@ class _MixedRootAt(TypedAt):
         return TypedAt(self.tp) if key == _defaults.ROOT_KEY else super().child(key, below, over)
 
     def left_beside(self, node: MergeDict, keys: Iterable[Any]) -> MergeDict:
-        """Return *node* without its fields where *keys* holds the root key, without the root key where a field."""
+        """Return *node* without its fields where *keys* holds the root key, without the root key where a field.
+
+        An op stands beside either, as the locals do: it is no field, and the default layer
+        refuses it at the top of the root whichever layer wrote it (BUG-287).
+        """
         written = {k for k in keys if k not in _defaults.LOCALS_KEYS and not isinstance(k, ListOp)}
         if not written:
             return node
@@ -215,7 +219,7 @@ class _MixedRootAt(TypedAt):
 
         def stays(key: Any) -> bool:
             if whole:
-                return key == _defaults.ROOT_KEY or key in _defaults.LOCALS_KEYS
+                return key == _defaults.ROOT_KEY or key in _defaults.LOCALS_KEYS or isinstance(key, ListOp)
             return key != _defaults.ROOT_KEY
 
         return node if all(stays(k) for k in node) else {k: v for k, v in node.items() if stays(k)}

@@ -1472,10 +1472,67 @@ class TestARootSetWholeReadsNoKeyBesideItsRoot:
             " '__root__' sets its whole value, so no key can be set beside it."
         )
 
-    def test_the_locals_and_an_op_stand_beside_it(self) -> None:
-        """The locals namespace is no key of the value, and a pending op at the root is BUG-287's."""
+    def test_the_locals_stand_beside_it(self) -> None:
+        """The locals namespace is no key of the value."""
         assert confarg.build(int, {"__root__": "${locals.n}", "locals": {"n": 5}}) == 5
-        assert confarg.build(list[int], {"__root__": [5], ListOp.APPEND: [3]}) == [5]
+
+
+class TestAnOpAtTheTopOfARootSetWholeIsRefused:
+    """An op at the top of a root set whole, or of a mixed one, is refused, pointing at ``__root__`` (BUG-287).
+
+    The top of a configuration is a mapping, not the root's value, so the op named no list:
+    a mixed root crashed, a list root reported its value missing or dropped the op.
+    """
+
+    @pytest.mark.parametrize(
+        "entry",
+        [confarg.build, confarg.resolve, confarg.from_dict],
+        ids=["build", "resolve", "from_dict"],
+    )
+    @pytest.mark.parametrize(
+        ("target", "data", "spelled"),
+        [
+            pytest.param(list[int], {ListOp.APPEND: [3]}, "list[int]", id="alone"),
+            pytest.param(list[int], {"__root__": [5], ListOp.APPEND: [3]}, "list[int]", id="beside-the-value"),
+            pytest.param(list[int] | _Bug266A, {ListOp.APPEND: [3]}, "list[int] | _Bug266A", id="mixed"),
+        ],
+    )
+    def test_the_op_is_refused(self, entry: Any, target: Any, data: dict[Any, Any], spelled: str) -> None:
+        """The refusal names the op and the spelling that applies it to the root's value."""
+        with pytest.raises(confarg.exceptions.TypeCoercionError) as exc_info:
+            entry(target, data)
+        assert str(exc_info.value) == (
+            f"Cannot build {spelled} at the root from the op(s) ['__append__']:"
+            " the root's value is held under '__root__', so an op on it is written there"
+            " ('__root__: {__append__: ...}')."
+        )
+
+    @pytest.mark.parametrize("target", [list[int], list[int] | _Bug266A], ids=["list", "mixed"])
+    def test_a_root_file_holding_one_is_refused(self, tmp_path: Path, target: Any) -> None:
+        """The file a user writes meets the refusal, and ``__root__: {__append__: [1]}`` builds."""
+        (tmp_path / "top.yaml").write_text("__append__: [1]\n")
+        (tmp_path / "under.yaml").write_text("__root__: {__append__: [1]}\n")
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match="from the op"):
+            confarg.load(target, files=[str(tmp_path / "top.yaml")], argv=[], env={})
+        assert confarg.load(target, files=[str(tmp_path / "under.yaml")], argv=[], env={}) == [1]
+
+    @pytest.mark.parametrize("target", [list[int], list[int] | _Bug266A], ids=["list", "mixed"])
+    @pytest.mark.parametrize(
+        "order",
+        [("op.yaml", "whole.yaml"), ("whole.yaml", "op.yaml")],
+        ids=["op-then-whole", "whole-then-op"],
+    )
+    def test_a_whole_value_in_another_layer_drops_no_op(
+        self,
+        tmp_path: Path,
+        target: Any,
+        order: tuple[str, str],
+    ) -> None:
+        """A whole value set in a higher layer leaves the op beside it, at a mixed root as at a list one."""
+        (tmp_path / "op.yaml").write_text("__append__: [3]\n")
+        (tmp_path / "whole.yaml").write_text("__root__: [5]\n")
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match="from the op"):
+            confarg.load(target, files=[str(tmp_path / name) for name in order], argv=[], env={})
 
 
 @dataclasses.dataclass

@@ -1192,6 +1192,20 @@ class TypeCoercionError(ConfargError):
         )
 
     @classmethod
+    def op_at_a_whole_root(cls, tp: str, root_key: str, ops: Sequence[Any]) -> TypeCoercionError:
+        """Return the error for *ops* at the top of the configuration of a root whose value *root_key* holds.
+
+        Dev Notes:
+            docs-dev/architecture/cli-parsing/cli-prefix.md#a-root-set-whole-reads-no-key-beside-its-root
+        """
+        spelled = sorted(map(str, ops))
+        return cls(
+            f"Cannot build {tp} at the root from the op(s) {spelled}:"
+            f" the root's value is held under {root_key!r}, so an op on it is written there"
+            f" ('{root_key}: {{{spelled[0]}: ...}}').",
+        )
+
+    @classmethod
     def cannot_read_key(
         cls,
         key: Any,
