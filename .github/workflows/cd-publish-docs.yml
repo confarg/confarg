@@ -9,11 +9,16 @@ permissions:
   pages: write
   id-token: write
 
+# One deployment at a time, never cancelled, so a burst of pushes cannot deploy out of order.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
     - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
@@ -24,5 +29,13 @@ jobs:
     - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
       with:
         path: site
+    # GitHub intermittently fails a deployment on its side: the artifact just uploaded is not listed yet, or the
+    # Pages backend answers "Deployment failed, try again later". Retry once after a pause.
     - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
       id: deployment
+      continue-on-error: true
+    - if: steps.deployment.outcome == 'failure'
+      run: sleep 30
+    - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
+      id: deployment-retry
+      if: steps.deployment.outcome == 'failure'
