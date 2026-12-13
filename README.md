@@ -544,9 +544,9 @@ A leading dot is a third thing again: it counts *upwards from the value being wr
 
 ```yaml
 servers:
-  - name: web
-    host: web.example.com
-    url: https://${.host}/          # this element's own host, whatever its index
+- name: web
+  host: web.example.com
+  url: https://${.host}/            # this element's own host, whatever its index
 ```
 
 Because such a path never names an index, the element keeps working when the list is reordered, appended to, or lifted into a file of its own — and `confarg.merge()` writes it back out exactly as written rather than resolving it to `${servers.0.host}`.

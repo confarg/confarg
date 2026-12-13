@@ -1,0 +1,6 @@
+# db_config.yaml — reusable, because it only ever talks about itself
+class: db.DBServerConfig
+host: example.com
+port: 1234
+name: mydb
+url: postgres://${host}:${port}/mydb

@@ -1,0 +1,8 @@
+class: db.DBServerConfig
+host: example.com
+port: 1234
+# [snippet: root-anchored]
+# only makes sense inside a configuration that has `deploy_env` at its root
+name: mydb-${::deploy_env}
+# [/snippet]
+url: postgres://${host}:${port}/${name}

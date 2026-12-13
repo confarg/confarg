@@ -25,6 +25,5 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 | [BUG-359 — Completion never registers flags from the line being completed](BUG-359-completion-never-registers-flags-from-the-line-being-completed.md) | minor |  | M | medium | behavior | PR-5, PR-13 |
 | [BUG-281 — A method a module publishes off its own instance does not dump as its path](BUG-281-a-method-a-module-publishes-off-its-own-instance-does-not-dump-as-its-path.md) | minor, exotic | FEAT-77 | S | medium | behavior | PR-5 |
 | [BUG-320 — Console examples fail on Windows, decoding their output as the locale](BUG-320-console-examples-fail-on-windows-decoding-their-output-as-the-locale.md) | trivial |  | S | low | none | PR-35 |
-| [BUG-348 — `.gitignore`'s `parts/` pattern hides `examples/readme/parts/`, which the README quotes](BUG-348-gitignore-parts-pattern-hides-the-readme-parts-example.md) | trivial |  | S | low | none | BUG-322 |
 
 <!-- tickets:end -->
