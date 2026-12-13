@@ -11,6 +11,7 @@ Policies:
 - Enum: member name first, an alias's included, then `str(value)`; a `Flag` reads a combination of its members ([below](#a-flag-reads-a-combination-of-its-members));
 - a subclass of `str`, `int` or `float`: coerced as that builtin, then given to the class, which may refuse it; it ranks as the builtin, and a token is coerced eagerly to the plain builtin, which the merged dict holds as a file would ([design decisions](../design-decisions/a-builtins-subclass-is-that-builtin.md#a-subclass-is-built-by-its-constructor));
 - Literal: the members a value spells, an int, str, bool, `Enum` member or `None` (`_types._literal_values`); a `bytes` member reads as nothing, and any other member PEP 586 forbids makes the annotation invalid, refused wherever a value reaches it ([design decisions](../design-decisions/a-literal-member-is-what-pep-586-allows.md#a-literal-member-is-what-pep-586-allows));
+- `Path`: any text but the empty string, which is refused on every channel ([below](#an-empty-value-is-no-path));
 - tokens only: any other native value from a file must already have the right type.
 
 `Any` holds every value: a leaf passes through, a token as the plain `str` it spells, CSV keys included ([tokens never leak](token-model.md#token-model)).
@@ -40,6 +41,22 @@ The two share one predicate for "is this leaf type coerced eagerly?" — `_is_ea
 `read_as_object` is the third reader: what an expression reads of a leaf, the value construction builds where one `_reads_as_object` or `_is_eagerly_coercible` type is certain — the object, or a file's `1` as the `1.0` a `float` holds — the value as written anywhere else and wherever the type refuses it.
 `resolve()` types the numbers of its dict through the same coercion (`_typed_read.type_numbers`, [design decisions](../design-decisions/a-resolved-number-has-its-fields-type.md#a-resolved-number-has-its-fields-type)).
 `read_as_object` never raises either, and never warns ([design decisions](../design-decisions/an-expression-reads-a-typed-leaf-as-its-object.md#an-expression-reads-a-typed-leaf-as-its-object)).
+
+## An empty value is no path
+
+A `Path` refuses the empty string on every channel, `--out ''`, `APP_OUT=` and a file's `out: ""` alike, as an `int`, a `Decimal`, a `UUID` and the date and time types do (`_coerce._coerce_path`, BUG-365, maintainer-chosen): `Cannot coerce str '' to Path at 'out': an empty value names no path; '.' is the current directory`.
+At `Path | None` the refusal is the variant's and ends with the none remedy ([construction](construction.md#an-optional-field-fails-as-its-variant)); an empty item of a `list[Path]` is refused at its position.
+`.` spells the working directory, and a path-like object is taken as `Path()` takes it.
+
+Until then the registry held the bare constructor, and `Path('')` is `Path('.')`: a compose file or a script clearing the variable, which is how an empty variable reads ([design decisions](../design-decisions/a-lone-value-is-a-run-of-one-token.md#rejected)), silently sent an output path to the working directory.
+pathlib is the outlier there: `open('')`, `os.stat('')` and `os.listdir('')` raise `FileNotFoundError`, and `os.path.exists('')` is `False`, so the empty string is no path to the OS.
+
+- Precedents (run on 2026-12-06): argparse's `type=Path`, click 8's `click.Path(path_type=Path)`, typer, cyclopts and pydantic 2.14, an optional `Path` included, build `Path('.')`, each by handing the text to the constructor rather than by a documented choice.
+  The libraries that decided something about an empty value decided it of the variable: click reads `OUT=` as unset, so the default applies, and pydantic-settings offers `env_ignore_empty`, off by default.
+- Rejected: **keeping `Path('.')`**, every precedent's reading, documented as a limitation: the one leaf confarg converts that takes the empty string, and its mistake is the silent one.
+- Rejected: **refusing on the text channels only**, a file's native `""` kept as `Path('.')`: the registry entry would have to tell a token from a native string, two readings for one type.
+- Rejected: **an empty variable as unset**, click's reading: it changes what every empty variable is, `''` at a `str` included, and the environment would read an empty value differently from argv.
+- Cost: an application that meant "here" by an empty value writes `.`.
 
 ## A Flag reads a combination of its members
 

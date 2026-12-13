@@ -38,7 +38,7 @@ from confarg._serialize import (
     written_form,
 )
 from confarg._typed_read import TypedReading, type_numbers
-from confarg._types import _MISSING, TagPolicy, _resolve_type, _root_kind, _spell_type
+from confarg._types import _MISSING, TagPolicy, _computed_text, _resolve_type, _root_kind, _spell_type
 from confarg.dictexpr import resolve_expressions
 from confarg.dictexpr._expressions import escape_data, unescape_data
 from confarg.exceptions import ConfargErrorGroup, MissingFieldError, TypeCoercionError
@@ -243,6 +243,7 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> Me
         read=TypedReading(target_r),
         write=written_form,
         leave=left_form,
+        keep=_computed_text,
         settle=settle,
         copies=copies,
     )
@@ -412,7 +413,7 @@ def from_dict[T](
     refuse_overflow(data, f"construct {_spell_type(target)}", copies=Copies())
     # Read before the defaults are laid, which are the class's text, and once the locals,
     # which nothing builds, are out.
-    read = unescape_data(_strip_locals(data, target_r))
+    read = unescape_data(_strip_locals(data, target_r), keep=_computed_text)
     laid = lay_defaults(target_r, read, for_resolution=False).data
     return _construct_resolved(target_r, _strip_locals(laid, target_r))
 

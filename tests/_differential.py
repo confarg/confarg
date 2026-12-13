@@ -30,6 +30,7 @@ import keyword
 import re
 import sys
 from dataclasses import dataclass, make_dataclass
+from pathlib import Path, PurePath
 from types import GenericAlias
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, NotRequired, Protocol, TypedDict, cast
 
@@ -299,6 +300,7 @@ _LEAVES = (
     *("int", "float", "bool", "str", "enum", "flag", "literal", "literal_int", "int_or_str", "int_or_float"),
     "type_ref",
     "protocol_ref",
+    "path",
 )
 
 # The one table of kinds. A container builds its type as `types.GenericAlias`, which is what `list[int]` is.
@@ -319,6 +321,8 @@ KINDS: dict[str, Kind] = {
     "type_ref": _leaf(type[Exception], CLASS_REFS),
     # A class implementing a Protocol, by its shape or by inheritance (FEAT-57).
     "protocol_ref": _leaf(type[Greets], GREETER_REFS),
+    # A registered leaf type, spelled by its text with forward slashes on every platform.
+    "path": _leaf(Path, TEXT.map(Path)),
     "optional": Kind(
         Shape.OPTIONAL,
         1,
@@ -584,7 +588,7 @@ def text(value: Any) -> str:
         return str(value.value)
     if isinstance(value, float):
         return repr(value)
-    return str(value)
+    return value.as_posix() if isinstance(value, PurePath) else str(value)
 
 
 # The cast word a leaf kind's value is spelled through, by the value's own type: a union's variant the value
@@ -637,7 +641,7 @@ def as_given(value: Any) -> Any:
 
 
 def native(value: Any) -> Any:
-    """A value as a file or a JSON document holds it: an enum by its value or name, a class by its path.
+    """A value as a file or a JSON document holds it: an enum by value or name, a class or a path by its text.
 
     A sequence is held as a list, a set's items sorted.
     """
@@ -653,7 +657,7 @@ def native(value: Any) -> Any:
     if isinstance(value, (list, tuple, set, frozenset)):
         items = sorted(value, key=repr) if isinstance(value, (set, frozenset)) else value
         return [native(v) for v in items]
-    return value
+    return value.as_posix() if isinstance(value, PurePath) else value
 
 
 def _argparse_reads_as_option(token: str) -> bool:

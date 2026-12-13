@@ -693,6 +693,52 @@ class TestPath:
         assert result.location == Path("/var/log")
 
 
+class TestAnEmptyValueIsNoPath:
+    """An empty value at a ``Path`` is refused, as at an ``int``, never read as ``Path('.')`` (BUG-365).
+
+    ``Path('')`` is ``Path('.')``, but ``open('')`` and ``os.stat('')`` fail: a cleared variable
+    (``APP_OUT=``) would silently write to the working directory. ``.`` spells "here".
+    """
+
+    _HINT = "Cannot coerce str '' to Path at 'out': an empty value names no path; '.' is the current directory"
+
+    def test_on_argv(self, loader: ConfargLoader) -> None:
+        """``--out ''`` is refused on every front-end."""
+        WithPath = make_target("out", Path, default=Path("build"))
+        with pytest.raises(TypeCoercionError, match=re.escape(self._HINT)):
+            loader.load(WithPath, argv=["--out", ""], env={})
+
+    def test_in_the_environment(self) -> None:
+        """A cleared variable is refused, not read as the working directory."""
+        WithPath = make_target("out", Path, default=Path("build"))
+        with pytest.raises(TypeCoercionError, match=re.escape(self._HINT)):
+            confarg.load(WithPath, argv=[], env={"APP_OUT": ""}, env_prefix="APP_")
+
+    def test_in_a_file(self, tmp_json) -> None:
+        """A file's empty string is refused as the text channels' empty token is."""
+        WithPath = make_target("out", Path, default=Path("build"))
+        with pytest.raises(TypeCoercionError, match=re.escape(self._HINT)):
+            confarg.load(WithPath, argv=[], env={}, files=[tmp_json('{"out": ""}')])
+
+    def test_an_optional_path_offers_the_none_remedy(self) -> None:
+        """At ``Path | None`` the variant's refusal then says how to spell ``None``, as ``UUID | None``'s does."""
+        WithPath = make_target("out", Path | None, default=None)
+        with pytest.raises(TypeCoercionError) as info:
+            confarg.load(WithPath, argv=["--out", ""], env={})
+        assert str(info.value) == f"{self._HINT}. To set this field to None, pass 'none' or 'null'."
+
+    def test_an_empty_item_is_refused(self) -> None:
+        """An empty item of a ``list[Path]`` is no path either."""
+        WithPaths = make_target("outs", list[Path], default_factory=list)
+        with pytest.raises(TypeCoercionError, match=r"Cannot coerce str '' to Path at 'outs\[1\]'"):
+            confarg.load(WithPaths, argv=["--outs", "a", ""], env={})
+
+    def test_the_current_directory_is_spelled_dot(self, loader: ConfargLoader) -> None:
+        """``.`` still builds the working directory."""
+        WithPath = make_target("out", Path, default=Path("build"))
+        assert loader.load(WithPath, argv=["--out", "."], env={}).out == Path()
+
+
 # ---------------------------------------------------------------------------
 # Decimal
 # ---------------------------------------------------------------------------
@@ -1142,7 +1188,10 @@ class TestALiteralMemberIsWhatPep586Allows:
     def test_a_file_value_meets_the_forbidden_member(self, value: object) -> None:
         """Every value is refused naming the member, a file's as a token's."""
         WithFloatLiteral = make_target("x", _FLOAT_LITERAL, default=2.5)
-        with pytest.raises(TypeCoercionError, match=re.escape("Literal[1.0, 2.5] at 'x': its member 1.0 is a float")):
+        with pytest.raises(
+            TypeCoercionError,
+            match=re.escape("Literal[1.0, 2.5] at 'x': its member 1.0 is of type float"),
+        ):
             confarg.build(WithFloatLiteral, {"x": value})
 
     @pytest.mark.parametrize(
@@ -1158,7 +1207,7 @@ class TestALiteralMemberIsWhatPep586Allows:
     def test_the_forbidden_member_is_refused_wherever_it_is_reached(self, tp: object, value: object) -> None:
         """No other branch takes the value instead, and a None does not slip past the annotation."""
         Target = make_target("x", tp, default=None)
-        with pytest.raises(TypeCoercionError, match=r"is a (float|complex); a Literal member is"):
+        with pytest.raises(TypeCoercionError, match=r"is of type (float|complex); a Literal member is"):
             confarg.build(Target, {"x": value})
 
     def test_a_lone_bytes_member_is_an_unsupported_leaf(self) -> None:

@@ -72,7 +72,7 @@ from confarg._types import (
     _is_varlen_collection,
     _KeywordOfAParameterError,
     _literal_values,
-    _LoneRunItem,
+    _LoneRunText,
     _namedtuple_defaults,
     _namedtuple_fields,
     _position_key,
@@ -96,7 +96,7 @@ from confarg._types import (
     _union_args,
     _union_args_no_none,
     _union_branches,
-    _UnionSeqToken,
+    _UnionSeqText,
     _var_params,
 )
 from confarg.exceptions import (
@@ -1420,31 +1420,32 @@ def _first_constructible(variants: list[Any], data: Any, path: FieldPath, refusa
 
 
 def _reads_none_word(all_args: list[Any], data: Any) -> bool:
-    """Return whether a union of *all_args* reads *data* as a none word when it spells one.
+    """Return whether a union of *all_args* could have read *data* as a none word, so its failure offers the remedy.
 
     Only a token is read as one, and only for a union counting ``None`` among its variants: a
-    file writes ``None`` as its own null, and its ``"none"`` stays a string. The one test for
-    selecting ``None`` off a value and for offering the none-word remedy when the value fails.
-    The one-item list a lone token made (a ``_LoneRunItem`` in it) is read as that token
-    was: the token could have spelled ``None``, and only a token can be the item.
+    file writes ``None`` as its own null, and its ``"none"`` stays a string. A lone value the
+    parser shaped — a ``_UnionSeqText``, or the one-item list holding a ``_LoneRunText`` — is
+    read as the lone token it was written as, which could have spelled ``None``, even when
+    resolution computed its text; :func:`_selects_none` selects ``None`` off a token alone.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#an-optional-field-fails-as-its-variant
     """
-    lone_run = isinstance(data, list) and len(data) == 1 and isinstance(data[0], _LoneRunItem)
-    return types.NoneType in all_args and (isinstance(data, _StrToken) or lone_run)
+    lone_run = isinstance(data, list) and len(data) == 1 and isinstance(data[0], _LoneRunText)
+    return types.NoneType in all_args and (isinstance(data, (_StrToken, _UnionSeqText)) or lone_run)
 
 
 def _selects_none(all_args: list[Any], data: Any) -> bool:
     """Return whether a union of *all_args* reads *data* as ``None``: a token spelling a none word.
 
-    The one test for selecting ``None`` off a value. The CLI parser asks it too, to store a
-    lone none-word run bare, as the environment stores it, rather than as a one-item list.
+    The one test for selecting ``None`` off a value; computed text spelling ``none`` is a
+    value, as a file's is. The CLI parser asks it too, to store a lone none-word run bare, as
+    the environment stores it, rather than as a one-item list.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#an-optional-field-fails-as-its-variant
     """
-    return _reads_none_word(all_args, data) and str(data).lower() in _NONE_TOKENS
+    return types.NoneType in all_args and isinstance(data, _StrToken) and data.lower() in _NONE_TOKENS
 
 
 def _construct_single_variant_union(
@@ -1735,10 +1736,12 @@ def _construct_union_leaf(
     if result is not _UNION_NO_MATCH:
         return result
 
-    # A lone CLI token (e.g. `--input hello` for `bool | list[str]`) that no scalar
-    # variant accepts becomes a one-element list. Only _UnionSeqToken gets this fallback.
-    if isinstance(data, _UnionSeqToken):
-        result = _try_coll_variants(coll_vars, [_StrToken(data)], path, refusals)
+    # A lone value (e.g. `--input hello` for `bool | list[str]`) that no scalar variant
+    # accepts becomes a one-element list. Only a _UnionSeqText gets this fallback: its item is
+    # a token when the value is one, and the value resolution computed otherwise (BUG-366).
+    if isinstance(data, _UnionSeqText):
+        item = _StrToken(data) if isinstance(data, _StrToken) else str(data)
+        result = _try_coll_variants(coll_vars, [item], path, refusals)
         if result is not _UNION_NO_MATCH:
             return result
 

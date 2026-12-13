@@ -125,6 +125,7 @@ A `{q: "notint"}` for `Inner | None` names `inner.q`, a `{}` missing a required 
 The `None` variant adds one thing, and only where it could have applied: when the value is a [token](token-model.md#token-model), the one place a none word is read, the variant's error ends with the remedy (`… To set this field to None, pass 'none' or 'null'.`).
 A dict, a list or a file's string could not have meant `None` — a file writes it as its own null, and its `"none"` stays a string — so there the remedy would only mislead (BUG-159).
 The one list that could have is the one a lone token made at an optional sequence, `--xs x` or `APP_XS=x` at `list[int] | None`, where `none` would have nulled the field: its item is a `_LoneRunItem`, and `_reads_none_word` reads the one-item list holding it as the token it was, so the item's error gains the remedy ([design decisions](../design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token)).
+A lone token whose text resolution computed keeps the remedy, though never a none word's reading: `_reads_none_word` asks the shape classes, `_selects_none` a token ([a lone computed token keeps its shape](../cli-parsing/token-consumption.md#a-lone-computed-token-keeps-its-shape)).
 
 A union of several variants and `None` follows the same rule when no variant accepts the
 value: its "Cannot coerce … to int | float | None" gains the remedy for a token and for

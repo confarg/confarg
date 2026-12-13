@@ -81,7 +81,7 @@ def refuse_a_second_target(registered: Registration | None, target: Any, holder:
     held, given = _type_name(registered.target), _type_name(target)
     msg = (
         f"This {holder} already holds the flags of {held}, and confarg reads one target's flags per"
-        f" {holder}: populate {given} on a {holder} of its own, or populate one dataclass holding a"
+        f" {holder}: populate {given} on a second {holder}, or populate one dataclass holding a"
         f" field of each type."
     )
     raise ConfargError(msg)

@@ -1686,6 +1686,22 @@ class TestEnvLoneValueIsARun:
             _env_run(loader, int | list[int], "")
 
     @pytest.mark.parametrize(
+        ("value", "expected"),
+        [("a-${other[0]}", ["a-x"]), ("$${x}", ["${x}"])],
+        ids=["interpolation", "escape"],
+    )
+    def test_computed_lone_value_is_one_item(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        value: str,
+        expected: list[str],
+    ) -> None:
+        """``APP_P='a-${...}'`` keeps the one-item fallback ``APP_P=hello`` has at ``bool | list[str]`` (BUG-366)."""
+        files = [str(tmp_yaml("other: [x]\n"))]
+        assert _env_run(loader, bool | list[str], value, files=files) == expected
+
+    @pytest.mark.parametrize(
         ("tp", "value", "refusal"),
         [
             (tuple[str, str], "7", "expected 2 elements, got 1"),

@@ -829,7 +829,7 @@ class TypeCoercionError(ConfargError):
     def subclass_refuses(cls, name: str, builtin: str, path: str, reason: str) -> TypeCoercionError:
         """Return the error for the subclass *name* of *builtin*, whose constructor takes no such value."""
         return cls(
-            f"{name} at {_spelled_where(path)} does not take a {builtin}: {reason};"
+            f"{name} at {_spelled_where(path)} does not take a value of type {builtin}: {reason};"
             f" confarg.register_leaf_type({name}, ...) reads it another way",
         )
 
@@ -838,7 +838,7 @@ class TypeCoercionError(ConfargError):
         """Return the error for a ``Literal`` holding *member*, which PEP 586 forbids, *literal* spelling it whole."""
         return cls(
             f"Invalid annotation {literal} at {_spelled_where(path)}:"
-            f" its member {member!r} is a {type(member).__name__};"
+            f" its member {member!r} is of type {type(member).__name__};"
             " a Literal member is an int, str, bytes, bool, Enum member or None (PEP 586)",
         )
 
@@ -874,7 +874,7 @@ class TypeCoercionError(ConfargError):
         """
         message = (
             f"Cannot construct {what} at {_spelled_where(path)}: got {src} {value!r}, which is no {what};"
-            f" a {what}, or a dict of its fields, builds one."
+            f" an instance of {what}, or a dict of its fields, builds one."
         )
         return cls._refusal(message, plain=(path, value))
 

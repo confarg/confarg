@@ -74,7 +74,22 @@ class _StrToken(str):
     __slots__ = ()
 
 
-class _UnionSeqToken(_StrToken):
+class _UnionSeqText(str):
+    """A lone value for a union that has both scalar and sequence variants: the parser's shape, not a token's typing.
+
+    Union construction tries the scalar variants first and, only if they all fail, fills
+    the sequence variant as a one-element list. A token is a ``_UnionSeqToken``; the text
+    resolution computes from one (``--input 'a-${x}'``) is this class itself, a value as
+    any computed text is, which keeps the fallback (:func:`_computed_text`).
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/token-consumption.md#a-lone-computed-token-keeps-its-shape
+    """
+
+    __slots__ = ()
+
+
+class _UnionSeqToken(_StrToken, _UnionSeqText):
     """A lone CLI token for a union that has both scalar and sequence variants.
 
     Union construction tries the scalar variants first and, only if they all fail,
@@ -88,7 +103,21 @@ class _UnionSeqToken(_StrToken):
     __slots__ = ()
 
 
-class _LoneRunItem(_StrToken):
+class _LoneRunText(str):
+    """The one item a lone value made of a run at an all-sequence union: the parser's shape, not a token's typing.
+
+    The value could have been a none word, so a union reading ``None`` offers the none remedy
+    when the one-item list it sits in fails. A token is a ``_LoneRunItem``; the text
+    resolution computes from one is this class itself, a value (:func:`_computed_text`).
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/token-consumption.md#a-lone-computed-token-keeps-its-shape
+    """
+
+    __slots__ = ()
+
+
+class _LoneRunItem(_StrToken, _LoneRunText):
     """The one item a lone token made of a run at an all-sequence union (``--xs x`` at ``list[int] | None``).
 
     The token could have been a none word, which nulls such a union (BUG-163), so a union
@@ -99,6 +128,24 @@ class _LoneRunItem(_StrToken):
     """
 
     __slots__ = ()
+
+
+def _computed_text(written: str, text: str) -> str:
+    """Return *text*, which resolution computed from the string *written*, with the shape *written* was given.
+
+    An interpolation or an escape resolves to text, which is a value and never a token, so
+    ``'8${d}'`` is no ``int``. What the parser decided of a lone token survives it: the
+    one-item fallback of a ``_UnionSeqToken`` and the none remedy of a ``_LoneRunItem`` (BUG-366).
+    The one answer for resolution's interpolation and :func:`~confarg.dictexpr._expressions.unescape_data`.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/token-consumption.md#a-lone-computed-token-keeps-its-shape
+    """
+    if isinstance(written, _UnionSeqText):
+        return _UnionSeqText(text)
+    if isinstance(written, _LoneRunText):
+        return _LoneRunText(text)
+    return text
 
 
 class _IllFormedJson(_StrToken):

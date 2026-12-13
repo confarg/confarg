@@ -1946,7 +1946,7 @@ class TestABuiltInstanceIsTakenAsItIs:
 
     def test_an_unrelated_instance_is_refused_naming_both_classes(self) -> None:
         """Same field names do not make an ``_Other`` a ``_Plain``."""
-        refusal = r"got _Other _Other\(x=3\), which is no _Plain; a _Plain, or a dict"
+        refusal = r"got _Other _Other\(x=3\), which is no _Plain; an instance of _Plain, or a dict"
         with pytest.raises(TypeCoercionError, match=refusal):
             confarg.build(_Instances, {"plain": _Other(3)})
 

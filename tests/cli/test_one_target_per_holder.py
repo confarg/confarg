@@ -73,6 +73,15 @@ def test_a_second_target_is_refused(make: Callable[[], Any], populate: Callable[
 
 
 @pytest.mark.parametrize(("make", "populate"), [h[1:] for h in HOLDERS], ids=[h[0] for h in HOLDERS])
+def test_the_remedy_needs_no_article_before_the_holder(make: Callable[[], Any], populate: Callable[..., None]) -> None:
+    """The remedy reads "on a second app", never "on a app of its own" (BUG-364)."""
+    holder = make()
+    populate(_Server, holder, cli_prefix="server", argv=[])
+    with pytest.raises(ConfargError, match=r"populate _Db on a second (parser|command|app), or populate one"):
+        populate(_Db, holder, cli_prefix="db", argv=[])
+
+
+@pytest.mark.parametrize(("make", "populate"), [h[1:] for h in HOLDERS], ids=[h[0] for h in HOLDERS])
 def test_the_same_target_populated_again_is_accepted(make: Callable[[], Any], populate: Callable[..., None]) -> None:
     """Registering the same target again replaces its record."""
     holder = make()
