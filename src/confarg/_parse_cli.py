@@ -2331,8 +2331,8 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     host_binds: HostBinds | None = None,
     below: MergeDict | None = None,
     observe: Callable[[list[str], Any], None] | None = None,
-) -> tuple[MergeDict, list[tuple[str, str]]]:
-    """Parse CLI arguments into a nested dict and a list of config file paths.
+) -> MergeDict:
+    """Parse CLI arguments into a nested dict.
 
     Args:
         argv: The CLI argument sequence to parse.
@@ -2362,8 +2362,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             in argv order: how registration learns what vanilla's loop consumes.
 
     Returns:
-        A tuple of (data_dict, config_files) where data_dict is the parsed
-        argument data and config_files is a list of (subpath, mount value) pairs.
+        The parsed argument data. The ``--config`` flags are consumed and checked, never
+        collected: their pairs are :func:`_config_pairs_in`'s, read before the loop, as the
+        config level they mount types the flags below a node it names.
 
     Raises:
         UnknownArgumentError: If an unrecognized argument is encountered.
@@ -2387,7 +2388,6 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         below=below or {},
         argv_named=_argv_named_nodes(argv, cli_prefix, config_flag, walk_target, below or {}),
     )
-    config_files: list[tuple[str, str]] = []
     root_json = ctx.root_json  # objects from root `--json`, folded in below fields
     target_r = _resolve_type(target)
     kind = _root_kind(target_r)
@@ -2435,9 +2435,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         if _addresses_key(key, config_flag):
             _check_mount_subpath(target, _config_subpath(key, config_flag), token)
             bound = fence(i + 1, key, list[str])
-            i, new_cfgs = _consume_config_paths(ctx.argv, i, key, config_flag)
+            # Consumed and checked only: the pairs are _config_pairs_in's, the config level loaded before this loop.
+            i, _ = _consume_config_paths(ctx.argv, i, key, config_flag)
             unfence(i, bound)
-            config_files.extend(new_cfgs)
             continue
 
         path, append_mode, delete_mode = _parse_flag_mode(key)
@@ -2511,4 +2511,4 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
 
     if ctx.refused_runs:  # a lone token no later occurrence made an item
         raise next(iter(ctx.refused_runs.values()))
-    return fold_root_json(ctx.data, root_json, merge_root(target)), config_files
+    return fold_root_json(ctx.data, root_json, merge_root(target))

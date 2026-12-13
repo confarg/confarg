@@ -684,7 +684,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
     target: Any,
     config_flag: str = _defaults.CONFIG_FLAG,
     below: MergeDict | None = None,
-) -> tuple[MergeDict, list[tuple[str, str]]]:
+) -> MergeDict:
     """Parse environment variables into a nested dict matching the target type.
 
     Variables are matched by prefix and split by separator into nested keys.
@@ -694,10 +694,10 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
     flag reaches either, and is warned about and ignored.
 
     A variable whose first segment (after stripping the prefix) matches
-    ``config_flag`` (case-insensitive) is treated as a sub-config file pointer:
-    the value is a file path, and the remaining segments form the subpath at
-    which the file's contents will be merged (e.g. ``CONFARG_CONFIG__DB=db.yaml``
-    merges ``db.yaml`` under the ``db`` key).
+    ``config_flag`` (case-insensitive) is a sub-config file pointer
+    (``CONFARG_CONFIG__DB=db.yaml`` mounts ``db.yaml`` under the ``db`` key), and is
+    skipped here: :func:`_env_config_pointers` reads and checks the pointers before the
+    pipeline loads the config level they mount, which *below* then holds.
 
     Args:
         env: The environment variable mapping to scan.
@@ -709,14 +709,12 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
             by the class it names there.
 
     Returns:
-        A tuple of (data_dict, env_configs) where data_dict contains inline values
-        and env_configs is a list of (subpath, mount value) pairs for deferred file loading.
+        The inline values, nested.
 
     Raises:
         ConfargError: If an env var segment matches multiple field names.
     """
     data: MergeDict = {}
-    env_configs: list[tuple[str, str]] = []
     root_json: list[MergeDict] = []  # objects from a root-level `json` cast, folded in below fields
     kind = _root_kind(target)
     root_at = _typed_root(target)  # where a root set whole is written, as the real target types it
@@ -727,10 +725,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
     for orig_key, key, parts, value in _prefixed_variables(env, prefix, separator):
         refuse_long_path(parts, orig_key, slack=1)  # before the walk types it; its last segment may be a cast
         if _addresses_config(parts, config_flag):
-            # File pointers: ordered by the pipeline, which loads them.
-            _refuse_root_config_append(orig_key, parts, separator)
-            _handle_env_config_flag(parts, target, env_configs, value, orig_key)
-            continue
+            continue  # a file pointer: _env_config_pointers read it, and the pipeline mounted it
         variables.append((_env_order(parts, key, walk_target), orig_key, key, parts, value))
 
     at = _typed_root(walk_target)
@@ -789,7 +784,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
             continue
         _store_env_value(path, ft, value, data, orig_key, at)
 
-    return fold_root_json(data, root_json, root_at), env_configs
+    return fold_root_json(data, root_json, root_at)
 
 
 def _typed_root(target: Any) -> MergeAt:

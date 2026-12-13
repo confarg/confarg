@@ -19,10 +19,12 @@ from uuid import UUID
 import pytest
 
 from confarg import _tags
+from confarg._parse_cli import _config_pairs_in
 from confarg._tags import (
     _partial_config_from_argv,
     _tags_from_argv,
     _tags_from_config,
+    argv_key_values,
     class_named,
     collect_tags,
     config_positions,
@@ -108,6 +110,51 @@ class TestPartialConfigFromArgv:
         """Test that empty argv returns an empty dict."""
         result = _partial_config_from_argv([], "config")
         assert result == {}
+
+    def test_reads_the_run_vanilla_reads(self, tmp_path) -> None:
+        """The paths after --config are the run vanilla's loop reads, a bare ``--`` inside it (REF-26).
+
+        The scan stopped at any token starting with ``--``, where ``_config_pairs_in`` reads
+        the ``--`` and what follows it as paths: the two named different files.
+        """
+        a, b = tmp_path / "a.toml", tmp_path / "b.toml"
+        a.write_text("x = 1\n")
+        b.write_text("y = 2\n")
+        argv = ["--config", str(a), "--", str(b)]
+        assert [path for _, path in _config_pairs_in(argv, _AppConfig, "", "config")] == [str(a), "--", str(b)]
+        assert _partial_config_from_argv(argv, "config") == {"x": 1, "y": 2}
+
+    def test_equals_spelled_flag_takes_a_run(self, tmp_path) -> None:
+        """``--config=a b`` reads both paths, as vanilla's loop does (REF-26)."""
+        a, b = tmp_path / "a.toml", tmp_path / "b.toml"
+        a.write_text("x = 1\n")
+        b.write_text("y = 2\n")
+        assert _partial_config_from_argv([f"--config={a}", str(b)], "config") == {"x": 1, "y": 2}
+
+    def test_a_value_spelled_like_the_flag_is_no_flag(self, tmp_path) -> None:
+        """The value half of ``--name=--config`` is a value, so the path after it is no config file (REF-26).
+
+        That half equals ``"--config"`` as a str does: only ``_looks_like_flag`` tells it from the flag.
+        """
+        a = tmp_path / "a.toml"
+        a.write_text("x = 1\n")
+        assert _partial_config_from_argv(["--name=--config", str(a)], "config") == {}
+
+
+class TestArgvKeyValues:
+    """argv_key_values splits argv as vanilla's loop does (REF-26)."""
+
+    def test_a_dashed_token_that_is_no_flag_is_a_value(self) -> None:
+        """``--3`` is no flag to the loop (``_looks_like_flag``), so it is ``--n``'s value."""
+        assert list(argv_key_values(["--n", "--3"])) == [("n", "--3")]
+
+    def test_a_bare_separator_is_no_flag(self) -> None:
+        """A bare ``--`` names no key."""
+        assert list(argv_key_values(["--", "x"])) == []
+
+    def test_equals_value_spelled_like_a_flag_is_a_value(self) -> None:
+        """The value half of ``--a=--b`` is a value, and ``--b`` names no key."""
+        assert list(argv_key_values(["--a=--b", "c"])) == [("a", "--b")]
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ They are a translation layer, never a second implementation: every adapter must 
 | raw dict | `merge_namespace` | `merge_context` | `merge_context` | `merge_app` |
 | object | `from_namespace` | `from_context` | `from_context` | `from_app` |
 
-`merge_*` → flatten the framework's result to `{dotted.flag: value}` → `cli._merge_tail._merge_from_argv`, which is the whole shared tail: check the parse result against argv (`_require_argv_spells`) → vanilla's loop over argv (`_parse_cli._parse_cli(..., host_parsed=True)`), which returns the CLI channel and its `--config` files → `_pipeline._merge_sources`.
+`merge_*` → flatten the framework's result to `{dotted.flag: value}` → `cli._merge_tail._merge_from_argv`, which is the whole shared tail: check the parse result against argv (`_require_argv_spells`) → vanilla's loop over argv (`_parse_cli._parse_cli(..., host_parsed=True)`), which returns the CLI channel, the `--config` files being `_config_pairs_in`'s, read before it → `_pipeline._merge_sources`.
 `from_*` = `merge_*` + `build()`.
 Only the flattening is per-adapter, so the four cannot drift.
 `merge_*` and `from_*` take `confarg.load`'s own keywords, `**opts: Unpack[MergeOptions]` ([pipeline](../pipeline/api-seams.md#one-option-set)).

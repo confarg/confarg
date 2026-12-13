@@ -273,9 +273,9 @@ def _pre_extend_parser_for_completion(
     try:  # noqa: PLW0717  # best-effort: any failure degrades silently
         cli_prefix = parser.get_default(PREFIX_ATTR) or ""
         argv = strip_argv_prefix(argv, cli_prefix)
-        config_dict = _partial_config_from_argv(argv, config_flag)
+        config_dict = _partial_config_from_argv(argv, config_flag) if config_flag else {}
         # argv wins over config, and a tag counts only where it selects a class, as for the import.
-        tags = collect_tags(argv, target, config_flag=config_flag)
+        tags = collect_tags(argv, target, config_flag=config_flag, below=config_dict)
         all_tags = [(in_prefix(flag, cli_prefix), tag) for flag, paths in tags.items() for tag in paths]
 
         walk_ctx = _WalkCtx(parser=parser, existing_dests={a.dest for a in parser._actions})

@@ -11,7 +11,7 @@ import builtins
 from collections.abc import Callable  # noqa: TC003  # a runtime dataclass annotation
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,6 +24,9 @@ from confarg.cli.argparse._completion import (
     _pre_extend_parser_for_completion,
     _WalkCtx,
 )
+
+if TYPE_CHECKING:
+    import collections
 
 # ---------------------------------------------------------------------------
 # Dataclasses used across tests
@@ -182,6 +185,13 @@ class TestPreExtendParser:
         parser = argparse.ArgumentParser()
         populate_parser(_AppConfig, parser)
         return parser
+
+    def test_reads_each_config_file_once(self, tmp_path, location_reads: collections.Counter[str]) -> None:
+        """Argv's ``--config`` files are read once, for the tags and the walks alike (REF-26)."""
+        cfg = tmp_path / "cfg.toml"
+        cfg.write_text("debug = true\n")
+        _pre_extend_parser_for_completion(argparse.ArgumentParser(), _AppConfig, "config", ["--config", str(cfg)])
+        assert location_reads == {str(cfg): 1}
 
     def test_a_root_tag_under_a_prefix_extends_the_prefix_itself(self) -> None:
         """``--app.class`` on a root union lands its variant's flags at ``--app.<field>``, never ``--app..``."""

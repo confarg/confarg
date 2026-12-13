@@ -23,6 +23,7 @@ from confarg.cli.cyclopts import populate_app
 from confarg.cli.typer import populate_command as typer_populate_command
 
 if TYPE_CHECKING:
+    import collections
     from collections.abc import Callable
 
 POPULATE = [populate_parser, click_populate_command, populate_app, typer_populate_command]
@@ -58,3 +59,11 @@ def test_registered_flags_is_the_static_then_the_dynamic_specs() -> None:
     assert flags == widened + rest
     assert [spec.name for spec in flags][: len(static)] == [spec.name for spec in static]
     assert {"tags.0", "tags+"} <= {spec.name for spec in flags}
+
+
+def test_build_dynamic_flags_reads_each_config_file_once(tmp_path, location_reads: collections.Counter[str]) -> None:
+    """Called with nothing below argv, it reads each ``--config`` file once, for the import and the walks (REF-26)."""
+    cfg = tmp_path / "cfg.toml"
+    cfg.write_text("tags = [1]\n")
+    build_dynamic_flags(_Tagged, ["--config", str(cfg)])
+    assert location_reads == {str(cfg): 1}

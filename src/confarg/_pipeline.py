@@ -531,7 +531,7 @@ def _lower_layers(
 
     env_data: MergeDict = {}
     if reads_variables(env_prefix):
-        env_data, _ = _parse_env(
+        env_data = _parse_env(
             env_for_fields,
             env_prefix,
             options.env_separator,

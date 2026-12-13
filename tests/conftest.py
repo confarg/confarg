@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import collections
 import enum
 import functools
 import http.server
@@ -27,6 +28,7 @@ import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
 
+from confarg import _sources
 from confarg._sources import _SCHEME_READERS
 from confarg.typedload._coerce import _LEAF_COERCIONS, _LEAF_SERIALIZERS
 from tests._loaders import (
@@ -630,6 +632,20 @@ def scheme_registry():
     yield
     _SCHEME_READERS.clear()
     _SCHEME_READERS.update(readers)
+
+
+@pytest.fixture
+def location_reads(monkeypatch: pytest.MonkeyPatch) -> collections.Counter[str]:
+    """Count the reads of each location, through the one reader of a location's bytes (``_sources._read_bytes``)."""
+    counts: collections.Counter[str] = collections.Counter()
+    real = _sources._read_bytes
+
+    def counting(location: Any, *args: Any, **kwargs: Any) -> Any:
+        counts[str(location)] += 1
+        return real(location, *args, **kwargs)
+
+    monkeypatch.setattr(_sources, "_read_bytes", counting)
+    return counts
 
 
 class _QuietHttpHandler(http.server.SimpleHTTPRequestHandler):
