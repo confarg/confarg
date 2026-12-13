@@ -2190,10 +2190,14 @@ def _argv_named_nodes(  # noqa: C901  # one lexical scan of argv, per spelling o
     refusal being the loop's (BUG-262). A trailing cast word writes its node whole only where
     :func:`detect_force_cast` reads it as a cast at *target*, typed by what *below* names:
     a member of the class a lower layer names there is a key below the node (BUG-340).
+    *argv* is split as the loop splits it (:func:`_normalize_eq_args`), whether or not its
+    caller split it already.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key
+        docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
+    argv = _normalize_eq_args(argv)
     words = OPENERS
     found: set[tuple[str, ...]] = set()
 
