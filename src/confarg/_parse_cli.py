@@ -87,6 +87,7 @@ from confarg._types import (
     _is_union,
     _is_varlen_collection,
     _json_shape_readers,
+    _LoneRunItem,
     _namedtuple_fields,
     _position_type,
     _resolve_type,
@@ -104,7 +105,7 @@ from confarg._types import (
     _union_has_varlen_variant,
     _UnionSeqToken,
 )
-from confarg.dictexpr._expressions import _list_index
+from confarg.dictexpr._expressions import _list_index, is_whole_expression
 from confarg.exceptions import ConfargError, UnknownArgumentError
 from confarg.typedload._coerce import _try_coerce, _type_kind, _TypeKind
 from confarg.typedload._construct import _is_typed_call, _reads_specs, _selects_none, _takes_typed_call, opener_reader
@@ -1722,52 +1723,116 @@ def _consume_fixed_tuple_args(  # noqa: PLR0913, PLR0917  # token only names the
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
-    items: list[Any] = []
-    for et in _fixed_seq_types(ft) or ():
+    tokens: list[str] = []
+    for _ in _fixed_seq_types(ft) or ():
         _require_value(args, i, token, lambda: _usage_shapes(ft))
-        items.append(_read_item(et, args[i], token, (*path, len(items))))
+        tokens.append(args[i])
         i += 1
-    ctx.write(path, items)
+    ctx.write(path, _positions_value(ft, tokens, token, path))
     return i
 
 
-def _union_seq_value(ft: Any, tokens: list[str], token: str, at: Sequence[str | int]) -> Any:
-    """Shape a union-with-sequence-variant field's accumulated tokens into its value.
+def _takes_a_run(ft: Any) -> bool:
+    """Return whether a value of *ft* is spelled as a run of tokens: a collection, a fixed arity, or a union with one.
 
-    A lone ``[``-led token is the whole value, read as JSON (:func:`_lone_json_value`).
-    Any other single token is stored as a bare scalar when the union also has a scalar
-    variant (so ``--input foo`` stays ``'foo'``); it is marked with
-    ``_UnionSeqToken`` so that, if every scalar variant rejects it, ``construct``
-    can still fall back to filling the sequence variant as a one-element list
-    (so ``--input hello`` for ``bool | list[str]`` becomes ``['hello']``).
-    A single none word the union reads as ``None`` is stored bare too, the
-    environment's shape, so ``--xs none`` nulls a ``list[int] | None`` as
-    ``APP_XS=none`` does (BUG-163). Otherwise the tokens form a list and tuple/list/set disambiguation is
-    deferred to ``construct``, each item read as JSON where a type the sequence variants hold
-    at its position reads the shape it opens (:func:`_union_item_type`), as a list's item is.
-    No tokens builds the empty list when the union has
-    a varlen variant (e.g. ``int | list[int]`` → ``[]``); otherwise it is a
-    missing-value error.
+    The types whose flag :func:`_consume_collection_or_scalar` reads as a run, and whose
+    variable the environment reads as a run of one token (:func:`_run_value`).
 
     Dev Notes:
+        docs-dev/architecture/design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token
+    """
+    return _is_varlen_collection(ft) or _fixed_seq_types(ft) is not None or _union_has_seq_variant(ft)
+
+
+def _variable_run(ft: Any, text: str) -> list[str]:
+    """Return the run of tokens a variable's *text* spells at *ft*, a type :func:`_takes_a_run` admits.
+
+    A variable is one token, as ``--tags a`` is. An empty one is no token, the bare flag
+    (``APP_TAGS=`` builds ``[]``), unless a scalar variant would read it as ``--p ''`` gives
+    it, so ``str | list[str]`` keeps reading ``''``. Where the bare flag needs a value, argv
+    refuses it as a missing value; a variable has no flag to complete, so its run of no
+    positions is refused by construction.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token
+    """
+    return [text] if text or _union_has_scalar_variant(ft) else []
+
+
+def _run_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequence[str | int]) -> Any:
+    """Shape the run *tokens* into the value of *ft*, a type :func:`_takes_a_run` admits.
+
+    The one answer for a flag's accumulated run and for a variable, which is a run of one
+    token, or of none when it is empty and no scalar variant would read it. One whole-value
+    token standing alone is the whole value (:func:`_lone_whole_value`). Otherwise:
+
+    - a variable-length collection makes every token an element, read as a whole value of
+      the element type is (:func:`_read_item`), so the merged dict carries the same types
+      whichever channel supplied them, and an appended item reads as this one does;
+    - a fixed-length sequence makes every token a position (:func:`_positions_value`), and
+      construction refuses a run of the wrong length;
+    - a union with a sequence variant stores a single token as a bare scalar when the union
+      also has a scalar variant (so ``--input foo`` stays ``'foo'``), marked with
+      ``_UnionSeqToken`` so that, if every scalar variant rejects it, ``construct`` can still
+      fall back to filling the sequence variant as a one-element list (so ``--input hello``
+      for ``bool | list[str]`` becomes ``['hello']``). A single none word the union reads as
+      ``None`` is stored bare too, so ``--xs none`` nulls a ``list[int] | None`` (BUG-163).
+      Otherwise the tokens form a list and tuple/list/set disambiguation is deferred to
+      ``construct``, each item read as JSON where a type the sequence variants hold at its
+      position reads the shape it opens (:func:`_union_item_type`), as a list's item is.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token
+        docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
         docs-dev/architecture/cli-parsing/token-consumption.md#unions-with-sequence-variants
     """
-    parsed = _lone_json_value(ft, tokens, token, at)
+    parsed = _lone_whole_value(ft, tokens, spelling, at)
     if parsed is not None:
         return parsed
-    if not tokens:
-        if _union_has_varlen_variant(ft):
-            return []
-        raise ConfargError.missing_value(token, _usage_shapes(ft))
+    if _is_varlen_collection(ft):
+        et = _elem_type(ft)
+        return [_read_item(et, t, spelling, (*at, n)) for n, t in enumerate(tokens)]
+    if _fixed_seq_types(ft) is not None:
+        return _positions_value(ft, tokens, spelling, at)
     if len(tokens) == 1 and _union_has_scalar_variant(ft):
         return _UnionSeqToken(_StrToken(tokens[0]))
     if len(tokens) == 1 and _selects_none(_union_args(ft), _StrToken(tokens[0])):
         return _StrToken(tokens[0])
+    # A lone token could have been a none word, so its item keeps saying so (_LoneRunItem).
+    token_type = _LoneRunItem if len(tokens) == 1 else _StrToken
     items: list[Any] = []
     for n, t in enumerate(tokens):
         it = _union_item_type(ft, n)
-        items.append(_read_json(t, it, token, (*at, n)) if _takes_json(it, t) else _StrToken(t))
+        items.append(_read_json(t, it, spelling, (*at, n)) if _takes_json(it, t) else token_type(t))
     return items
+
+
+def _positions_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequence[str | int]) -> list[Any]:
+    """Read each of *tokens* as the position of the fixed-length sequence *ft* it stands at, never as a whole value.
+
+    The tokens a host bound to a fixed-arity flag are its positions (BUG-346), so this asks
+    no whole-value question; a run shorter than the arity reads the positions it has.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
+    """
+    positions = zip(_fixed_seq_types(ft) or (), tokens, strict=False)
+    return [_read_item(et, t, spelling, (*at, n)) for n, (et, t) in enumerate(positions)]
+
+
+def _union_seq_value(ft: Any, tokens: list[str], token: str, at: Sequence[str | int]) -> Any:
+    """Shape a union-with-sequence-variant flag's accumulated tokens into its value (:func:`_run_value`).
+
+    No tokens builds the empty list when the union has a varlen variant (e.g. ``int |
+    list[int]`` → ``[]``); otherwise the flag stands bare where it needs a value, a
+    missing-value error spelling every shape it takes.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/token-consumption.md#unions-with-sequence-variants
+    """
+    if not tokens and not _union_has_varlen_variant(ft):
+        raise ConfargError.missing_value(token, _usage_shapes(ft))
+    return _run_value(ft, tokens, token, at)
 
 
 def _union_item_type(ft: Any, n: int) -> Any:
@@ -1878,42 +1943,31 @@ def _try_parse_json_list(arg: str, spelling: str, at: Sequence[str | int]) -> li
     return parsed if isinstance(parsed, list) else None
 
 
-def _lone_json_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequence[str | int]) -> Any:
-    """Return what *tokens* are as the whole value of *ft* when they are one ``[``-led token, else None.
+def _lone_whole_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequence[str | int]) -> Any:
+    """Return what *tokens* are as the whole value of *ft* when they are one whole-value token, else None.
 
-    The inline array is a **whole-value** spelling, so it is only that when it stands
-    alone: a second token — from the same occurrence or a later one — makes every token
-    an ordinary item instead. Standing alone, it is read as any JSON-led value is
-    (:func:`_read_json`): decoded, refused if it is no JSON where *ft* reads nothing but an
-    array, else text for the variant that takes it. Elements are returned raw (plain
-    values, not ``_StrToken``), which is what exempts them from the stealing rule and makes
-    ``null`` expressible.
+    A whole-value token is a ``[``-led one, or one ``${...}`` and nothing around it
+    (:func:`~confarg.dictexpr._expressions.is_whole_expression`), which resolves to whatever
+    it reads and so may stand for the whole collection; an interpolation resolves to a
+    string and an escape to its text, so each stays an item. Either is a whole value only
+    when it stands alone: a second token — from the same occurrence or a later one — makes
+    every token an ordinary item instead. Standing alone, an expression is kept as text for
+    resolution, and an inline array is read as any JSON-led value is (:func:`_read_json`):
+    decoded, refused if it is no JSON where *ft* reads nothing but an array, else text for
+    the variant that takes it. Elements are returned raw (plain values, not ``_StrToken``),
+    which is what exempts them from the stealing rule and makes ``null`` expressible.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
         docs-dev/architecture/cli-parsing/token-consumption.md#a-json-led-value-is-read-by-its-type
     """
-    if len(tokens) != 1 or not tokens[0].startswith("["):
+    if len(tokens) != 1:
         return None
-    return _read_json(tokens[0], ft, spelling, at)
-
-
-def _varlen_value(ft: Any, tokens: list[str], spelling: str, at: Sequence[str | int]) -> Any:
-    """Shape a varlen collection field's accumulated tokens into its stored value.
-
-    One inline JSON array standing alone is the whole value (:func:`_lone_json_value`);
-    otherwise every token becomes an element, read as a whole value of the element type is
-    (:func:`_read_item`), so the merged dict carries the same types whichever channel
-    supplied them, and an appended item reads as this one does.
-
-    Dev Notes:
-        docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
-    """
-    parsed = _lone_json_value(ft, tokens, spelling, at)
-    if parsed is not None:
-        return parsed
-    et = _elem_type(ft)
-    return [_read_item(et, t, spelling, (*at, n)) for n, t in enumerate(tokens)]
+    if is_whole_expression(tokens[0]):
+        return _StrToken(tokens[0])
+    if tokens[0].startswith("["):
+        return _read_json(tokens[0], ft, spelling, at)
+    return None
 
 
 def _consume_multi_tokens(ctx: _ParseCtx, i: int, path: list[str]) -> tuple[list[str], int]:
@@ -1941,15 +1995,16 @@ def _consume_collection_or_scalar(
 ) -> int:
     """Consume collection (array/tuple/varlen) or scalar value; return new arg index."""
     args = ctx.argv
-    # Fixed-length sequence: one whole-value JSON array in place of its positional tokens,
-    # a `[`-led token that is no JSON being one only where it stands alone before the next
-    # flag. The multi-token families below decide the same thing on their accumulated tokens.
+    # Fixed-length sequence: one whole-value token in place of its positional tokens, a
+    # `[`-led token that is no JSON or a `${...}` being one only where it stands alone before
+    # the next flag. The multi-token families below decide the same thing on their
+    # accumulated tokens.
     tt = _fixed_seq_types(ft)
     run = _value_run(args, i)[0] if tt is not None and not ctx.positions else []
     if run:
         parsed = None
         if len(run) == 1:
-            parsed = _lone_json_value(ft, run, token, path)
+            parsed = _lone_whole_value(ft, run, token, path)
         elif run[0].startswith("["):
             parsed = _try_parse_json_list(run[0], token, path)
         if parsed is not None:
@@ -1959,7 +2014,7 @@ def _consume_collection_or_scalar(
     # Variable-length collection → consume until the next flag, extending a prior occurrence
     if _is_varlen_collection(ft):
         tokens, i = _consume_multi_tokens(ctx, i, path)
-        ctx.write_run(path, tokens, lambda: _varlen_value(ft, tokens, token, path))
+        ctx.write_run(path, tokens, lambda: _run_value(ft, tokens, token, path))
         return i
 
     # Fixed-length sequence (tuple[X, Y] or a namedtuple) → consume exact count

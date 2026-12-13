@@ -6166,6 +6166,105 @@ class _NestedExprConfig:
     block: _NestedExprBlock = dataclasses_field(default_factory=_NestedExprBlock)
 
 
+_LONE_EXPR_SOURCES = "other: [p, q]\n"
+_LONE_EXPR_PAIR_SOURCES = "pair_src: [p, q]\n"
+
+
+@dataclass
+class _LoneExprCfg:
+    """Collection fields a lone ``${...}`` token sets whole, and the values the expressions read."""
+
+    names: list[str] = dataclasses_field(default_factory=list)
+    tags: set[str] = dataclasses_field(default_factory=set)
+    rest: tuple[str, ...] = ()
+    maybe: list[str] | None = None
+    other: list[str] = dataclasses_field(default_factory=list)
+
+
+@dataclass
+class _LoneExprPairCfg:
+    """A fixed-arity field a lone ``${...}`` token sets whole, and the pair it reads."""
+
+    pair: tuple[str, str] = ("x", "y")
+    pair_src: tuple[str, str] = ("x", "y")
+
+
+class TestLoneExpressionIsTheWholeValueContract:
+    """A lone token that is one ``${...}`` is a collection flag's whole value, as a lone ``[``-led token is (BUG-257).
+
+    (docs-dev/architecture/design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token)
+    """
+
+    @pytest.mark.parametrize(
+        ("flag", "expected"),
+        [
+            ("--names", ["p", "q"]),
+            ("--tags", {"p", "q"}),
+            ("--rest", ("p", "q")),
+            ("--maybe", ["p", "q"]),
+        ],
+        ids=["list", "set", "variadic-tuple", "optional-list"],
+    )
+    def test_lone_expression_sets_the_whole_collection(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        flag: str,
+        expected: object,
+    ) -> None:
+        """``--names '${other}'`` is the list ``other`` holds, as ``NAMES='${other}'`` and a file's are."""
+        src = tmp_yaml(_LONE_EXPR_SOURCES)
+        cfg = loader.load(_LoneExprCfg, files=[str(src)], argv=[flag, "${other}"], env={})
+        assert getattr(cfg, flag.removeprefix("--")) == expected
+
+    def test_lone_expression_sets_a_fixed_arity_whole(self, whole_value_arity_loader: ConfargLoader, tmp_yaml) -> None:
+        """``--pair '${pair_src}'`` fills a ``tuple[str, str]`` in one token, as ``--pair '[...]'`` does."""
+        src = tmp_yaml(_LONE_EXPR_PAIR_SOURCES)
+        cfg = whole_value_arity_loader.load(_LoneExprPairCfg, files=[str(src)], argv=["--pair", "${pair_src}"], env={})
+        assert cfg.pair == ("p", "q")
+
+    @pytest.mark.parametrize("ldr", [ClickLoader(), TyperLoader()], ids=lambda ldr: ldr.id)
+    def test_clicklike_decline_the_lone_expression_on_a_fixed_arity(self, ldr: ConfargLoader, tmp_yaml) -> None:
+        """Click and typer bind the exact count, so the whole-value token is theirs to decline (approved divergence)."""
+        src = tmp_yaml(_LONE_EXPR_PAIR_SOURCES)
+        with pytest.raises(SystemExit):
+            ldr.load(_LoneExprPairCfg, files=[str(src)], argv=["--pair", "${pair_src}"], env={})
+
+    def test_the_cast_spells_it_on_every_front_end(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``--pair.json '"${pair_src}"'`` is the spelling all five take."""
+        src = tmp_yaml(_LONE_EXPR_PAIR_SOURCES)
+        cfg = loader.load(_LoneExprPairCfg, files=[str(src)], argv=["--pair.json", '"${pair_src}"'], env={})
+        assert cfg.pair == ("p", "q")
+
+    def test_beside_another_token_it_is_an_item(self, space_sep_loader: ConfargLoader, tmp_yaml) -> None:
+        """``--names a '${other}'`` holds two items, the second the list ``other`` holds, which no ``str`` takes."""
+        src = tmp_yaml(_LONE_EXPR_SOURCES)
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match=re.escape("names[1]")):
+            space_sep_loader.load(_LoneExprCfg, files=[str(src)], argv=["--names", "a", "${other}"], env={})
+
+    def test_a_repeat_makes_it_an_item(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A second occurrence joins the run, so the lone token becomes the first of two items."""
+        src = tmp_yaml(_LONE_EXPR_SOURCES)
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match=re.escape("names[0]")):
+            loader.load(_LoneExprCfg, files=[str(src)], argv=["--names", "${other}", "--names", "b"], env={})
+
+    @pytest.mark.parametrize(
+        ("token", "expected"),
+        [("pre-${other[0]}", ["pre-p"]), ("$${other}", ["${other}"])],
+        ids=["interpolation", "escape"],
+    )
+    def test_no_whole_expression_stays_an_item(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        token: str,
+        expected: list[str],
+    ) -> None:
+        """An interpolation resolves to a string and an escape to its text: each is one item."""
+        src = tmp_yaml(_LONE_EXPR_SOURCES)
+        assert loader.load(_LoneExprCfg, files=[str(src)], argv=["--names", token], env={}).names == expected
+
+
 class TestExpressionOverCliContract:
     """A config expression resolves against a CLI-overridden numeric field in every backend.
 

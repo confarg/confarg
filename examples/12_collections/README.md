@@ -101,7 +101,18 @@ Config(input=[1, 2])
 Contrary to command line arguments and configuration file formats, environment variables do not have a standard way to represent collections.
 Their input is always passed as a single string.
 
-We defer the discussion on how to populate collections from environment variables to the more general mechanism of specifying arguments as JSON in [Tutorial 15](https://confarg.github.io/confarg/examples/15_json_inputs/).
+That string is read as a command line run of one token: a list of one item, or of none when the variable is empty, as `--input 1` and a bare `--input` are.
+The variable is not split, so `MYAPP_INPUT='1 2'` is the one item `1 2`, which no `int` takes.
+
+<!-- pytest-markdown-console: platform:linux -->
+```console
+$ MYAPP_INPUT=1 uv run list_of_ints.py
+Config(input=[1])
+$ MYAPP_INPUT= uv run list_of_ints.py
+Config(input=[])
+```
+
+We defer the discussion on how to populate collections of several items from environment variables to the more general mechanism of specifying arguments as JSON in [Tutorial 15](https://confarg.github.io/confarg/examples/15_json_inputs/).
 
 ## Precedence with a leaf type in a union
 

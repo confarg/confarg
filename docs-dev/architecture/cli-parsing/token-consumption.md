@@ -22,7 +22,7 @@
   No declaration types that key, so it is typed as `Any` — the raw token it stores is what an `Any` field takes — and its append spelling (`--d.a.b+`) goes to the append handler, which refuses it as it refuses `--d.a+`: an `Any` value is no list, set or frozenset.
   It is no unknown field, since the plain spelling writes it (BUG-166).
 - **Repeating** a multi-token flag extends it rather than replacing it: `--f x --f y` is a second spelling of `--f x y`, which is what the clicklike front-ends have no other way to write ([CLI adapters](../cli-adapters/list-syntax-divergence.md#list-syntax-divergence)).
-  The occurrences are joined as *tokens* (`_ParseCtx.multi_tokens`, keyed by field path) and the accumulated list is shaped once, by `_varlen_value` for a varlen collection and by `_union_seq_value` for a union with a sequence variant.
+  The occurrences are joined as *tokens* (`_ParseCtx.multi_tokens`, keyed by field path) and the accumulated list is shaped once, by `_run_value`, the one shaper of a run for a varlen collection, a fixed arity and a union with a sequence variant alike, which reads a variable as a run of one token too ([design decisions](../design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token)); a union's flag asks it through `_union_seq_value`, which refuses a bare occurrence where no varlen variant takes `[]`.
   A fixed-arity flag takes one value and is not part of this: repeating it is last-wins.
   A write that replaces the value at a path ends every run kept at or below it (`_forget_tokens_below`): a key delete (`--xs-`, `--sub-`), a `.json` cast, a `{…}` whole value, and the root cast of a non-struct root, so the occurrence after it starts a new run and the last typed wins, `--sub.xs 1 --sub.json '{"xs": [5]}' --sub.xs 2` building `[2]`.
   Only a key delete at the run's own path ended it until then, and every other such write was lost under the earlier run's tokens, `[1, 2]`.
@@ -30,7 +30,8 @@
 - A token starting with `{` or `[` is decoded as JSON where the type it lands at reads the object or the list it opens, a whole value and an item alike ([below](#a-json-led-value-is-read-by-its-type)).
   `_accepts_object_value` answers the object half for a field, because the adapters must register and decode the same bare flags ([whole-value flags](../cli-adapters/whole-value-flags.md#whole-value-flags)).
   The `{`-prefix guard runs *before* the arity path, so a namedtuple takes a whole object without ever competing with its own positional form.
-- The `[` half is a **whole-value** spelling, so `_lone_json_value` grants it only to a flag carrying exactly one token: `--tags '["a","b"]'` decodes, and `--tags '["a","b"]' z` or a second occurrence makes every token an ordinary item.
+- The `[` half is a **whole-value** spelling, so `_lone_whole_value` grants it only to a flag carrying exactly one token: `--tags '["a","b"]'` decodes, and `--tags '["a","b"]' z` or a second occurrence makes every token an ordinary item.
+  A token that is one `${...}` and nothing around it is the other whole-value spelling, granted the same way: `--tags '${other}'` is the list `other` holds, `--tags a '${other}'` two items (BUG-257, [design decisions](../design-decisions/a-lone-value-is-a-run-of-one-token.md#a-lone-value-is-a-run-of-one-token)).
   On a multi-token flag the question is therefore asked of the *accumulated* tokens ([CLI adapters](../cli-adapters/list-syntax-divergence.md#list-syntax-divergence)), and on a fixed-arity flag of the token before the next flag.
 - Leaves are coerced eagerly with `_try_coerce`, to a value a file holds natively only, so the merged dict has the same types whichever channel supplied them (and so CLI numbers work inside expressions); an `Enum` or registered leaf stays as typed ([token model](../types/token-model.md#a-leaf-reaches-the-merged-dict-as-written)).
 - Bool fields take an explicit value: `--verbose true` ([design decisions](../design-decisions/explicit-boolean-values.md#explicit-boolean-values)).
@@ -63,12 +64,12 @@ A union such as `str | list[str]` consumes tokens greedily and defers list/tuple
 Two refinements:
 
 - a **single** token is stored as a bare scalar when the union has a scalar variant (so `--input foo` stays `'foo'`), wrapped in `_UnionSeqToken` so that if no scalar variant accepts it, `construct` can still build a one-element list (`--input hello` for `bool | list[str]` → `['hello']`).
-  Env and file scalars get no such fallback: they express lists explicitly, so they stay strict;
+  A variable is the same run of one token, so `APP_INPUT=hello` gets the fallback too; a file's scalar gets none, since a file spells a one-item list natively ([design decisions](../design-decisions/a-lone-value-is-a-run-of-one-token.md#what-stays-apart));
 - a **single** none word is stored bare too, as the environment stores it, when the union counts `None`.
   An optional sequence (`list[int] | None`) is dispatched as such a union, so `--xs none` nulls it, whatever the element type.
-  Whether the token is one is construction's `_construct._selects_none`, asked rather than repeated ([design decisions](../design-decisions/a-lone-none-word-nulls-an-optional-sequence.md#a-lone-none-word-nulls-an-optional-sequence));
+  Whether the token is one is construction's `_construct._selects_none`, asked rather than repeated ([design decisions](../design-decisions/a-lone-none-word-nulls-an-optional-sequence.md#a-lone-none-word-nulls-an-optional-sequence)); any other single token at a union with no scalar variant is the one item of a list, a `_LoneRunItem`, whose failure still offers the none remedy where the union counts `None` ([construction](../types/construction.md#an-optional-field-fails-as-its-variant));
 - **no** token builds `[]` only if the union has a variable-length variant.
-  For a fixed-tuple-only union an empty list can build nothing, so this is rejected at parse time — one of the few provable-at-parse-time errors.
+  For a fixed-tuple-only union an empty list can build nothing, so a bare flag is rejected at parse time — one of the few provable-at-parse-time errors; an empty variable is left to construction, which refuses it, since a variable has no flag to complete.
 
 ## Callable paths
 

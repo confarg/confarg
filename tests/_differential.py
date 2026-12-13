@@ -772,8 +772,9 @@ def native_order(value: Any) -> list[Any]:
 def spell_env(node: Node, value: Any, *, casts: bool = False) -> dict[str, str]:
     """The variables that spell *value* at the root struct *node* under :data:`ENV_PREFIX`.
 
-    A collection is one JSON variable, as examples/12_collections defers to examples/15_json_inputs; a dict and
-    a struct are a variable per key (docs-dev/architecture/environment-parsing.md). With *casts*, a leaf with a
+    A collection is one JSON variable, as examples/12_collections defers to examples/15_json_inputs, but a list
+    of at most one leaf is spelled as its flag's run of at most one token; a dict and a struct are a variable per
+    key (docs-dev/architecture/environment-parsing.md). With *casts*, a leaf with a
     variable of its own and a :func:`cast_word` is spelled through its cast variable, ``APP_F__INT=${'-'}17``.
     """
     out: dict[str, str] = {}
@@ -791,6 +792,10 @@ def _env(node: Node, value: Any, path: tuple[str, ...], out: dict[str, str], *, 
         out[f"{name}__{word.upper()}"] = cast_text(value)
     elif shape is Shape.LEAF:
         out[name] = text(value)
+    elif shape is Shape.SEQ and node.children[0].shape is Shape.LEAF and len(value) <= 1 and all(map(text, value)):
+        # A variable is a run of one token, or of none when empty, as a flag's run is (BUG-325, the design
+        # decision "a lone value is a run of one token").
+        out[name] = "".join(map(text, value))
     elif shape in (Shape.SEQ, Shape.FIXED, Shape.WHOLE_MAP):
         out[name] = json.dumps(native(value))
     elif not value and (shape is Shape.MAP or (shape is Shape.STRUCT and path)):

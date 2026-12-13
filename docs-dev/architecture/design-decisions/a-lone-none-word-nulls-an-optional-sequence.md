@@ -11,7 +11,7 @@ Reading the element type first on the CLI only would have been a divergence with
 The one-item list is still reachable: `--xs '["none"]'`, `--xs.json '["none"]'`, or a file's `xs: [none]`.
 
 **The parser stores the lone token bare, and construction reads it.**
-`_union_seq_value`, which shapes every optional sequence's tokens (the CLI dispatches the union, not its unwrapped arm), stores a lone none word as a token rather than a one-item list.
+`_run_value`, which shapes every optional sequence's tokens (the CLI dispatches the union, not its unwrapped arm) and every variable at one, stores a lone none word as a token rather than a one-item list.
 That is the environment's shape, so `merge()` writes `{'xs': 'none'}` on both channels.
 `build()` then reads it through the single-variant union as it reads the environment's.
 The parser does not decide on its own whether the token is a none word: it asks `_construct._selects_none`, the predicate construction selects `None` with, so the two layers cannot drift.
