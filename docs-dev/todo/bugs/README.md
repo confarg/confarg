@@ -11,7 +11,6 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 |---|---|---|---|---|---|---|
 | [BUG-287 — An append at the top of a root file for a list-or-struct union crashes](BUG-287-an-append-at-the-top-of-a-root-file-for-a-list-or-struct-union-crashes.md) | minor, exotic |  | S | medium | behavior | PR-458 |
 | [BUG-344 — A cast word a dict variant holds as a key is described as a cast](BUG-344-a-cast-word-a-dict-variant-holds-as-a-key-is-described-as-a-cast.md) | minor, exotic |  | S | low | behavior | PR-91, BUG-94 |
-| [BUG-356 — A `*args` annotated with an unpacked tuple is read as a list of it](BUG-356-a-var-positional-annotated-with-an-unpacked-tuple-is-read-as-a-list-of-it.md) | minor, exotic |  | S | low | behavior | PR-5 |
 | [BUG-363 — A whole list value on argv is not read for the specs and class keys it holds](BUG-363-a-whole-list-value-on-argv-is-not-read-for-the-specs-and-class-keys-it-holds.md) | minor, exotic |  | S | medium | behavior | BUG-22 |
 | [BUG-113 — A path below a field the subclasses type differently is refused by vanilla and accepted by the adapters](BUG-113-a-path-below-a-field-the-subclasses-type-differently-is-refused-by-vanilla-and-accepted-by-the-adapters.md) | minor, exotic |  | M | medium | behavior | PR-38 |
 | [BUG-300 — A tag matching variants of two classes is refused as ambiguous](BUG-300-a-tag-matching-variants-of-two-classes-is-refused-as-ambiguous.md) | minor, exotic |  | M | high | behavior | PR-5, FEAT-13 |

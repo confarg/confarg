@@ -31,7 +31,7 @@ Nesting keeps the one rule that makes a typo an error: a key is a parameter's na
 ## An unpacked TypedDict is the member
 
 `**kwargs: Unpack[TD]` makes `kwargs` itself a `TD`, as PEP 692 reads it, not a mapping of `TD` values, so the member is `TD` and reads as a `TD` field does, key by key ([a TypedDict is a struct of its keys](a-typeddict-is-a-struct-of-its-keys.md#a-typeddict-is-a-struct-of-its-keys)): `--k.kwargs.depth 3` hands the constructor the int `3`.
-The same reading of `*args: *tuple[int, str]` (PEP 646) is open as BUG-356.
+The same reading of `*args: *tuple[int, str]` (PEP 646) is not taken: it is an accepted [limitation](../limitations.md#callables-and-serialization), the element annotation `*xs: int | str` reading the values, and pydantic's `validate_call` refusing the annotation too (BUG-356).
 
 Rejected:
 
