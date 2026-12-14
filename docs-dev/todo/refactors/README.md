@@ -15,7 +15,6 @@ Working on refactoring should never modify tests, unless the ticket is about ref
 | [REF-46 — The restart handler hand-rolls the nested descent `_merge._peek_nested` was written for](REF-46-near-duplicate-helpers-in-the-merge-core.md) | trivial |  | S | medium | behavior |
 | [REF-98 — `_typed_read._read` and `_serialize.written_form` are one walk spelled twice](REF-98-typed_read-read-and-written-form-are-one-walk.md) | trivial |  | S | low | none |
 | [REF-117 — Two rules elide a long path](REF-117-two-rules-elide-a-long-path.md) | trivial |  | S | low | behavior |
-| [REF-149 — Gate the leaned documentation with a pre-commit hook](REF-149-gate-the-leaned-documentation-with-a-pre-commit-hook.md) | trivial |  | S | low | none |
 | [REF-10 — Sweep for code obsoleted by past refactors](REF-10-sweep-obsoleted-code.md) | trivial |  | M | high | none |
 | [REF-27 — Tests of the neutral flag model still live under `tests/cli/argparse/`](REF-27-neutral-flag-tests-under-argparse.md) | trivial |  | M | low | none |
 | [REF-91 — The documentation written before the no-hard-wrap rule is still hard-wrapped](REF-91-the-older-documentation-is-hard-wrapped.md) | trivial |  | M | low | none |
