@@ -613,7 +613,8 @@ def _coerce_literal_value(tp: Any, value: Any, path: str) -> Any:
 
     Every value meets the members in stealing rank, a token and a file's value alike, through
     ``_match_literal_member``, so a ``Literal`` over ``Enum`` accepts the same text in both
-    channels and reads it as the same member. Only a token reads a none word.
+    channels and reads it as the same member. Only a token reads a none word. Text resolution
+    computed is the plain ``str`` it spells.
 
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#stealing-rule
@@ -621,6 +622,8 @@ def _coerce_literal_value(tp: Any, value: Any, path: str) -> Any:
     vals = _literal_values(tp)
     if isinstance(value, _StrToken):
         return _match_literal_str_token(tp, vals, value, path)
+    if isinstance(value, _ConfargStr):
+        value = str(value)
     for v in _steal_order(list(vals), key=type):
         if _match_literal_member(v, value, path):
             return v

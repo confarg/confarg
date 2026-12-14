@@ -47,6 +47,7 @@ from confarg._types import (
     _allows_none,
     _builtin_read_as,
     _class_of,
+    _ConfargStr,
     _demands_tag,
     _dict_kv,
     _direct_struct_subclasses,
@@ -1854,11 +1855,16 @@ def _float_matches_value(value: Any) -> bool:
 
 
 def _literal_matches_value(tp: Any, value: Any) -> bool:
-    """Check if value matches any member of a Literal type."""
+    """Check if value matches any member of a Literal type: a token by its text, any other value by type and value.
+
+    Text resolution computed is the plain ``str`` it spells.
+    """
     vals = _literal_values(tp)
     if isinstance(value, _StrToken):
         s = str(value)
         return any(str(v) == s for v in vals)
+    if isinstance(value, _ConfargStr):
+        value = str(value)
     return any(type(v) is type(value) and v == value for v in vals)
 
 

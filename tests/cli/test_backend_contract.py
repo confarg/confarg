@@ -6219,6 +6219,8 @@ class _ComputedLoneCfg:
     q: int | list[int] | None = None
     xs: list[int] | None = None
     anys: list[Any] | None = None
+    members: list[Literal["a-n"]] | None = None
+    lit: Literal["a-n"] | list[Literal["a-n"]] = "a-n"
     name: str = "n"
     d: str = "0"
     e: str = "ne"
@@ -6275,6 +6277,14 @@ class TestALoneComputedTokenKeepsItsShapeContract:
         """``--anys 'a-${name}'`` builds ``['a-n']`` of a plain ``str``, as ``--anys hello`` does."""
         (item,) = loader.load(_ComputedLoneCfg, argv=["--anys", "a-${name}"], env={}).anys
         assert type(item) is str
+
+    def test_computed_text_is_a_literal_member(self, loader: ConfargLoader) -> None:
+        """``--members 'a-${name}'`` builds ``['a-n']``, as ``--members a-n`` does."""
+        assert loader.load(_ComputedLoneCfg, argv=["--members", "a-${name}"], env={}).members == ["a-n"]
+
+    def test_a_literal_scalar_variant_takes_computed_text(self, loader: ConfargLoader) -> None:
+        """``--lit 'a-${name}'`` builds ``'a-n'`` at ``Literal['a-n'] | list[Literal['a-n']]``: the scalar wins."""
+        assert loader.load(_ComputedLoneCfg, argv=["--lit", "a-${name}"], env={}).lit == "a-n"
 
     @pytest.mark.parametrize(
         ("flag", "message"),
