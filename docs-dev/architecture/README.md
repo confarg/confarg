@@ -39,19 +39,23 @@ The sweep also reports a link from `docs-dev/` into the protocols, which this fo
 
 ## Writing
 
-The notes describe the present.
-A note does not explain a change by contrast with what the code did before; the commit message does that, and the history keeps it.
+These rules hold for every piece of documentation in the repository: the notes, the boards, the docstrings and comments under `src/`, the user docs, the examples and `README.md`.
+
+The documentation describes the present.
+It does not explain a change by contrast with what the code did before; the commit message does that, and the history keeps it.
 
 History stays only in [design-decisions/](design-decisions/README.md), and only where a reader would otherwise ask whether a choice was conscious: a rejected alternative, stated with the reason it fails.
 A closed ticket's ID may stand there once, beside the decision it settled, as a pointer to the commit that made it, whose message names the ticket.
-No other note cites a ticket ID: a closed ticket names a deleted file, and an open one will.
-`tests/` is the other exception, where a test may name the ticket it guards against.
+No other note, docstring, comment, user page or example cites a ticket ID: a closed ticket names a deleted file, and an open one will.
+The boards are an exception, and so is `tests/`, where a test may name the ticket it guards against.
 
 The documentation names no version-control tool and gives none of its commands: it speaks of commits, their messages and the history, which every tool has.
 A tool another project uses may still serve as a precedent.
 
 Each thing is said once: a docstring keeps the contract and cites its note, a note links to another note rather than restating it, and one example shows one rule.
+A list of the sites that call a function is not written: a reference search answers it whole and current, and the list goes stale; a clause saying which channels or front-ends a function keeps in agreement stays, since that is the invariant.
 The style is sober: no bold, no sentence announcing what follows, plain present-tense sentences, one sentence per line.
+Saying less never drops what a reader needs: contracts, examples with their real output, rationale, invariants, trade-offs, limitations, precedents, the headings a citation names, and every fact.
 A claim the code contradicts is a finding: fix the text to match the code, or file a ticket when the code is the one in doubt.
 
 ## Layout
