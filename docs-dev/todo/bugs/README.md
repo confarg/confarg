@@ -11,6 +11,7 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 |---|---|---|---|---|---|---|
 | [BUG-368 — load_known drops a short option after a run, and every flag under a malformed prefix](BUG-368-load-known-drops-a-short-option-after-a-run-and-every-flag-under-a-malformed-prefix.md) | critical |  | S | medium | config | FEAT-70 |
 | [BUG-367 — A union undecided once settled hides its refusal behind a miss](BUG-367-a-union-undecided-once-settled-hides-its-refusal-behind-a-miss.md) | minor, exotic |  | S | low | none | BUG-357 |
+| [BUG-369 — The names check claims a third-party module a confarg module shares a name with](BUG-369-the-names-check-claims-a-third-party-module-a-confarg-module-shares-a-name-with.md) | minor |  | S | low | none | REF-127 |
 | [BUG-113 — A path below a field the subclasses type differently is refused by vanilla and accepted by the adapters](BUG-113-a-path-below-a-field-the-subclasses-type-differently-is-refused-by-vanilla-and-accepted-by-the-adapters.md) | minor, exotic |  | M | medium | behavior | PR-38 |
 | [BUG-300 — A tag matching variants of two classes is refused as ambiguous](BUG-300-a-tag-matching-variants-of-two-classes-is-refused-as-ambiguous.md) | minor, exotic |  | M | high | behavior | PR-5, FEAT-13 |
 | [BUG-315 — A node anchor below a key no path spells reports a false cycle](BUG-315-a-node-anchor-below-a-key-no-path-spells-reports-a-false-cycle.md) | minor, exotic |  | M | high | behavior | BUG-127 |
