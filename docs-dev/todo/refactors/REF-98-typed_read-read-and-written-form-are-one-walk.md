@@ -22,3 +22,5 @@ The same "hand back the original when every child came back as itself" test is w
 Whatever the collapse decision for the two walks, the test itself has one home to move to.
 
 Whether to collapse is the call [look-alike code that behaves differently stays apart](../../architecture/design-decisions/look-alike-code-that-behaves-differently-stays-apart.md#look-alike-code-that-behaves-differently-stays-apart) governs: the two differ only in what each child is handed, so one walker taking a `Callable[[key, child], Any]` is close to that note's `_rewrite_spans` precedent; if the collapse is declined, the refusal belongs in that note so the pair is not re-filed.
+
+Step 9 of [a leaner source tree](../plans/a-leaner-source-tree.md#steps), together with REF-159.
