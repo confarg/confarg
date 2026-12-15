@@ -3,7 +3,7 @@ filed: 2026-10-18
 where:
   - src/confarg/_types.py::_builtin_read_as
   - src/confarg/_types.py::_is_plain_class
-  - src/confarg/typedload/_coerce.py::as_subclass
+  - src/confarg/_typedload/_coerce.py::as_subclass
 effort: M
 needs_design: true  # which constructor shape is called (deque(iterable), ChainMap(*maps)), and a deque's maxlen
 risk: medium

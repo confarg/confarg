@@ -29,7 +29,7 @@ from hypothesis import strategies as st
 
 from confarg import _sources
 from confarg._sources import _SCHEME_READERS
-from confarg.typedload._coerce import _LEAF_COERCIONS, _LEAF_SERIALIZERS
+from confarg._typedload._coerce import _LEAF_COERCIONS, _LEAF_SERIALIZERS
 from tests._loaders import (
     ALL_LOADERS,
     EXACT_COUNT_HOST_LOADERS,

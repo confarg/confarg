@@ -1,9 +1,9 @@
 ---
 filed: 2026-09-22
 where:
-  - src/confarg/dictexpr/_expressions.py::_SAFE_FUNCTIONS
-  - src/confarg/dictexpr/_expressions.py::_collect_names
-  - src/confarg/dictexpr/_expressions.py::_Prefixer
+  - src/confarg/_dictexpr/_expressions.py::_SAFE_FUNCTIONS
+  - src/confarg/_dictexpr/_expressions.py::_collect_names
+  - src/confarg/_dictexpr/_expressions.py::_Prefixer
   - src/confarg/_api.py
   - src/confarg/_pipeline.py
 effort: L

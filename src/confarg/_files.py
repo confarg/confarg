@@ -35,6 +35,12 @@ if TYPE_CHECKING:
 
 from confarg import _defaults, _json, _sources
 from confarg._depth import MAX_DEPTH, Copies, refuse_overflow
+from confarg._dictexpr._expressions import (
+    check_anchor_depth,
+    contains_expression,
+    prefix_references,
+    relative_references,
+)
 from confarg._merge import (
     _SHAPE,
     APPEND_SUFFIX,
@@ -53,12 +59,6 @@ from confarg._merge import (
 )
 from confarg._serialize import _serialize_leaf
 from confarg._types import _StrToken
-from confarg.dictexpr._expressions import (
-    check_anchor_depth,
-    contains_expression,
-    prefix_references,
-    relative_references,
-)
 from confarg.exceptions import ConfargError, FieldPath, InvalidConfigFileError, _spell_field_path
 
 INCLUDE_KEY = _defaults.INCLUDE_KEY
@@ -945,7 +945,7 @@ def _load_mount(
     that spreads a fragment over several elements: a list extends the target list, anything
     else lands as one item. An appended element has no index until the merge is over, so the
     fragment's bare references are anchored by the dot runs that climb to its root
-    (:func:`~confarg.dictexpr._expressions.relative_references`); the node each part merges
+    (:func:`~confarg._dictexpr._expressions.relative_references`); the node each part merges
     at is an element of the field.
 
     Dev Notes:

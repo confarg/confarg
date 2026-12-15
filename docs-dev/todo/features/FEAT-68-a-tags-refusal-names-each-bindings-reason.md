@@ -1,7 +1,7 @@
 ---
 filed: 2026-11-12
 where:
-  - src/confarg/typedload/_construct.py::_construct_bound_tag  # the last binding refuses as itself
+  - src/confarg/_typedload/_construct.py::_construct_bound_tag  # the last binding refuses as itself
   - src/confarg/exceptions.py::_variant_reason  # the reasons a union's refusal gives, one per variant
 effort: M  # the format exists; the work is a refusal per binding and its tests
 risk: medium  # a message only, but the bindings' refusals mix paths and kinds

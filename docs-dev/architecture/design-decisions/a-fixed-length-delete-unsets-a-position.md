@@ -30,7 +30,7 @@ A fixed tuple has no answer of its own, so its position is `None` or missing; re
   At a fixed-length node `_deep_merge` keeps every delete where it stands, where elsewhere it spends it on the base and drops it, and `_spent_if_met` never spends one: the field default below holds the position, and only the delete keeps it from showing through.
   A later write at the position, in any spelling ([which keys are one key](../pipeline/deep-merge.md#which-keys-are-one-key)), replaces it.
 - The default layer merges the field default under the keyed form, which takes the position out of the default, and drops the delete, met; one that met no laid default is dropped as any unmet delete is.
-  It then lays, at each position left unset, what construction fills it with, `typedload._construct.unset_position`, so `${pt.x}` reads 1, the value `pt.x` builds to; the two ask one function and cannot drift.
+  It then lays, at each position left unset, what construction fills it with, `_typedload._construct.unset_position`, so `${pt.x}` reads 1, the value `pt.x` builds to; the two ask one function and cannot drift.
 - Construction reads a delete at a position as the position unset, under a carried base too, and fills it by `unset_position`.
 
 ## A file's list delete is refused there

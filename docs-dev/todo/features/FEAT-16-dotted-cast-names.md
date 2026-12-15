@@ -1,7 +1,7 @@
 ---
 filed: 2026-09-17
 where:
-  - src/confarg/typedload/_construct.py::_try_pinned_dict
+  - src/confarg/_typedload/_construct.py::_try_pinned_dict
   - src/confarg/_cast.py
 effort: M
 risk: medium

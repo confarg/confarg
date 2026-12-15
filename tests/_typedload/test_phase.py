@@ -23,9 +23,8 @@ import pytest
 
 import confarg
 from confarg._import import dotted_name
+from confarg._typedload._phase import UnbuiltCallable, argument_signature_unknown, method_of, unbuilt
 from confarg.exceptions import ConfargError, ConfargErrorGroup, MissingFieldError, TypeCoercionError
-from confarg.typedload import construct
-from confarg.typedload._phase import UnbuiltCallable, argument_signature_unknown, method_of, unbuilt
 
 #: The classes whose constructor ran, in order.
 CALLS: list[str] = []
@@ -421,18 +420,18 @@ class TestTheGroup:
 
 
 class TestConstructInTwoPasses:
-    """``confarg.typedload.construct`` builds as ``build()`` does."""
+    """``build()`` finds every error before it calls a constructor."""
 
     def test_it_groups_every_error(self) -> None:
         """Both refused fields are raised together, and nothing is built."""
         with pytest.raises(ConfargErrorGroup):
-            construct(_App, {"db": {"host": "h", "port": "x"}, "train": {"epochs": "y"}})
+            confarg.build(_App, {"db": {"host": "h", "port": "x"}, "train": {"epochs": "y"}})
         assert CALLS == []
 
     def test_a_constructors_type_error_names_its_path(self) -> None:
         """A constructor's TypeError is a refusal naming the class and the field."""
         with pytest.raises(TypeCoercionError, match=r"_Refuses at 'r'.*nope"):
-            construct(_Holder, {"r": {"n": 2}})
+            confarg.build(_Holder, {"r": {"n": 2}})
 
 
 @dataclass

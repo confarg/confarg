@@ -23,10 +23,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import confarg
-from confarg._types import _registered_class, _StrToken
-from confarg.cli._build import build_static_flags
-from confarg.exceptions import ConfargWarning, MissingFieldError, TypeCoercionError
-from confarg.typedload._coerce import (
+from confarg._typedload._coerce import (
     _LEAF_COERCIONS,
     _LEAF_SERIALIZERS,
     _coerce_leaf,
@@ -40,7 +37,10 @@ from confarg.typedload._coerce import (
     _TypeKind,
     read_as_object,
 )
-from confarg.typedload._construct import construct, read_union_leaf
+from confarg._typedload._construct import construct, read_union_leaf
+from confarg._types import _registered_class, _StrToken
+from confarg.cli._build import build_static_flags
+from confarg.exceptions import ConfargWarning, MissingFieldError, TypeCoercionError
 from tests.conftest import Release
 
 # ---------------------------------------------------------------------------

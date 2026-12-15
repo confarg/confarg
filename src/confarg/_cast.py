@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 from confarg import _defaults, _json
 from confarg._depth import MAX_DEPTH, refuse_overflow
 from confarg._merge import MergeAt, MergeDict, _deep_merge, _merge_within_source
+from confarg._typedload._coerce import _LEAF_COERCIONS
 from confarg._types import _is_union, _registered_class, _resolve_type, _StrToken, _union_args_no_none
 from confarg.exceptions import ConfargError, TypeCoercionError
 
@@ -233,9 +234,6 @@ def type_for_cast_name(name: str) -> type:
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#cast-pinning-in-files
     """
-    # Lazy: typedload's package init imports _construct, which imports this module.
-    from confarg.typedload._coerce import _LEAF_COERCIONS  # noqa: PLC0415  # import cycle
-
     tp = SCALAR_CAST_TYPES.get(name) or next((t for t in _LEAF_COERCIONS if getattr(t, "__name__", None) == name), None)
     if tp is None:
         valid = sorted(SCALAR_CAST_TYPES) + sorted(

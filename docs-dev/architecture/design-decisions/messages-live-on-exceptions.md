@@ -17,6 +17,6 @@ pydantic writes `instance of Inner` and CPython `must be str, not int` for the s
 An article stays before a word drawn from a closed set that only ever takes it (`a {fmt} file`, `TOML`, `YAML` or `JSON`).
 
 The constraint on the factories is that `exceptions.py` imports nothing from `confarg`.
-`dictexpr` is allowed to depend on the standard library and this one module, and no more ([README § Source map](../README.md)), so an import here would pull the type machinery into `dictexpr`'s closure.
+`_dictexpr` is allowed to depend on the standard library and this one module, and no more ([README § Source map](../README.md)), so an import here would pull the type machinery into `_dictexpr`'s closure.
 A factory therefore cannot reach `_src_type` or `dotted_name`: either the caller formats the piece and passes it in, or, as for `root_cast_not_object`, whose value is always JSON the cast has just decoded, the argument provably cannot be a token and `type()` names it correctly unaided.
 Holding that line is why `_locals_file_flag` is a module-level helper in `exceptions.py` rather than a call into `cli`.

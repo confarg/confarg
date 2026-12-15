@@ -1,7 +1,7 @@
 # A configuration dict is spelled for resolution
 
 Every dict the API returns is a configuration, its text spelled as resolution reads it, so `$${x}` stands for the text `${x}` (maintainer-chosen, BUG-326): the merged dict as the sources wrote it, the dump through `escape_data` ([serialization](../types/serialization.md#text-spelling-an-expression-is-written-escaped)), and the resolved dict through it too.
-`build()`, `load()` and a file `dump_file()` writes read such a dict through resolution; `from_dict()`, which evaluates nothing, reads each escape as its text (`dictexpr._expressions.unescape_data`) and refuses a `${...}`, whose text is not what `build()` would build.
+`build()`, `load()` and a file `dump_file()` writes read such a dict through resolution; `from_dict()`, which evaluates nothing, reads each escape as its text (`_dictexpr._expressions.unescape_data`) and refuses a `${...}`, whose text is not what `build()` would build.
 
 ```python
 @dataclass
@@ -24,7 +24,7 @@ Were the resolved dict to hold its text as values, `from_dict()` would read it, 
   It reads the data before laying the defaults, which are the class's text and never escaped (a default `${x}` builds `${x}`, and a patch over a default combines with it as written), and after taking the local variables out, which nothing builds: a local holding a `${...}` nothing reads builds nothing wrong, and a field reading it holds the `${...}` and is refused.
   A key is read as written, since resolution reads no key; a root set whole is named as the root.
 - What stays raw.
-  `confarg.typedload.construct()` is the type layer below the expressions and no documented seam; it reads a string as it stands, and `dump()`'s read-back checks run it on the text itself.
+  `_typedload._construct.construct()` is the type layer below the expressions and no documented seam; it reads a string as it stands, and `dump()`'s read-back checks run it on the text itself.
   A cast is no exception: every channel stores it as the file's `{__cast__, __value__}` dict, which both walks enter as resolution does ([a cast resolves its value before it applies](a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)).
 - What the walks keep.
   Text with nothing to escape or to read is handed back itself, so an argv token (`_StrToken`) keeps the reading a union gives it by its type, and both walks share with their input every part they do not rewrite, as resolution does ([expressions](../expressions/resolution.md#resolution-copies-only-what-it-writes)).

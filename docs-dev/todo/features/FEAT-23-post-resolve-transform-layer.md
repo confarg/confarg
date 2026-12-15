@@ -3,7 +3,7 @@ filed: 2026-09-27
 where:
   # new src/confarg/dicttransform/
   - src/confarg/_api.py
-  - src/confarg/dictexpr/_expressions.py
+  - src/confarg/_dictexpr/_expressions.py
   - src/confarg/_defaults.py
   - src/confarg/exceptions.py
 effort: XL

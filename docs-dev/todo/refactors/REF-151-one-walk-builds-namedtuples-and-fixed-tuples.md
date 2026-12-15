@@ -1,17 +1,15 @@
 ---
 filed: 2026-12-15
 where:
-  - src/confarg/typedload/_construct.py::_construct_namedtuple
-  - src/confarg/typedload/_construct.py::_construct_tuple
-  - src/confarg/typedload/_construct.py::_construct_union
-  - src/confarg/typedload/_construct.py::_construct_bound_tag
-  - src/confarg/typedload/_construct.py::_value_matches_type
+  - src/confarg/_typedload/_construct.py::_construct_namedtuple
+  - src/confarg/_typedload/_construct.py::_construct_tuple
+  - src/confarg/_typedload/_construct.py::_construct_union
+  - src/confarg/_typedload/_construct.py::_construct_bound_tag
+  - src/confarg/_typedload/_construct.py::_value_matches_type
 effort: M
 risk: low
 impact: none
 severity: trivial
-blocked_by:
-  - REF-150
 ---
 
 # REF-151 — One walk builds namedtuples and fixed tuples

@@ -1,8 +1,8 @@
 ---
 filed: 2026-10-28
 where:
-  - src/confarg/typedload/_construct.py::_construct_union_by_tag  # refuses matches from two variant classes
-  - src/confarg/typedload/_construct.py::_construct_bound_tag  # tries one class's bindings in order
+  - src/confarg/_typedload/_construct.py::_construct_union_by_tag  # refuses matches from two variant classes
+  - src/confarg/_typedload/_construct.py::_construct_bound_tag  # tries one class's bindings in order
   - src/confarg/_naming.py::named_variant  # types the keys below a tag by the first binding of one class
   - src/confarg/_default_layer.py::_union  # lays defaults below a tag only for exactly one binding
 effort: M  # one decision-maker for three sites that each spell the question their own way

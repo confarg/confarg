@@ -24,6 +24,19 @@ from confarg import _defaults
 from confarg._conformance import call_conforms, class_satisfies
 from confarg._depth import MAX_DEPTH, Copies, refuse_overflow
 from confarg._import import _import_dotted, dotted_name, has_dotted_name, imports_back
+from confarg._typedload._phase import (
+    ConstructorFailed,
+    Phase,
+    UnbuiltCallable,
+    argument_signature_unknown,
+    class_of,
+    method_of,
+    phase,
+    unbuilt,
+    unknown,
+    user_code,
+    user_code_failed,
+)
 from confarg._types import (
     _VARIADIC_KINDS,
     _callback_signature,
@@ -83,7 +96,7 @@ class _SpecContext:
         Dev Notes:
             docs-dev/architecture/design-decisions/class-names-the-type-it-builds.md#class-names-the-type-it-builds
         """
-        from confarg.typedload._construct import construct_named_class  # noqa: PLC0415  # import cycle
+        from confarg._typedload._construct import construct_named_class  # noqa: PLC0415  # import cycle
 
         return construct_named_class(cls, kwargs, path=self.path, name=name, opener=opener)
 
@@ -223,8 +236,6 @@ def _maybe_bind_method(func: Any, path_str: str, where: str) -> Any:
     Raises when the owner requires constructor arguments: the message gives the ``classfn:``
     spec that builds the owner with them, the constructor's parameters listed in it.
     """
-    from confarg.typedload._phase import method_of  # noqa: PLC0415  # import cycle
-
     owner = _instance_method_owner(path_str)
     if owner is None:
         return func
@@ -250,8 +261,6 @@ def _owner_built_bare(owner: type) -> Any:
     Raises:
         TypeError: If *owner* takes no empty call.
     """
-    from confarg.typedload._phase import Phase, phase, unbuilt, user_code  # noqa: PLC0415  # import cycle
-
     if phase() is Phase.DRY:
         with contextlib.suppress(ValueError):  # a signature inspect cannot read: the call is met for real
             inspect.signature(owner).bind()
@@ -461,8 +470,6 @@ def _coerce_kwargs(target: Any, kwargs: dict, ctx: _SpecContext, *, kind: str, s
     Dev Notes:
         docs-dev/architecture/callables.md#one-coercion-route
     """
-    from confarg.typedload._phase import argument_signature_unknown  # noqa: PLC0415  # import cycle
-
     if argument_signature_unknown(target):
         return kwargs  # the value of a call, in the dry pass: its arguments are checked once it is made
     invalid, valid = _unknown_argument_names(target, kwargs)
@@ -520,15 +527,6 @@ def _call_factory(target: Any, call_kwargs: dict, ctx: _SpecContext) -> Any:
     Callable to check a class against: calling a class builds the instance. The arguments
     are built below ``args``, where the spec holds them.
     """
-    from confarg.typedload._phase import (  # noqa: PLC0415  # import cycle
-        ConstructorFailed,
-        Phase,
-        phase,
-        unknown,
-        user_code,
-        user_code_failed,
-    )
-
     func = _resolve_target(target, None, ctx, _defaults.CALL_KEY)
     args_ctx = ctx.at(_defaults.ARGS_KEY)
     args, kwargs = _split_arguments(func, _resolve_call_kwargs(func, call_kwargs, args_ctx), args_ctx)
@@ -784,7 +782,7 @@ def _call_value(spec: dict, tp: Any, ctx: _SpecContext) -> Any:
 
     Each value is checked as ``build()`` data is, counted from the node's depth
     (:func:`~confarg._depth.refuse_overflow`). A value that is a call again at the node
-    (:func:`~confarg.typedload._construct.is_a_call_at`), on a typed field or a Callable, is
+    (:func:`~confarg._typedload._construct.is_a_call_at`), on a typed field or a Callable, is
     made in its place, a link of a chain each of which is a level.
 
     Raises:
@@ -795,7 +793,7 @@ def _call_value(spec: dict, tp: Any, ctx: _SpecContext) -> Any:
     Dev Notes:
         docs-dev/architecture/design-decisions/a-configuration-nests-at-most-64-levels.md#a-chain-of-calls-is-bounded-on-its-own
     """
-    from confarg.typedload._construct import is_a_call_at  # noqa: PLC0415  # import cycle
+    from confarg._typedload._construct import is_a_call_at  # noqa: PLC0415  # import cycle
 
     action = f"read the value of the call at {_spelled_where(ctx.where)}"
     made = [spec]
@@ -840,8 +838,6 @@ def _hints_source(callable_obj: Any) -> Any:
     function or a method: ``get_type_hints`` reads the object that declares them, where
     ``inspect.signature`` reads any callable.
     """
-    from confarg.typedload._phase import UnbuiltCallable  # noqa: PLC0415  # import cycle
-
     if isinstance(callable_obj, UnbuiltCallable) and callable_obj.call is not None:
         return _hints_source(callable_obj.call)
     if inspect.isclass(callable_obj):
@@ -854,8 +850,6 @@ def _hints_source(callable_obj: Any) -> Any:
 
 def _resolve_bind_kwargs(callable_obj: Any, bind: dict, ctx: _SpecContext) -> dict:
     """Build the arguments of a ``bind:`` against the signature of *callable_obj* (:func:`_coerce_kwargs`)."""
-    from confarg.typedload._phase import class_of  # noqa: PLC0415  # import cycle
-
     subject = getattr(callable_obj, "__qualname__", None) or class_of(callable_obj).__qualname__
     return _coerce_kwargs(callable_obj, bind, ctx, kind="bind parameter(s)", subject=subject)
 
@@ -905,7 +899,6 @@ def _resolve_classfn_spec(method_path: Any, init_kwargs: dict, ctx: _SpecContext
             f" Name it with 'bind: {method_path}', its own arguments under 'args'."
         )
         raise TypeCoercionError(msg)
-    from confarg.typedload._phase import method_of  # noqa: PLC0415  # import cycle
 
     instance = ctx.instantiate(owner, init_kwargs, method_path.rpartition(".")[0], opener)
     return method_of(instance, method_path.rpartition(".")[2])

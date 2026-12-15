@@ -2,7 +2,7 @@
 
 Between two layers, and between two parts of one source, a dict written over what lies below either replaces it (a new value: nothing below belongs to it) or refines it (a patch, merged key by key).
 Which one it is, is the type's to say, not the key's: the merge asks the type at the node, as construction will read the value there.
-`_merge.MergeAt` is the question the merge asks at each node, and `_typed_merge.TypedAt` the typed answer; `typedload._construct.reads_as_new_value` is the one predicate that answers it, which the default layer asks too.
+`_merge.MergeAt` is the question the merge asks at each node, and `_typed_merge.TypedAt` the typed answer; `_typedload._construct.reads_as_new_value` is the one predicate that answers it, which the default layer asks too.
 
 | The type at the node | A dict replaces what lies below when it holds |
 |---|---|

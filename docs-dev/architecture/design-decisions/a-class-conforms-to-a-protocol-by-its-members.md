@@ -113,7 +113,7 @@ Rejected: any attribute found, `hasattr`'s answer, which takes `Bare` for `Suppo
 
 A data member — an annotation-only member, a property, any member that is no function — often exists only once the instance is built, so it is checked with `hasattr` on the instance after construction (`_conformance.instance_conforms`); methods are checked on the class, at the tag.
 The refusal comes at `build()`, never at `merge()`: `--g.class pkg.NoAttr` merges, as an unrelated class under an ABC merges.
-The same predicate answers whether a built instance — a default, a `call:` result — holds the Protocol, for construction and for the dump (`typedload._holding._holds`).
+The same predicate answers whether a built instance — a default, a `call:` result — holds the Protocol, for construction and for the dump (`_typedload._holding._holds`).
 
 | `g: {class: pkg.<X>, ...}` under `Named` | DcAttr (`name: str` field, no default) | InitAttr (`self.name = name`) | Computed (`self.name = first.title()`) | NoAttr |
 |---|---|---|---|---|

@@ -22,7 +22,7 @@ So is another spelling of a listed number, `0x4` for `Literal[1, 2, 4]`, which t
 ## Expression-tolerant choice gates
 
 Frameworks validate `Literal`/`Enum` choices at parse time, which would reject `${name}` on the CLI while env and files accept it.
-Each adapter defers expression tokens via `dictexpr.contains_expression` at the point where its framework validates, keeping native help, completion and error text for real values:
+Each adapter defers expression tokens via `_dictexpr._expressions.contains_expression` at the point where its framework validates, keeping native help, completion and error text for real values:
 
 | Framework | Bypass point | Why there |
 |---|---|---|

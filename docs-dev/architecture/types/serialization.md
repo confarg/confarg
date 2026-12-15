@@ -28,7 +28,7 @@
 ## Text spelling an expression is written escaped
 
 `dump()` returns a configuration, which `build()` and `load()` resolve, so a string value the object holds that spells `${...}` would read back as an expression: `C(f='${x}')` would reload as whatever `x` holds, or be refused naming a missing `x`.
-`dump()` therefore writes its result through `dictexpr._expressions.escape_data`, which spells every string value with `escape_expressions`, `'${x}'` as `'$${x}'` and `'$${x}'` as `'$$${x}'`, and resolution gives each back byte for byte (maintainer-chosen).
+`dump()` therefore writes its result through `_dictexpr._expressions.escape_data`, which spells every string value with `escape_expressions`, `'${x}'` as `'$${x}'` and `'$${x}'` as `'$$${x}'`, and resolution gives each back byte for byte (maintainer-chosen).
 Every string value is escaped, whatever wrote it (a `str` field, a list item, an `Any` node's text, a partial's keyword, a registered leaf's text form such as `Path('${x}/data')`), since resolution reads them all; a class tag, a `bind:` path and a cast name are dotted names, which the escape leaves as they are.
 A key is written as it stands: resolution reads no key, so `{'${x}': 1}` already reads back, and an escaped key would read back as `'$${x}'`.
 
@@ -80,7 +80,7 @@ A value its declared type does not hold (a `Bar` in a field typed `Empty`, a `3`
 The object dump is forensic, so it records what the object holds rather than refusing it ([the object dump is forensic](../design-decisions/the-object-dump-writes-state.md#the-object-dump-is-forensic)), and the warning says that the dump will not read back.
 A value no spec spells is written untyped.
 
-Whether the type holds the value is `typedload._holding._holds`, the predicate construction asks of a built instance too ([construction](construction.md#a-built-instance-is-taken-as-it-is)), asked before anything else of the value, and answered by the predicate that already picks a union's variant (`_variant_holds`), widened to what a type checker accepts for the annotation: an abstract collection holds any instance of its abstract class (a tuple in a `Sequence[int]`, a `frozenset` in an `AbstractSet[int]`, a `MappingProxyType` in a `Mapping[str, int]`), a str or bytes apart for a sequence, and a `float` holds an int, PEP 484's numeric tower.
+Whether the type holds the value is `_typedload._holding._holds`, the predicate construction asks of a built instance too ([construction](construction.md#a-built-instance-is-taken-as-it-is)), asked before anything else of the value, and answered by the predicate that already picks a union's variant (`_variant_holds`), widened to what a type checker accepts for the annotation: an abstract collection holds any instance of its abstract class (a tuple in a `Sequence[int]`, a `frozenset` in an `AbstractSet[int]`, a `MappingProxyType` in a `Mapping[str, int]`), a str or bytes apart for a sequence, and a `float` holds an int, PEP 484's numeric tower.
 A `type[X]` holds a class its bound admits, by the predicate construction reads it with ([leaf coercion](leaf-coercion.md#a-type-reference-takes-a-subclass-of-its-bound)).
 A union holds what one of its variants holds, an exact holder preferred over a widened one, so `float | int` writes `1` as the int it is.
 A type construction does not build at all is refused first, whatever the value ([above](#an-unsupported-leaf-is-refused-both-ways)).

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from confarg._conformance import instance_conforms, is_protocol
 from confarg._depth import MAX_DEPTH
+from confarg._typedload._coerce import _type_kind, _TypeKind
 from confarg._types import (
     _allows_none,
     _class_of,
@@ -36,7 +37,6 @@ from confarg._types import (
     _type_ref_admits,
     _union_branches,
 )
-from confarg.typedload._coerce import _type_kind, _TypeKind
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

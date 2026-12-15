@@ -1,7 +1,7 @@
 # Class names the type it builds
 
 A `class:` spec builds exactly the class it names, whatever subclasses that class has, and so does a `classfn:` spec for the owner its path names.
-Both go through `typedload._construct.construct_named_class`.
+Both go through `_typedload._construct.construct_named_class`.
 It builds through `_construct_named`, the constructor the class key calls once it has selected a variant or a subclass, and it never asks the subclass dispatch of `_construct_struct_dispatch` which subclass to build.
 The spec's other keys are the class's fields: `class` among them is the opener itself, so no second class can be named beside it.
 

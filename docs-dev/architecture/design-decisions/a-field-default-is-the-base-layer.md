@@ -22,16 +22,16 @@ Reading these calls nothing: the defaults stay the class's business, confarg rea
   Making it one would change what an append means on every collection field, and run user code at build time.
 - A struct instance default (`sub: Sub = field(default_factory=Sub)`, a frozen instance) is not laid either: laying it means building the instance and serializing it back into merged-dict form.
 - A struct field with no default whose class defaults every field is laid as its class's defaults, since construction builds it from `{}` anyway; one with a required field is not, so no `MissingFieldError` moves from `db` to `db.host`.
-- A fixed-length node a source spells by key gets, at each position it leaves unset, what construction fills it with (`typedload._construct.unset_position`): a namedtuple field's class default, a fixed tuple's `None` where its type takes it.
+- A fixed-length node a source spells by key gets, at each position it leaves unset, what construction fills it with (`_typedload._construct.unset_position`): a namedtuple field's class default, a fixed tuple's `None` where its type takes it.
   So `${pt.x}` reads 1 under `--pt.y 5` whatever the field default, as `pt.x` builds to, and a position a delete unset reads its class default ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#how-each-stage-carries-it)).
-- Below a node, the defaults laid are those of the class construction will build there: the class a `class:` tag names (`_tags._tag_named_struct`, as construction dispatches), the one non-`None` variant of an optional, the variant a tag selects in a union, and, with no tag, the struct variant construction's struct match picks (`typedload._construct.struct_variant_matched_before_resolution`).
+- Below a node, the defaults laid are those of the class construction will build there: the class a `class:` tag names (`_tags._tag_named_struct`, as construction dispatches), the one non-`None` variant of an optional, the variant a tag selects in a union, and, with no tag, the struct variant construction's struct match picks (`_typedload._construct.struct_variant_matched_before_resolution`).
   Where that is not certain — a tag that is an expression, a struct with subclasses and no tag, a struct match picking no variant or several, or one finding its variant only by trying to build each — nothing is laid below.
 - The struct match is asked as construction asks it: in its order (a node of list ops, the class key, a callable spec, then the struct match), over the node with its unmet deletes dropped, as construction reads it.
   So under `db: Sqlite | Postgres`, `--db.host db1` lays `port: 5432` and `${db.port}` reads it, as the built `Postgres` holds it, and `--db.path- --db.host db1` does too.
   It runs before resolution, so it follows the [deferral rule](../expressions/deferral-rule.md#deferral-rule): where the keys leave several variants and a value the match would read by its type holds an expression, nothing is laid.
   Under `v: IntX | StrX`, two structs whose `x` is an `int` and a `str`, `--v.x ${k}` reads as text before resolution, picking `StrX`, where construction builds `IntX` from the resolved `5`; where the keys alone decide, as `--db.host ${h}` does, the expression is never read and the variant is laid.
   Rejected: the keys alone deciding (`_builds_by_fields`), which no value misleads, but which leaves `--v.x 7` with no default laid where the built value holds `IntX`'s, a second, narrower copy of the match (maintainer's choice).
-- A node that replaces what lies below is never combined with a default: one carrying its own `__base__`, a cast pin, or one construction reads as naming what it builds, a class key or a typed `call:` (`typedload._construct.reads_as_new_value`).
+- A node that replaces what lies below is never combined with a default: one carrying its own `__base__`, a cast pin, or one construction reads as naming what it builds, a class key or a typed `call:` (`_typedload._construct.reads_as_new_value`).
 
 ## A reference below an undecided union reports its refusal
 
@@ -86,7 +86,7 @@ Building it through `construct()` instead would refuse defaults that work — `x
 ## A default string stays text
 
 A default is the class's value, never an expression: `s: str = "${HOME}"` builds `"${HOME}"`, and `${s}` reads that text.
-The layer lays a string escaped (`dictexpr.escape_expressions`, which inserts one `$` before every `${...}` and every `$${...}` escape), and resolution gives the string back byte for byte.
+The layer lays a string escaped (`_dictexpr._expressions.escape_expressions`, which inserts one `$` before every `${...}` and every `$${...}` escape), and resolution gives the string back byte for byte.
 `from_dict()`, which resolves nothing, lays nothing it would have to escape: it only combines the pending patches with their defaults.
 
 ## Rejected

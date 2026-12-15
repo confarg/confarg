@@ -1,7 +1,7 @@
 ---
 filed: 2026-11-12
 where:
-  - src/confarg/typedload/_construct.py::_build_items
+  - src/confarg/_typedload/_construct.py::_build_items
 effort: M
 risk: medium
 impact: behavior  # a bound refuses an index that builds today

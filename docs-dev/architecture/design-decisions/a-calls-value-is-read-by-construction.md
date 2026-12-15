@@ -52,7 +52,7 @@ The merge never meets one, since a file, a variable and a flag cannot spell one,
 | `lock: threading.Lock`, `{call: threading.Lock}` | a fresh lock |
 | `m: Model`, call returns `Other(3)` | refused: `got Other Other(x=3), which is no Model; an instance of Model, or a dict of its fields, builds one` |
 
-So `_holds` answers "is this value one of that type?" for both directions, construction and the dump, from `typedload._holding`, which both import.
+So `_holds` answers "is this value one of that type?" for both directions, construction and the dump, from `_typedload._holding`, which both import.
 A reference cannot read inside an instance a caller's data holds: it refuses with `cannot traverse into Model` rather than reading a wrong value, so `${a.b}` == built `a.b` is never broken silently ([limitations](../limitations.md#callables-and-serialization)).
 
 An unsupported leaf takes an instance because a recorded decision says it does: `{call: threading.Lock}` and a `default_factory` give a field a fresh lock ([a class taking nothing that holds C storage is no struct](a-structs-members-are-its-constructors-parameters.md#a-class-taking-nothing-that-holds-c-storage-is-no-struct), BUG-268).
@@ -91,7 +91,7 @@ A callable `dict` or `str` subclass instance is read the same way: a call return
 Two consequences of the rule, each the rule applied rather than a choice:
 
 - A chain of calls on a Callable is bounded as on a typed field.
-  A call whose value is a call again at the node is made in its place; `typedload._construct.is_a_call_at` answers whether it is, a typed call or a Callable's own, so `_callable._call_value` makes the chain in its loop and `{call: pkg.loop}` under a Callable is refused as a cycle rather than recursing to Python's limit ([a chain of calls is bounded on its own](a-configuration-nests-at-most-64-levels.md#a-chain-of-calls-is-bounded-on-its-own)).
+  A call whose value is a call again at the node is made in its place; `_typedload._construct.is_a_call_at` answers whether it is, a typed call or a Callable's own, so `_callable._call_value` makes the chain in its loop and `{call: pkg.loop}` under a Callable is refused as a cycle rather than recursing to Python's limit ([a chain of calls is bounded on its own](a-configuration-nests-at-most-64-levels.md#a-chain-of-calls-is-bounded-on-its-own)).
 - A call at a target position reads its value as a bare `Callable`.
   In `{bind: {call: pkg.path_of_two}, args: {y: 10}}` the call's value is the target, not the field: a target position takes a dotted path or a spec, so the value is read as one, with no call shape checked, and the outer `args` are the target's own (`partial(two, y=10)`).
   Read as the field's `Callable[[int], int]`, it would be refused for the parameter `y` the outer `args` fills.

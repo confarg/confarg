@@ -1,9 +1,9 @@
 ---
 filed: 2026-11-08
 where:
-  - src/confarg/dictexpr/_expressions.py::_key_segment  # a bool, a float or any other constant key spells no segment
-  - src/confarg/dictexpr/_expressions.py::_segment_link  # spells a position's segment back as a constant subscript
-  - src/confarg/dictexpr/_expressions.py::_path_to_ast
+  - src/confarg/_dictexpr/_expressions.py::_key_segment  # a bool, a float or any other constant key spells no segment
+  - src/confarg/_dictexpr/_expressions.py::_segment_link  # spells a position's segment back as a constant subscript
+  - src/confarg/_dictexpr/_expressions.py::_path_to_ast
 effort: M  # the design pass: may a constant subscript of such a key spell a segment?
 needs_design: true
 risk: high  # the expression engine, on every channel
@@ -27,7 +27,7 @@ Origin: a regression from BUG-127, which spelled a document's prefix and a dot r
 ```python
 import datetime
 
-from confarg.dictexpr import resolve_expressions
+from confarg._dictexpr import resolve_expressions
 
 for key in (True, 1.5, None, datetime.date(2020, 1, 1)):
     try:

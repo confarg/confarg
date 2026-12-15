@@ -5,12 +5,12 @@
 ```text
 argv  ──▶ _parse_cli ─┐                        build()
 env   ──▶ _parse_env ─┼─▶ _merge_sources ─▶ lay defaults ─▶ resolve_expressions ─▶ drop untouched ─▶ strip locals ─▶ construct ─▶ T
-files ──▶ _files ─────┘   (_pipeline.py)    (_default_layer)  (dictexpr)                                              (typedload)
+files ──▶ _files ─────┘   (_pipeline.py)    (_default_layer)  (_dictexpr)                                             (_typedload)
                           config < env < CLI
 ```
 
 `load()` is `merge()` then `build()`.
-`build()` lays the target's field defaults (`_default_layer.lay_defaults`), resolves the expressions (`resolve_expressions`), drops what no source touched (`drop_untouched`), strips the locals (`_strip_locals`) and constructs (`typedload.construct`), unwrapping `__root__` for a non-struct target.
+`build()` lays the target's field defaults (`_default_layer.lay_defaults`), resolves the expressions (`resolve_expressions`), drops what no source touched (`drop_untouched`), strips the locals (`_strip_locals`) and constructs (`_typedload._phase.two_phase` over `_typedload._construct.construct`), unwrapping `__root__` for a non-struct target.
 The field defaults are the layer below every source, laid in `build()` rather than in `merge()` ([design decisions](../design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)).
 Construction walks twice: a dry pass that collects every error and calls no constructor, then the real one; `check()` stops after the dry pass ([design decisions](../design-decisions/no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
 

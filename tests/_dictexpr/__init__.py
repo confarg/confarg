@@ -1,4 +1,4 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests for confarg.dictexpr."""
+"""Tests for confarg._dictexpr."""

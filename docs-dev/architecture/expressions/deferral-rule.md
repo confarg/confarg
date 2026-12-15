@@ -1,7 +1,7 @@
 # Deferral rule
 
 An expression's value is unknown until `build()`, so it can never be proven wrong earlier.
-Every value gate that runs before `build()` must defer expression tokens, and must decide that with `dictexpr.contains_expression(value)`, never by testing for `${` itself.
+Every value gate that runs before `build()` must defer expression tokens, and must decide that with `_dictexpr._expressions.contains_expression(value)`, never by testing for `${` itself.
 The predicate matches both `${...}` and the escape `$${...}` (resolution rewrites both).
 
 The gates are the eager leaf coercion of the CLI and the environment on every front-end, the choices of argparse and click, cyclopts' `Literal`, and the coercion of a locals override.

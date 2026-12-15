@@ -1559,7 +1559,7 @@ class TestOneValueHoldsEachKeyOnce:
 def test_the_list_op_leaf_is_the_one_home_of_the_markers_and_the_index_reading() -> None:
     """The markers and the index reading are read from one leaf, whichever module a caller imports them by."""
     from confarg import _listops, _merge, _types  # noqa: PLC0415  # the point is where each name is read from
-    from confarg.dictexpr import _expressions  # noqa: PLC0415  # as above
+    from confarg._dictexpr import _expressions  # noqa: PLC0415  # as above
 
     assert confarg.ListOp is _merge.ListOp is _listops.ListOp
     assert _merge.MergeDict is _listops.MergeDict

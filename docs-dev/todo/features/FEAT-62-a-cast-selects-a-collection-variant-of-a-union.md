@@ -2,7 +2,7 @@
 filed: 2026-11-05
 where:
   - src/confarg/_cast.py
-  - src/confarg/typedload/_construct.py::_try_pinned_dict
+  - src/confarg/_typedload/_construct.py::_try_pinned_dict
   - src/confarg/_parse_cli.py
 effort: L
 needs_design: true  # what a cast may name, and how a flag and a variable spell it

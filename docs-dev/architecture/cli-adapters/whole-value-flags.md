@@ -9,7 +9,7 @@ Which token after a flag is decoded whole is `_parse_cli._takes_whole_value`: a 
 Vanilla's loop decodes with it (`_consume_typed_arg`), and so does the scan that reads argv ahead of the loop, `_tags._argv_writes`, which the callable argument flags (`_tags.argv_document_positions`) and the class keys registration reads (`_tags.argv_positions`, for `_tags.collect_tags`) share.
 It is asked of the type the loop types the flag by, what argv named before it included ([static and dynamic flags](static-and-dynamic-flags.md#static-and-dynamic-flags)), so `--n '{"call": "pkg.f"}'` at an `int` field, which the loop keeps as text, opens no call a scan would register `--n.x` for.
 
-The struct arm asks `_is_struct`, not the narrower `typedload._coerce._is_struct_variant` that construction's dispatchers ask ([types](../types/leaf-coercion.md#leaf-coercion)).
+The struct arm asks `_is_struct`, not the narrower `_typedload._coerce._is_struct_variant` that construction's dispatchers ask ([types](../types/leaf-coercion.md#leaf-coercion)).
 The two disagree on a registered leaf with an `__init__`, `UUID` say, and this question comes first: an explicit tag naming such a class still builds it from its fields ([design decisions](../design-decisions/an-explicit-tag-opts-a-leaf-back-in.md#an-explicit-tag-opts-a-leaf-back-in)), and the tag cannot be seen until the token is decoded.
 Refusing the token here would put that hatch out of the CLI's reach while leaving it open to env and files, and would coerce the JSON text into a leaf instead.
 A token no blob decodes is kept raw, not dropped: it is stored for `build()` to refuse (`--inner 7` → `{'inner': '7'}` → `expected dict, got str '7'`).

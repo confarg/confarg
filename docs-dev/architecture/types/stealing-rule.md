@@ -40,7 +40,7 @@ The type name is a scalar cast name or the `__name__` of a registered leaf, and 
 The CLI's `.str` and `.int` casts ask the same admission, `_cast.holds_the_cast`, so both spellings read alike and neither places a value the field's type does not accept ([design decisions](../design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds)).
 A string `__value__` re-enters coercion as a token; a native value does not.
 `_cast` owns both directions of that vocabulary, `type_for_cast_name` reading a name and `cast_name_for_type` writing one, so the reader and the writer cannot drift apart.
-The reader needs the leaf registry, which lives in `typedload._coerce`, and imports it inside the function: `typedload`'s package init reaches `_cast` through `_construct`, so a module-level import would be a cycle.
+The reader takes the registered leaves from the leaf registry in `_typedload._coerce`.
 
 It is also the spelling every channel stores a cast by.
 A cast on the CLI or in the environment stores this dict in the merged dict, its `__value__` the token the channel carried, so every walker of the merged dict reads it as a file's ([design decisions](../design-decisions/a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)).

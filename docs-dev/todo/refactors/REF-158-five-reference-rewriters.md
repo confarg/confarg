@@ -1,15 +1,13 @@
 ---
 filed: 2026-12-15
 where:
-  - src/confarg/dictexpr/_expressions.py::_Prefixer
-  - src/confarg/dictexpr/_expressions.py::prefix_references
-  - src/confarg/dictexpr/_expressions.py::relative_references
+  - src/confarg/_dictexpr/_expressions.py::_Prefixer
+  - src/confarg/_dictexpr/_expressions.py::prefix_references
+  - src/confarg/_dictexpr/_expressions.py::relative_references
 effort: S
 risk: medium  # the anchoring rules are subtle; a wrong rewrite of a reference may pass the existing tests
 impact: none
 severity: trivial
-blocked_by:
-  - REF-150
 ---
 
 # REF-158 — Five functions rewrite references

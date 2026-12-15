@@ -146,7 +146,7 @@ The miss is named at the segment that missed, so `${a.nope.x}` reports `a.nope`;
 
 An integer key is reached by its digits.
 A dict key no string spells — `{0: x}`, which a caller's data or a YAML `!!int` tag can produce — is reached by a segment spelling that integer (`_list_index`) where the dict holds no key that is the text itself: `${m[0]}`, `${m['0']}`, and `${m[k]}` with `k` either `0` or `'0'`, all read it, as `${xs['1']}` reads a list element.
-The path model's segments stay strings, as everywhere else in `dictexpr` and on every channel: a flag, an env var and a file all write a `dict[int, …]` key as its text.
+The path model's segments stay strings, as everywhere else in `_dictexpr` and on every channel: a flag, an env var and a file all write a `dict[int, …]` key as its text.
 `_step`, the one walk, reaches the key, so the dependency graph names the position the scan names (`m.0` as `("m", 0)`) and the reference waits for exactly the expressions it reads; `key(m[0])`, a node anchor (`${.[0]}`) and the root (`${::[0]}`, which no fallback could index) reach it the same way.
 A key equal to the integer is reached as Python's subscript reaches it, so `${m[1]}` reads a key `True` or `1.0`.
 

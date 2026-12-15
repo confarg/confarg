@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from confarg.cli._spec import FlagSpec
 
 from confarg._defaults import MergeOptions, _is_merge_option
+from confarg._dictexpr._expressions import contains_expression
 from confarg.cli._build import bound_counts
 from confarg.cli._markup import escape_percent
 from confarg.cli._prefix import PREFIX_ATTR
@@ -25,7 +26,6 @@ from confarg.cli._sources import (
     registration_flags,
 )
 from confarg.cli.argparse._completion import completion_line
-from confarg.dictexpr import contains_expression
 from confarg.exceptions import ConfargError
 
 

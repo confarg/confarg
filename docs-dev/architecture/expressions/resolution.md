@@ -2,7 +2,7 @@
 
 ## Engine independence
 
-`dictexpr` resolves `${...}` in string values of a plain nested dict.
+`_dictexpr` resolves `${...}` in string values of a plain nested dict.
 It knows nothing about channels, files or dataclasses (imports: stdlib and `confarg.exceptions`), so it can be used and tested on its own.
 Paths are resolved against the whole merged dict, which is why features such as locals need no engine support ([locals](../locals.md)).
 

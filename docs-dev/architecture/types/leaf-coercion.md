@@ -91,7 +91,7 @@ A bound that names anything else, a `TypeVar` included, takes every class.
 A refusal names every class of the bound: "is not a subclass of `mod.A | mod.B`".
 A `type[X]` key of a dict is read the same way, as a key of the dict, and two paths to one class are one key ([design decisions](../design-decisions/a-dict-keyed-by-classes-is-set-whole.md#a-dict-keyed-by-classes-is-set-whole-on-argv-and-in-the-environment)).
 
-One predicate answers it, `_types._type_ref_admits`, which `_coerce_type_ref` reads a value by and `typedload._holding._variant_holds` asks of a class a `type[X]` field holds, so the dump writes a class the bound does not admit as a foreign value, with its warning ([serialization](serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)), rather than a path its read-back refuses.
+One predicate answers it, `_types._type_ref_admits`, which `_coerce_type_ref` reads a value by and `_typedload._holding._variant_holds` asks of a class a `type[X]` field holds, so the dump writes a class the bound does not admit as a foreign value, with its warning ([serialization](serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)), rather than a path its read-back refuses.
 A plain subclass test would take no class at `type[Any]`: `typing.Any` is a class since 3.11, one no other class subclasses.
 
 Precedent, run: pydantic and typeguard both read `type[A | B]` as either bound and `type[Any]` as any class; typeguard checks `type[Box[int]]` against `Box`, where pydantic refuses to build a schema for it.

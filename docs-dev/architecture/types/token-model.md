@@ -10,9 +10,9 @@
 - A cast carries no token type of its own: every channel stores it as the file's `{__cast__, __value__}` dict, its value the token argv or the environment carried, and `construct` honors it before anything else, including `None` handling ([design decisions](../design-decisions/a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)).
 - Tokens never leak out:
   - an `Any` field holds a token's text, not the token (`_coerce._held_by_any`, [leaf coercion](leaf-coercion.md#leaf-coercion));
-  - error messages print them as `str` (`_src_type`, which lives in `_types.py` beside `_StrToken` rather than in `typedload/`, so every module that formats a channel value can reach it without importing an engine);
+  - error messages print them as `str` (`_src_type`, which lives in `_types.py` beside `_StrToken` rather than in `_typedload/`, so every module that formats a channel value can reach it without importing an engine);
   - the dump path unwraps them in `_serialize_leaf` with `isinstance(v, _StrToken)`;
-  - `dictexpr._map_strings` preserves the subclass when rewriting expressions.
+  - `_dictexpr._map_strings` preserves the subclass when rewriting expressions.
 
   The test is `isinstance`, not an exact type test, so it covers the whole token hierarchy.
   Other `str` subclasses stay untouched: `_StrToken` is private, so nothing a caller writes, a registered `str` leaf type included, can inherit from it, and the registry loop below the unwrap stays reachable for it.

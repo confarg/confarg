@@ -6,7 +6,7 @@ The variable is not split: `APP_TAGS='a b'` is the one item `'a b'`, as `--tags 
 A JSON value is decoded first, by the type, as a flag's is ([token consumption](../cli-parsing/token-consumption.md#a-json-led-value-is-read-by-its-type)).
 
 A lone token that is one `${...}` and nothing around it is the whole value of such a type, as a lone `[`-led token is, on argv and in the environment alike (BUG-257, maintainer-chosen): `--names '${other}'` is the list `other` holds, as the environment, a file and a dict or struct flag read it.
-`_parse_cli._lone_whole_value` is the one answer, `dictexpr.is_whole_expression` its test, so an interpolation (`pre-${x}`), which resolves to a string, and an escape (`$${x}`), which resolves to its text, stay one item.
+`_parse_cli._lone_whole_value` is the one answer, `_dictexpr.is_whole_expression` its test, so an interpolation (`pre-${x}`), which resolves to a string, and an escape (`$${x}`), which resolves to its text, stay one item.
 Beside another token, or on a repeated flag, it is an item, as the `[`-led token is, and an append (`--names+ '${other}'`) appends it as one item ([a scalar append is one item](a-pending-list-op-is-applied-before-resolution.md#a-scalar-append-is-one-item)).
 
 An empty variable is the bare flag where no scalar variant would read it: `APP_TAGS=` is `[]` at a `list[str]` or a `list[int]`, as a bare `--tags` is (maintainer-chosen).

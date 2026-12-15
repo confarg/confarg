@@ -25,9 +25,9 @@ Precedents: JSON Patch's `add` at `/-` appends its `value` as one element, a lis
 
 ## Rejected
 
-- The walk reading through the ops (`dictexpr._step` viewing a pending node as its list), which keeps the ops pending in `resolve()`'s output.
+- The walk reading through the ops (`_dictexpr._step` viewing a pending node as its list), which keeps the ops pending in `resolve()`'s output.
   `_step` serves evaluation, the dependency scan and the write-back, and an expression inside an appended item sits at `items.__append__.0.name` for the scan but at `items.0.name` in the view: every reader would have to translate one naming into the other.
-  An index patch over a struct item needs a typed merge to build the view, and `dictexpr` knows no type.
+  An index patch over a struct item needs a typed merge to build the view, and `_dictexpr` knows no type.
 - `merge()` applying a layer's own ops.
   `merge()` is "save as written" ([api seams](../pipeline/api-seams.md#round-trips)): `dump_file(merge(...))` of `--names+ c` would write `names: [c]`, which replaces a lower file's list where `{__append__: [c]}` appends to it, the round trip BUG-202 settled.
 

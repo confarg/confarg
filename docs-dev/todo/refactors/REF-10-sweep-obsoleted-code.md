@@ -27,7 +27,7 @@ Worth one deliberate pass with coverage data rather than opportunistic deletions
 202 of the 390 private functions in `src/` are referenced once, and sampling them — `_construct_namedtuple`, `_specs_for_field`, `_resolve_fn_spec` — shows deliberate decomposition of long functions and dispatch-table entries, not dead weight.
 Inlining them would make the code worse.
 Score candidates by reachability instead, which is what the audit of 2026-09-24 did.
-Its zero-caller helpers (`_types._is_collection`, `_types._callable_return_type`) and its unreachable evaluator branches in `dictexpr` went with REF-52, and the argparse adapter's ignored parameter and test-only path with its completion walk (BUG-359).
+Its zero-caller helpers (`_types._is_collection`, `_types._callable_return_type`) and its unreachable evaluator branches in `_dictexpr` went with REF-52, and the argparse adapter's ignored parameter and test-only path with its completion walk (BUG-359).
 
 What is left for this ticket is the part that needs coverage data rather than reading: branches reachable in principle but exercised by no test and no documented behavior.
 Note the pattern REF-52 found — a coverage test that calls a private function directly, bypassing the validation that makes the branch unreachable, keeps that branch alive and hides it from exactly this sweep.
@@ -43,6 +43,6 @@ A measurement on 2026-12-14 shows its method and its size:
 3. List the lines that only internal tests reach, and the lines that no test reaches, grouped by function.
 
 That run found 388 statements reached only by internal tests, 1,362 reached by none, and 32 functions with 143 statements that no public test reaches.
-In `dictexpr`, `_eval_boolop`, `_eval_ifexp` and `_eval_method` are part of the language even though no public test reaches them: give them a public test rather than deleting them.
+In `_dictexpr`, `_eval_boolop`, `_eval_ifexp` and `_eval_method` are part of the language even though no public test reaches them: give them a public test rather than deleting them.
 
 Noticed in the review of BUG-197/BUG-250: `cli._build._match_opener_suffix` loops on `str.endswith` to split an opener off a flag, where `str.removesuffix` per opener says the same in less.

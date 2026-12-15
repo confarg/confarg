@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from confarg._defaults import _Options
 
+from confarg._dictexpr._expressions import canonicalize_references, contains_expression
 from confarg._files import Reads, _load_mount, _load_subpath_files
 from confarg._listops import ListOp, MergeDict, _holds_list_ops
 from confarg._merge import (
@@ -40,11 +41,9 @@ from confarg._naming import names_something
 from confarg._parse_cli import _locals_keys, _locals_keys_reached, _step_states, _walk_start, _WalkState
 from confarg._parse_env import _env_config_pointers, _parse_env
 from confarg._typed_merge import merge_root
+from confarg._typedload._coerce import _coerce_leaf
 from confarg._types import _spelled_position, _StrToken
-from confarg.dictexpr import contains_expression
-from confarg.dictexpr._expressions import canonicalize_references
 from confarg.exceptions import ConfargError, ConfargWarning, InvalidConfigFileError, LocalsError, TypeCoercionError
-from confarg.typedload._coerce import _coerce_leaf
 
 
 def _check_locals_are_typed(node: Any, locals_key: str, path: str) -> None:

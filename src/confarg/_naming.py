@@ -36,9 +36,18 @@ from confarg._callable import (
     target_parameter_types,
     yielded_callable_path,
 )
+from confarg._dictexpr._expressions import _list_index, contains_expression
 from confarg._import import _import_dotted, ignoring_failures
 from confarg._merge import _deep_merge, _peek_nested
 from confarg._tags import class_named
+from confarg._typedload._coerce import _type_kind, _TypeKind
+from confarg._typedload._construct import (
+    TagReading,
+    _first_spec_reader,
+    _is_typed_call,
+    spec_reading_variant,
+    tag_reading,
+)
 from confarg._types import (
     _class_of,
     _is_struct,
@@ -47,17 +56,7 @@ from confarg._types import (
     _tagged_struct,
     _union_branches,
 )
-from confarg.dictexpr import contains_expression
-from confarg.dictexpr._expressions import _list_index
 from confarg.exceptions import ConfargError
-from confarg.typedload._coerce import _type_kind, _TypeKind
-from confarg.typedload._construct import (
-    TagReading,
-    _first_spec_reader,
-    _is_typed_call,
-    spec_reading_variant,
-    tag_reading,
-)
 
 
 class Named(enum.Enum):
@@ -148,8 +147,8 @@ def named_variant(tp: Any, node: MergeDict) -> Any:
     """Return the variant of the union *tp* that builds the dict *node*, None when *node* names none.
 
     The variant a tag names (a struct variant the class subclasses, else the variant that reads
-    specs, as :func:`~confarg.typedload._construct._construct_union_by_tag` builds it), or the one
-    that reads an opener *node* holds (:func:`~confarg.typedload._construct.spec_reading_variant`).
+    specs, as :func:`~confarg._typedload._construct._construct_union_by_tag` builds it), or the one
+    that reads an opener *node* holds (:func:`~confarg._typedload._construct.spec_reading_variant`).
     A ``call:`` is the union's, no variant's. *tp* that is no union of several variants names none,
     and neither does a tag that selects no variant (:func:`tag_reading`), which is never
     imported.
@@ -280,7 +279,7 @@ def takes_untyped_argument(tp: Any, key: str) -> bool:
 def node_at(data: Any, prefix: Sequence[str]) -> Any:
     """Return the node at *prefix* in *data*, stepping a dict by its key and a list by an index; None where absent.
 
-    An index is a segment as ``str()`` writes one (:func:`~confarg.dictexpr._expressions._list_index`),
+    An index is a segment as ``str()`` writes one (:func:`~confarg._dictexpr._expressions._list_index`),
     so a naming inside a list is read where a flag or a variable addresses it (``fs.0``).
     """
     node = data

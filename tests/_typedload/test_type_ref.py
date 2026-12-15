@@ -27,10 +27,10 @@ import pytest
 import confarg
 import confarg.cli.argparse as confarg_ap
 from confarg._serialize import _serialize_leaf
+from confarg._typedload._coerce import _coerce_type_ref
+from confarg._typedload._construct import construct
 from confarg._types import _StrToken
 from confarg.exceptions import ConfargError, ConfargWarning, SymbolImportError, TypeCoercionError
-from confarg.typedload._coerce import _coerce_type_ref
-from confarg.typedload._construct import construct
 
 if TYPE_CHECKING:
     from pathlib import Path

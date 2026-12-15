@@ -11279,7 +11279,7 @@ def plugin_pair(
     base imported: the plugin is importable but absent from ``sys.modules``, so
     ``Handler.__subclasses__()`` is empty until something imports it by name.  Each call gets
     freshly named modules because ``__subclasses__()`` bleeds for the process lifetime
-    (tests/typedload/test_construct.py records the same constraint).
+    (tests/_typedload/test_construct.py records the same constraint).
     """
     import importlib  # noqa: PLC0415 — only this fixture needs it
     import sys  # noqa: PLC0415

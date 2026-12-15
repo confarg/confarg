@@ -18,6 +18,7 @@ import pytest
 
 import confarg
 from confarg import _types
+from confarg._typedload._construct import _call_struct
 from confarg._types import (
     _dc_fields,
     _init_defaults,
@@ -30,7 +31,6 @@ from confarg._types import (
     _var_params,
 )
 from confarg.cli._spec import _get_field_docstrings
-from confarg.typedload._construct import _call_struct
 
 # ---------------------------------------------------------------------------
 # Minimal plain classes mimicking an albumentations-style transform hierarchy
