@@ -239,7 +239,11 @@ def refuse_long_path(path: Sequence[str | int], spelling: str, *, slack: int = 0
 
 
 def _shortened(spelling: str) -> str:
-    """Return *spelling* with its middle elided past 40 characters, as a path is: the flag is as long as its path."""
+    """Return *spelling*, a flag, a variable or a mount point as written, with its middle elided past 40 characters.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-configuration-nests-at-most-64-levels.md#where-it-is-counted
+    """
     if len(spelling) <= 40:  # noqa: PLR2004  # what reads at a glance
         return spelling
     return f"{spelling[:24]} ... {spelling[-12:]}"

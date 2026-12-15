@@ -52,7 +52,12 @@ It is asked wherever a value enters, before the first walker meets it:
   A value a typed dump writes untyped is counted where it is written (`_serialize._untyped_at`), and a dict `dump_file()` writes is counted whole.
   So `dump()` never writes a file `load()` refuses.
 
-A refusal names the first position past the bound, its middle elided past eight segments, with its length: `Cannot read config.json: it nests deeper than 64 levels, at 'd.a.a ... a.a' (65 levels).`
+A refusal names the first position past the bound, its middle elided past eight segments, with its length: `Cannot read config.json: it nests deeper than 64 levels, at 'd.a.a ... a.a' (65 levels).` A flag, a variable or a mount point too deep is named as the user wrote it, its middle elided past 40 characters, beside the path elided by segments: `Cannot set '--n.n.n.n.n.n.n.n.n.n.n. ... .n.n.n.n.n.v': it nests deeper than 64 levels, at 'n.n.n ... n.v' (71 levels).` The spelling is cut by characters because it is its path wrapped in what its channel adds, the `--`, a variable's prefix and `__` separators, a cast or a `+` suffix, a mount's `--config.` head.
+
+Rejected (REF-117):
+
+- Cutting the spelling by segments, as the path is: one rule, but a splitter per channel, three more places where a channel's spelling is decided.
+- Dropping the spelling from the message, since the path already names the position: the user would no longer see the flag they typed, which every other refusal of a flag names.
 
 ## A value that holds itself is refused as one
 
