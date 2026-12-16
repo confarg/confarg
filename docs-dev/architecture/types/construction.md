@@ -9,10 +9,10 @@
    A tag that is all the data asks the named class to build from nothing, and a `TypeError` out of that call is a `TypeCoercionError` naming the class and quoting Python's own text: the tag is supplied data, so the field is not missing, the shape the auto-bound owner of an instance method already takes ([callables](../callables.md#auto-binding)).
    No member can take the key's spelling, `class` being a Python keyword ([the class key is `class`](../design-decisions/the-class-key-is-class.md#the-class-key-is-class)).
    It is not the tag where it can select no variant and a variant reads a dict, which holds it as data ([below](#where-no-tag-selects-a-variant-that-reads-a-dict-holds-the-key-as-data));
-3. structural matching for struct variants: required fields ⊆ provided keys ⊆ fields, a required field that construction builds from nothing read as optional ([below](#a-missing-field-built-from-nothing)), refined by the values, each read as the union of the candidates' field types reads it ([design decisions](../design-decisions/a-struct-match-reads-a-value-as-its-field-types-union.md#a-struct-match-reads-a-value-as-the-union-of-its-field-types)), a variant that demands its tag left out ([below](#a-variant-that-demands-its-tag-takes-no-untagged-value)); more than one match is an `AmbiguousUnionError` whose message lists each variant's fields and suggests the tag; zero matches falls back to trying each variant;
-4. leaf variants: tuples (filtered by arity), then collections, then scalars (stealing rule), then the `_UnionSeqToken` one-element-list fallback, then `Any` ([below](#an-any-variant-is-tried-last)).
+3. a built instance of a struct or an unsupported-leaf variant, taken by that variant ([a built instance is taken as it is](#a-built-instance-is-taken-as-it-is));
+4. structural matching for struct variants: required fields ⊆ provided keys ⊆ fields, a required field that construction builds from nothing read as optional ([below](#a-missing-field-built-from-nothing)), refined by the values, each read as the union of the candidates' field types reads it ([design decisions](../design-decisions/a-struct-match-reads-a-value-as-its-field-types-union.md#a-struct-match-reads-a-value-as-the-union-of-its-field-types)), a variant that demands its tag left out ([below](#a-variant-that-demands-its-tag-takes-no-untagged-value)); more than one match is an `AmbiguousUnionError` whose message lists each variant's fields and suggests the tag; zero matches falls back to trying each variant;
+5. the rungs: struct variants, tuples (filtered by arity), then collections, then scalars (stealing rule), then the `_UnionSeqToken` one-element-list fallback, then `Any` ([below](#an-any-variant-is-tried-last)).
    A tuple is offered to the tuple and collection variants as a list is ([a tuple reads where a list reads](#a-tuple-reads-where-a-list-reads)).
-   A built instance of a struct or an unsupported-leaf variant is taken by that variant first ([a built instance is taken as it is](#a-built-instance-is-taken-as-it-is)).
 
 ### A tag no variant takes
 
@@ -56,7 +56,7 @@ An `AmbiguousUnionError` a variant meets while building its value is the value's
 `list[Cat | Dog] | list[dict[str, str]]` refuses `[{name: Rex}]` with `Ambiguous union at 'pets[0]'`, as a lone `Cat | Dog` field refuses the item, and `list[Cat | Dog] | int` raises the same error, which a caller can catch by type.
 Read as one more refusal, it would let the next variant take the value (`[{'name': 'Rex'}]`, as dicts), and with no later variant survive as one line of the union's `TypeCoercionError`.
 
-The rule holds wherever candidates are tried in turn, and `_construct._first_that_builds` is the one walk: the fixed-length, collection and struct-fallback rungs (`_first_constructible`) ask it, the one-item fallback of a lone token reaches it through the collection rung, and a tag's bindings ask it too (`_construct_bound_tag`), so `Box[list[Cat | Dog]] | Box[list[dict[str, str]]]` with a tag refuses the item as well.
+The rule holds wherever candidates are tried in turn, and `_construct._first_that_builds` is the one walk: the struct, fixed-length and collection rungs of `_construct_union` ask it, so does the one-item fallback of a lone token, and a tag's bindings ask it too (`_build_tagged`), so `Box[list[Cat | Dog]] | Box[list[dict[str, str]]]` with a tag refuses the item as well.
 The scalar walk builds no struct, so it meets none.
 
 Declaration order decides which variant is tried first, so the ambiguity is met only by a variant the walk reaches: `list[dict[str, str]] | list[Cat | Dog]` builds the dicts, and a tagged item builds the `Cat` under either order.
@@ -138,7 +138,7 @@ pydantic reports an `Optional[Model]` failure the same way: at the inner locatio
 ### An `Any` variant is tried last
 
 `Any` beside other variants takes only what every other variant refused.
-It is the last rung of `_construct_union_leaf`, after the fixed-arity and collection variants, the scalars in stealing rank and the `_UnionSeqToken` fallback, for a token and a native value alike: `int | Any` reads `--x 3` as `3` and `--x abc` as `"abc"`, `int | Any | None` reads `none` as `None`, and `Path | Any` reads a file's `"a"` as a `Path` whichever side of the union `Any` is written on.
+It is the last rung of `_construct_union`, after the fixed-arity and collection variants, the scalars in stealing rank and the `_UnionSeqToken` fallback, for a token and a native value alike: `int | Any` reads `--x 3` as `3` and `--x abc` as `"abc"`, `int | Any | None` reads `none` as `None`, and `Path | Any` reads a file's `"a"` as a `Path` whichever side of the union `Any` is written on.
 A more specific variant keeps what it can take, as `str`, the widest variant text can reach, comes last in the [stealing rule](stealing-rule.md#stealing-rule).
 Giving `Any` a rank in `_steal_rank` would not do it: the rank orders the scalar variants only, and `Any` must also come after the fixed-arity and collection variants.
 
@@ -224,7 +224,7 @@ A node takes a value that is already what it names, as it is, in a caller's `bui
   It refuses any other naming the value's class and the struct (`TypeCoercionError.no_instance_of`), a file's `'abc'` included, or, for an instance of a generic struct, the first member in declaration order whose value does not hold (`_typedload._holding.unheld_member`, `TypeCoercionError.unheld_member`).
   The instance is the field: not copied, and a non-generic class's members not read again, its constructor being its own contract.
 - An unsupported leaf (`_coerce._unsupported_leaf_instance`) takes an instance of its class, by the same `_holds`, and refuses every other value as `Unsupported leaf type`: no text reads as one, and `dump()` refuses to write one ([an unsupported leaf is refused both ways](serialization.md#an-unsupported-leaf-is-refused-both-ways)).
-- A union (`_instance_variant`, the first rung of `_construct_union_leaf`) hands a value that is no dict, list or tuple to the variant the dump would write it by (`_typedload._holding.first_holding_variant`), when that variant is a struct or an unsupported leaf; a leaf with a coercion takes what its coercion takes, in the leaf walk.
+- A union (`_instance_variant`, asked before any rung of `_construct_union`) hands a value that is no dict, list or tuple to the variant the dump would write it by (`_typedload._holding.first_holding_variant`), when that variant is a struct or an unsupported leaf; a leaf with a coercion takes what its coercion takes, in the leaf walk.
   A built instance takes no part in structural matching, which reads dicts: its class answers what a tag would.
 - A leaf with a coercion, a namedtuple, a tuple, a set, a Callable and a `type[X]` read a built value as they read any other.
 

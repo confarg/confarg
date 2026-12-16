@@ -45,9 +45,7 @@ from confarg._merge import (
     _replace_base,
 )
 from confarg._typedload._coerce import (
-    _FALSY,
     _NONE_TOKENS,
-    _TRUTHY,
     _coerce_leaf,
     _coerce_type_ref,
     _float_from_text,
@@ -83,7 +81,6 @@ from confarg._types import (
     _allows_none,
     _builtin_read_as,
     _class_of,
-    _ConfargStr,
     _demands_tag,
     _dict_kv,
     _direct_struct_subclasses,
@@ -97,7 +94,6 @@ from confarg._types import (
     _is_dict,
     _is_frozenset,
     _is_list,
-    _is_literal,
     _is_namedtuple,
     _is_seq_variant,
     _is_set,
@@ -107,7 +103,6 @@ from confarg._types import (
     _is_union,
     _is_varlen_collection,
     _KeywordOfAParameterError,
-    _literal_values,
     _LoneRunText,
     _namedtuple_defaults,
     _namedtuple_fields,
@@ -115,7 +110,6 @@ from confarg._types import (
     _PositionalGapError,
     _reads_json_shape,
     _resolve_type,
-    _scalar_read_as,
     _self_defaulting_descriptor,
     _spell_type,
     _spelled_position,
@@ -199,13 +193,6 @@ def _refuse_unheld_cast(tp: Any, cast_tp: Any, path: FieldPath) -> None:
         raise TypeCoercionError.cast_not_held(cast_name_for_type(cast_tp), str(tp), _spell_field_path(path))
 
 
-def _check_namedtuple_length(tp: Any, positions: Sequence[Any], path: FieldPath) -> None:
-    """Refuse *positions* for a namedtuple that has fewer fields."""
-    n = len(_namedtuple_fields(tp))
-    if len(positions) > n:
-        raise TypeCoercionError.wrong_length(_spell_type(tp), _spell_field_path(path), n, positions)
-
-
 _LENGTH_OPS = (ListOp.APPEND, ListOp.DELETE, ListOp.DELETE_AFTER)
 
 
@@ -239,86 +226,69 @@ def _apply_carried_ops(data: MergeDict, tp: Any, what: str, path: FieldPath) -> 
     return _apply_list_ops(_replace_base(data, spelled), data, spelled, _merge_at(tp))
 
 
-def _lay_patch_over_positions(tp: Any, data: dict[Any, Any], path: FieldPath) -> dict[Any, Any]:
-    """Key a namedtuple's ``ListOp.BASE`` base list by field name and lay the patch beside it over it.
+def _construct_fixed(tp: Any, data: Any, path: FieldPath) -> Any:
+    """Construct a fixed tuple or a namedtuple from a list, a tuple, or a dict keyed by index or field name.
 
-    The merge carries a positional list under ``ListOp.BASE`` beside a patch it
-    cannot apply without the type, and the CLI's arity flag leaves one under its sub-flags.
-    Each patch key is laid at the field whose position it names
-    (:func:`~confarg._types._fixed_position`), a name and an index alike, two naming one
-    position refused; a key naming no position is kept as spelled, for construction to
-    refuse. A patch value refines what the base holds at its position, through the merge's
-    own combiner.
-
-    Dev Notes:
-        docs-dev/architecture/design-decisions/namedtuple-arity-flag-argv-order.md#build-reconciles-the-positions-with-the-patch
-    """
-    field_names = list(_namedtuple_fields(tp))
-    base = _replace_base(data, _spell_field_path(path))
-    _check_namedtuple_length(tp, base, path)
-    laid: dict[Any, Any] = dict(zip(field_names, base, strict=False))
-    at = _merge_at(tp)
-    patch = {k: v for k, v in data.items() if k is not ListOp.BASE}
-    _refuse_a_position_spelled_twice(patch, tp.__name__, path, lambda k: _fixed_position(tp, k), field_names)
-    for spelled, v in patch.items():
-        position = _fixed_position(tp, spelled)
-        k = spelled if position is None else _position_key(tp, position)
-        if isinstance(v, _DeleteSentinel):
-            laid.pop(k, None)  # the position is unset
-        elif k in laid:
-            laid[k] = _merge_existing_value(laid[k], v, _spell_field_path((*path, k)), at.child(k, None, None))
-        else:
-            laid[k] = v
-    return laid
-
-
-def _construct_namedtuple(tp: Any, data: Any, path: FieldPath) -> Any:
-    """Construct a namedtuple from a list (positional) or dict (by name or index).
-
-    An index key counts from the end when negative, exactly as a fixed tuple's
-    index patches do. A list shorter than the arity takes the defaults of the fields it
-    stops before, and raises ``MissingFieldError`` for the first one that has none, as a
-    dict omitting it does.
+    Both are a fixed-length sequence, read alike: a ``ListOp.BASE`` list the merge carried has
+    the patch beside it laid over its positions (:func:`_patched_positions`), an index counts
+    from the end when negative, and a position nothing fills takes what :func:`unset_position`
+    gives it, else is a ``MissingFieldError``. A list shorter than a fixed tuple is the arity
+    refusal unless every position it stops before takes ``None``; a namedtuple's fields take
+    their defaults.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/namedtuple-is-a-fixed-length-sequence.md#a-namedtuple-is-a-fixed-length-sequence
+        docs-dev/architecture/design-decisions/namedtuple-arity-flag-argv-order.md#build-reconciles-the-positions-with-the-patch
     """
-    flds = _namedtuple_fields(tp)
-    field_names = list(flds.keys())
-    field_types = list(flds.values())
-
+    named = _is_namedtuple(tp)
+    position_types = _fixed_seq_types(tp) or []
+    n, where = len(position_types), _spell_field_path(path)
+    if not isinstance(data, list | tuple | dict):
+        shapes = "list, tuple, or dict" if named else "list, tuple, or dict with integer keys"
+        raise TypeCoercionError.wrong_shape(_src_type(data), data, tp.__name__ if named else "tuple", shapes, where)
     if isinstance(data, dict):
-        data = _apply_carried_ops(data, tp, f"namedtuple {tp.__name__}", path)
-    if isinstance(data, dict) and ListOp.BASE in data:
-        data = _lay_patch_over_positions(tp, data, path)
-
-    if isinstance(data, list | tuple):
-        _check_namedtuple_length(tp, data, path)
-        data = dict(zip(field_names, data, strict=False))
-
+        data = _apply_carried_ops(data, tp, f"namedtuple {tp.__name__}" if named else f"{tp}", path)
     if isinstance(data, dict):
-        # A name and an index each name a position, the fixed tuple's own resolver for both.
-        positions = _indexed_dict_to_positions(tp, data, path, _spell_type(tp))
-        set_at = {i: v for i, v in positions.items() if not isinstance(v, _DeleteSentinel)}  # a delete unsets
+        seq = _patched_positions(tp, n, data, path)
+    elif len(data) > n or not (named or all(_allows_none(t) for t in position_types[len(data) :])):
+        raise TypeCoercionError.wrong_length(_spell_type(tp), where, n, data)
+    else:
+        seq = [*data, *[_UNSET] * (n - len(data))]
+    segments: list[Any] = list(_namedtuple_fields(tp)) if named else list(range(n))
 
-        def position(i: int) -> Any:
-            if i in set_at:
-                return construct(field_types[i], set_at[i], path=(*path, field_names[i]))
-            # An unset field is filled as construction fills it, or missing.
-            if (value := unset_position(tp, i)) is _UNSET:
-                raise MissingFieldError((*path, field_names[i]), _spell_type(field_types[i]))
-            return value
+    def position(i: int) -> Any:
+        if seq[i] is not _UNSET:
+            return construct(position_types[i], seq[i], path=(*path, segments[i]))
+        if (value := unset_position(tp, i)) is _UNSET:
+            raise MissingFieldError((*path, segments[i]), _spell_type(position_types[i]))
+        return value
 
-        values = each(functools.partial(position, i) for i in range(len(field_names)))
-        return _call_constructor(tp, (), dict(zip(field_names, values, strict=True)), path)
+    values = each(functools.partial(position, i) for i in range(n))
+    return _call_constructor(tp, (), dict(zip(segments, values, strict=True)), path) if named else tuple(values)
 
-    raise TypeCoercionError.wrong_shape(
-        _src_type(data),
-        data,
-        tp.__name__,
-        "list, tuple, or dict",
-        _spell_field_path(path),
-    )
+
+def _patched_positions(tp: Any, n: int, data: MergeDict, path: FieldPath) -> list[Any]:
+    """Lay the index patch *data* holds over the base it carries, ``_UNSET`` where neither fills a position.
+
+    A patch value refines what the base holds at its position, through the merge's own
+    combiner, and fills a position past the base's end; a delete unsets it.
+    """
+    base = _replace_base(data, _spell_field_path(path)) if ListOp.BASE in data else []
+    if len(base) > n:
+        raise TypeCoercionError.wrong_length(_spell_type(tp), _spell_field_path(path), n, base)
+    seq = [*base, *[_UNSET] * (n - len(base))]
+    at = _merge_at(tp)
+    patch = {k: v for k, v in data.items() if k is not ListOp.BASE}
+    for i, v in _indexed_dict_to_positions(tp, patch, path, _spell_type(tp)).items():
+        if isinstance(v, _DeleteSentinel):
+            seq[i] = _UNSET
+        elif i < len(base):
+            segment = _position_key(tp, i)
+            spelled = _spell_field_path((*path, segment if _is_namedtuple(tp) else i))
+            seq[i] = _merge_existing_value(seq[i], v, spelled, at.child(segment, None, None))
+        else:
+            seq[i] = v
+    return seq
 
 
 def _construct_struct_dispatch(tp: Any, data: Any, path: FieldPath) -> Any:
@@ -459,7 +429,7 @@ def _as_subclass(tp: Any, built: Any, path: FieldPath) -> Any:
     return read_once(as_subclass, tp, built, _spell_field_path(path))
 
 
-def _construct_typed(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: PLR0911  # one return per kind
+def _construct_typed(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: C901, PLR0911  # one return per kind
     """Dispatch construction on the shape :func:`_type_kind` names, after a pin and None are handled."""
     match _type_kind(tp):
         case _TypeKind.ANY:
@@ -467,13 +437,15 @@ def _construct_typed(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: PLR09
         case _TypeKind.UNION:
             return _construct_union(tp, data, path)
         case _TypeKind.NAMEDTUPLE:
-            return _construct_namedtuple(tp, data, path)
+            return _construct_fixed(tp, data, path)
         case _TypeKind.STRUCT:
             return _construct_struct_dispatch(tp, data, path)
         case _TypeKind.LIST | _TypeKind.SET | _TypeKind.FROZENSET:
             return _as_subclass(tp, _construct_collection(tp, data, path), path)
+        case _TypeKind.TUPLE if _tuple_types(tp) is not None:
+            return _as_subclass(tp, _construct_fixed(tp, data, path), path)
         case _TypeKind.TUPLE:
-            return _as_subclass(tp, _construct_tuple(tp, data, path), path)
+            return _as_subclass(tp, tuple(_build_items(_elem_type(tp), data, path)), path)
         case _TypeKind.DICT:
             return _as_subclass(tp, _construct_dict(tp, data, path), path)
         case _TypeKind.CALLABLE:
@@ -1151,81 +1123,8 @@ def _each_item(et: Any, values: Iterable[Any], path: FieldPath) -> list[Any]:
     return each(functools.partial(construct, et, v, path=(*path, i)) for i, v in enumerate(values))
 
 
-def _construct_tuple(tp: Any, data: Any, path: FieldPath) -> tuple[Any, ...]:
-    """Construct a fixed or a variable-length (``tuple[X, ...]``) tuple from a list, a tuple or an index-keyed dict.
-
-    A variable-length tuple reads what a list does (:func:`_build_items`).
-
-    Raises:
-        TypeCoercionError: If *data* is none of these, or a fixed tuple's is longer than it, or
-            shorter where a position left out takes no ``None``.
-        MissingFieldError: If an index-keyed dict leaves unset a position that takes no ``None``
-            and has no default.
-    """
-    tt = _tuple_types(tp)
-    if tt is None:
-        # variable length
-        et = _elem_type(tp)
-        return tuple(_build_items(et, data, path))
-
-    if not isinstance(data, list | tuple | dict):
-        raise TypeCoercionError.wrong_shape(
-            _src_type(data),
-            data,
-            "tuple",
-            "list, tuple, or dict with integer keys",
-            _spell_field_path(path),
-        )
-    if isinstance(data, dict):
-        data = _apply_carried_ops(data, tp, f"{tp}", path)
-    if isinstance(data, list | tuple):
-        # Too many positions, or too few where one left out holds no None.
-        if len(data) > len(tt) or any(not _allows_none(t) for t in tt[len(data) :]):
-            raise TypeCoercionError.wrong_length(_spell_type(tp), _spell_field_path(path), len(tt), data)
-        seq = list(data)
-    else:
-        seq = _patched_positions(tp, tt, data, path)
-    return tuple(
-        each(
-            functools.partial(_construct_position, tp, i, seq[i] if i < len(seq) else None, (*path, i))
-            for i in range(len(tt))
-        ),
-    )
-
-
-def _patched_positions(tp: Any, tt: Sequence[Any], data: MergeDict, path: FieldPath) -> list[Any]:
-    """Lay a fixed tuple's index patch over the base it carries, ``_UNSET`` where neither fills a position."""
-    base_seq: list[Any] = []
-    patches = data
-    if ListOp.BASE in data:
-        # A deferred index patch carrying a base (e.g. a config list completed by --field.N).
-        base_seq = _replace_base(data, _spell_field_path(path))
-        if len(base_seq) > len(tt):
-            raise TypeCoercionError.wrong_length(_spell_type(tp), _spell_field_path(path), len(tt), base_seq)
-        patches = {k: v for k, v in data.items() if k != ListOp.BASE}
-    seq = [base_seq[i] if i < len(base_seq) else _UNSET for i in range(len(tt))]
-    # A patch refines what the base holds at its position, as the merge would have.
-    at = _merge_at(tp)
-    for i, v in _indexed_dict_to_positions(tp, patches, path, _spell_type(tp)).items():
-        if isinstance(v, _DeleteSentinel):
-            seq[i] = _UNSET  # the position is unset
-        elif i < len(base_seq):
-            seq[i] = _merge_existing_value(seq[i], v, _spell_field_path((*path, i)), at.child(str(i), None, None))
-        else:
-            seq[i] = v
-    return seq
-
-
 # A fixed tuple's position that neither a base nor a patch filled.
 _UNSET: Any = object()
-
-
-def _construct_position(tp: Any, i: int, value: Any, path: FieldPath) -> Any:
-    """Construct the position *i* of the fixed tuple *tp*, an unset one as :func:`unset_position` fills it."""
-    et = (_tuple_types(tp) or [])[i]
-    if value is _UNSET and (value := unset_position(tp, i)) is _UNSET:
-        raise MissingFieldError(path, _spell_type(et))
-    return construct(et, value, path=path)
 
 
 def unset_position(tp: Any, i: int) -> Any:
@@ -1379,15 +1278,6 @@ def _first_that_builds(candidates: Sequence[Any], build: Callable[[Any], Any], r
     return _UNION_NO_MATCH
 
 
-def _first_constructible(variants: list[Any], data: Any, path: FieldPath, refusals: _Refusals) -> Any:
-    """Construct *data* as the first of *variants* that accepts it, or return _UNION_NO_MATCH.
-
-    Each variant that refuses it is kept in *refusals* with its refusal, which the union's own
-    refusal gives the reason of; an ambiguity ends the walk (:func:`_first_that_builds`).
-    """
-    return _first_that_builds(variants, lambda var: construct(var, data, path=path), refusals)
-
-
 def _reads_none_word(all_args: list[Any], data: Any) -> bool:
     """Return whether a union of *all_args* could have read *data* as a none word, so its failure offers the remedy.
 
@@ -1461,10 +1351,7 @@ def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path:
     if reader is None and not structs:
         spelled = _spell_type(tp)
         raise TypeCoercionError.union_takes_no_tag(data, spelled, _spell_field_path(path), _defaults.CALL_KEY)
-    tag = data[_defaults.CLASS_KEY]
-    cls = _import_class_by_path(tag, _spell_field_path(path))
-    if is_protocol(cls):
-        raise TypeCoercionError.names_a_protocol(tag, _spell_field_path(path))
+    tag, cls = _tagged_class(data, path)
     # Each variant the tagged class is a subclass of, by its class, with the class bound as it binds it.
     matching = [(_class_of(rv), b) for rv in structs if (b := _tagged_struct(cls, rv)) is not None]
     variant_classes = list(dict.fromkeys(c for c, _ in matching))
@@ -1474,9 +1361,7 @@ def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path:
             + ", ".join(dotted_name(c) for c in variant_classes),
         )
     if matching:
-        cleaned = {k: v2 for k, v2 in data.items() if k != _defaults.CLASS_KEY}
-        built = _construct_bound_tag([b for _, b in matching], cleaned, path, _Naming(tag, "class key"))
-        return _implementing(variant_classes[0], built, tag, path)
+        return _build_tagged(variant_classes[0], [b for _, b in matching], tag, data, path)
     if reader is not None:
         # A class no variant holds is the spec of the variant that reads one, which builds the class it names.
         return construct(reader, data, path=path)
@@ -1485,51 +1370,8 @@ def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path:
     raise TypeCoercionError.tag_fits_no_variant(tag, valid_variants, _spell_field_path(path), twin=twin)
 
 
-def _try_construct_union_struct(dc_vars: list[Any], data: MergeDict, path: FieldPath, refusals: _Refusals) -> Any:
-    """Try structural disambiguation then fallback for struct variants.
-
-    Returns _UNION_NO_MATCH if no struct variant accepts the data, each refusal kept in *refusals*.
-    """
-    matches = _disambiguate_struct(dc_vars, data)
-    if len(matches) == 1:
-        return construct(matches[0], data, path=path)
-    if len(matches) > 1:
-        raise AmbiguousUnionError(_ambiguous_union_msg(matches, data, path))
-    return _first_constructible(dc_vars, data, path, refusals)
-
-
-def _try_fixed_seq_variants(fixed_vars: list[Any], data: Any, path: FieldPath, refusals: _Refusals) -> Any:
-    """Try the fixed-arity sequence variants; returns _UNION_NO_MATCH if none accept data.
-
-    A namedtuple variant belongs here beside ``tuple[X, Y]``: both take exactly their arity
-    of positional values, so both are filtered on the arity ``_fixed_seq_types`` reports.
-
-    Dev Notes:
-        docs-dev/architecture/types/leaf-coercion.md#leaf-coercion
-    """
-    if not (fixed_vars and isinstance(data, list | tuple | dict)):
-        return _UNION_NO_MATCH
-    if isinstance(data, list | tuple):
-        data_len = len(data)
-    else:
-        indices = [_spelled_position(k) for k in data]
-        # A key spelling no index, or a pending list op, leaves the arity unknown.
-        data_len = -1 if None in indices else max((i for i in indices if i is not None), default=-1) + 1
-    candidates = (
-        [v for v in fixed_vars if len(_fixed_seq_types(_resolve_type(v)) or ()) == data_len] if data_len >= 0 else []
-    ) or fixed_vars
-    return _first_constructible(candidates, data, path, refusals)
-
-
-def _try_coll_variants(coll_vars: list[Any], data: Any, path: FieldPath, refusals: _Refusals) -> Any:
-    """Try constructing from collection variants; returns _UNION_NO_MATCH if none accept data."""
-    if not (coll_vars and isinstance(data, dict | list | tuple | set | frozenset)):
-        return _UNION_NO_MATCH
-    return _first_constructible(coll_vars, data, path, refusals)
-
-
 class _LeafVariants(NamedTuple):
-    """A union's variants that are no struct, by the rung of ``_construct_union_leaf`` that tries them."""
+    """A union's variants that are no struct, by the rung of :func:`_construct_union` that tries them."""
 
     fixed: list[Any]
     collections: list[Any]
@@ -1612,24 +1454,6 @@ def _construct_scalar_variant(var: Any, data: Any, path: FieldPath) -> Any:
     return _construct_scalar(var, data, path)
 
 
-def _coerce_scalar_variants(
-    all_args: list[Any],
-    scalar_leaf_vars: list[Any],
-    data: Any,
-    path: FieldPath,
-    *,
-    refusals: _Refusals,
-) -> Any:
-    """Coerce data to one of the scalar leaf variants, in stealing rank; returns _UNION_NO_MATCH on failure.
-
-    Dev Notes:
-        docs-dev/architecture/types/stealing-rule.md#stealing-rule
-    """
-    ordered = _ranked_scalar_variants(all_args, scalar_leaf_vars, data)
-    taken = _first_scalar_variant_taking(ordered, all_args, data, path, refusals=refusals)
-    return _UNION_NO_MATCH if taken is None else taken[1]
-
-
 def read_union_leaf(tp: Any, value: Any) -> Any:
     """Return what an expression reads of the leaf *value* at the union *tp*: the value a variant builds, or *value*.
 
@@ -1665,77 +1489,6 @@ def _quietly_taking(ordered: list[Any], all_args: list[Any], value: Any) -> tupl
         return _first_scalar_variant_taking(ordered, all_args, value, ())
 
 
-def _construct_union_leaf(
-    all_args: list[Any],
-    non_none: list[Any],
-    data: Any,
-    path: FieldPath,
-    *,
-    refusals: _Refusals,
-) -> Any:
-    """Construct a union value by trying leaf variants in priority order.
-
-    A built instance of a struct or an unsupported-leaf variant is first taken by that variant
-    (:func:`_instance_variant`).
-    An ``Any`` variant is the last rung: it takes what every other variant refused. A value no
-    variant accepts fails naming the whole union and, on a line each, the reason of each variant
-    that says more than that, the struct variants' already in *refusals*; for a token, the
-    refusal also says how to pass ``None``.
-
-    Dev Notes:
-        docs-dev/architecture/types/construction.md#an-optional-field-fails-as-its-variant
-        docs-dev/architecture/types/construction.md#an-any-variant-is-tried-last
-        docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
-    """
-    instance_of = _instance_variant(non_none, data)
-    if instance_of is not None:
-        return construct(instance_of, data, path=path)
-
-    fixed_vars, coll_vars, scalar_leaf_vars, any_vars = _leaf_variants(non_none)
-
-    result = _try_fixed_seq_variants(fixed_vars, data, path, refusals)
-    if result is not _UNION_NO_MATCH:
-        return result
-
-    result = _try_coll_variants(coll_vars, data, path, refusals)
-    if result is not _UNION_NO_MATCH:
-        return result
-
-    result = _coerce_scalar_variants(all_args, scalar_leaf_vars, data, path, refusals=refusals)
-    if result is not _UNION_NO_MATCH:
-        return result
-
-    # A lone value (e.g. `--input hello` for `bool | list[str]`) that no scalar variant
-    # accepts becomes a one-element list. Only a _UnionSeqText gets this fallback: its item is
-    # a token when the value is one, and the value resolution computed otherwise.
-    if isinstance(data, _UnionSeqText):
-        item = _StrToken(data) if isinstance(data, _StrToken) else str(data)
-        result = _try_coll_variants(coll_vars, [item], path, refusals)
-        if result is not _UNION_NO_MATCH:
-            return result
-
-    if any_vars:
-        return construct(any_vars[0], data, path=path)
-
-    variant_names = " | ".join(_spell_type(v) for v in all_args)
-    if isinstance(data, dict) and ListOp.BASE in data:
-        # A patch the merge deferred with its base ({__base__: base, **patch}) is a sequence
-        # patch; every variant refused it above, so the first sequence variant tried has its
-        # own refusal name the key it cannot place, where printing *data* would show the
-        # merge's internal base key.
-        seq_var = next((v for v in (*fixed_vars, *coll_vars) if _is_seq_variant(v)), None)
-        if seq_var is not None:
-            construct(seq_var, data, path=path)
-    raise TypeCoercionError.cannot_coerce_to_union(
-        _src_type(data),
-        data,
-        variant_names,
-        _spell_field_path(path),
-        reasons=_variant_reasons(non_none, refusals, data, path),
-        none_sentinel=_reads_none_word(all_args, data),
-    )
-
-
 def _variant_reasons(non_none: list[Any], refusals: _Refusals, data: Any, path: FieldPath) -> list[tuple[str, str]]:
     """Return each variant of *non_none* that refused *data* with a reason saying more than the union's, spelled.
 
@@ -1765,43 +1518,92 @@ def _variant_reasons(non_none: list[Any], refusals: _Refusals, data: Any, path: 
     return reasons
 
 
-def _construct_union(tp: Any, data: Any, path: FieldPath) -> Any:
-    """Construct a value of the union *tp*: by its tag, as a spec, by its struct variants' fields, else by its leaves.
+def _construct_union(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: C901, PLR0911, PLR0912  # one rung per kind
+    """Construct a value for a Union type: by its tag, its spec, its class, its keys, or the first variant taking it.
 
-    A tag-shaped key is the tag only where the union reads it as one (:func:`tag_reading`),
-    not where a variant that reads a dict holds it as data. A dict a variant reads as a spec
-    is built by it (:func:`spec_reading_variant`). A ``None`` reaching here is no value the
-    union holds outright, :func:`construct` having taken it where the union counts ``None``,
-    so it meets the variants as any value does.
+    In order: a tag-shaped key the union reads as its tag (:func:`tag_reading`), a spec its
+    Callable or ``Any`` variant reads, a built instance a struct or unsupported-leaf variant
+    holds, the struct match over a dict's keys (an ambiguity raised); then the rungs of
+    variants tried in turn, each kept in *refusals*: the struct variants, the fixed-arity ones
+    filtered by the value's arity, the collections, the scalars in stealing rank, a lone
+    token's one-item list, and ``Any`` last. A value no variant takes fails naming the whole
+    union and, on a line each, the reason of each variant that says more than that;
+    for a token, the refusal also says how to pass ``None``. A ``None`` reaching here
+    is no value the union holds outright, so it meets the variants as any value does.
 
     Raises:
-        AmbiguousUnionError: If multiple dataclass variants match structurally.
+        AmbiguousUnionError: If several struct variants match structurally.
         TypeCoercionError: If no variant can accept the data.
 
     Dev Notes:
+        docs-dev/architecture/types/construction.md#union-construction
         docs-dev/architecture/types/construction.md#a-union-without-none-takes-no-none
+        docs-dev/architecture/types/construction.md#an-any-variant-is-tried-last
+        docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
     """
-    all_args = _union_args(tp)
-    non_none = _union_args_no_none(tp)
-
+    all_args, non_none = _union_args(tp), _union_args_no_none(tp)
     if len(non_none) == 1:
         return _construct_single_variant_union(all_args, non_none, data, path)
-
-    refusals: _Refusals = []
     if isinstance(data, dict) and _defaults.CLASS_KEY in data and tag_reading(tp).is_the_tag:
         return _construct_union_by_tag(tp, non_none, data, path)
+    if (variant := spec_reading_variant(tp, data) or _instance_variant(non_none, data)) is not None:
+        return construct(variant, data, path=path)
+    structs = [v for v in non_none if _is_struct_variant(_resolve_type(v))]
+    if isinstance(data, dict) and (matches := _disambiguate_struct(structs, data)):
+        if len(matches) > 1:
+            raise AmbiguousUnionError(_ambiguous_union_msg(matches, data, path))
+        return construct(matches[0], data, path=path)
+    fixed, collections, scalars, anything = _leaf_variants(non_none)
+    refusals: _Refusals = []
+    rungs = (
+        (structs, dict),
+        (_of_the_arity(fixed, data), list | tuple | dict),
+        (collections, dict | list | tuple | set | frozenset),
+    )
+    for candidates, shapes in rungs:
+        if isinstance(data, shapes):
+            built = _first_that_builds(candidates, lambda v: construct(v, data, path=path), refusals)
+            if built is not _UNION_NO_MATCH:
+                return built
+    ordered = _ranked_scalar_variants(all_args, scalars, data)
+    if (taken := _first_scalar_variant_taking(ordered, all_args, data, path, refusals=refusals)) is not None:
+        return taken[1]
+    if isinstance(data, _UnionSeqText):
+        # A lone value no scalar takes is a one-item list: a token when the value is one.
+        item = [_StrToken(data) if isinstance(data, _StrToken) else str(data)]
+        built = _first_that_builds(collections, lambda v: construct(v, item, path=path), refusals)
+        if built is not _UNION_NO_MATCH:
+            return built
+    if anything:
+        return construct(anything[0], data, path=path)
+    if isinstance(data, dict) and ListOp.BASE in data:
+        # A patch the merge deferred with its base fails as the first sequence variant.
+        seq_var = next((v for v in (*fixed, *collections) if _is_seq_variant(v)), None)
+        if seq_var is not None:
+            construct(seq_var, data, path=path)
+    raise TypeCoercionError.cannot_coerce_to_union(
+        _src_type(data),
+        data,
+        " | ".join(_spell_type(v) for v in all_args),
+        _spell_field_path(path),
+        reasons=_variant_reasons(non_none, refusals, data, path),
+        none_sentinel=_reads_none_word(all_args, data),
+    )
 
-    reader = spec_reading_variant(tp, data)
-    if reader is not None:
-        return construct(reader, data, path=path)
 
-    dc_vars = [v for v in non_none if _is_struct_variant(_resolve_type(v))]
-    if isinstance(data, dict) and dc_vars:
-        result = _try_construct_union_struct(dc_vars, data, path, refusals)
-        if result is not _UNION_NO_MATCH:
-            return result
+def _of_the_arity(fixed: list[Any], data: Any) -> list[Any]:
+    """Return the *fixed* variants of the arity *data* spells, all of them where it spells none or none has it.
 
-    return _construct_union_leaf(all_args, non_none, data, path, refusals=refusals)
+    A namedtuple belongs beside ``tuple[X, Y]``: both take exactly their arity of positional
+    values. A dict's keys spell it when every one is an index; a pending list op leaves it unknown.
+    """
+    if isinstance(data, list | tuple):
+        n = len(data)
+    elif isinstance(data, dict) and None not in (indices := [_spelled_position(k) for k in data]):
+        n = max((i for i in indices if i is not None), default=-1) + 1
+    else:
+        return fixed
+    return [v for v in fixed if len(_fixed_seq_types(_resolve_type(v)) or ()) == n] or fixed
 
 
 def _instance_variant(non_none: list[Any], data: Any) -> Any:
@@ -1826,20 +1628,6 @@ def _instance_variant(non_none: list[Any], data: Any) -> Any:
             return None
 
 
-def _struct_matches_value(tp: Any, value: Any) -> bool:
-    """Check if value could be a valid dict for struct tp."""
-    return isinstance(value, dict) and _builds_by_fields(tp, value, _field_keys(value))
-
-
-def _bool_matches_value(value: Any) -> bool:
-    """Check if value is compatible with bool."""
-    if isinstance(value, bool):
-        return True
-    if isinstance(value, _StrToken):
-        return value.lower() in (_TRUTHY | _FALSY)
-    return False
-
-
 def _int_matches_value(value: Any) -> bool:
     """Check if value is compatible with int: a native int, or a token the int coercion reads, ``0x10``, not ``017``."""
     if isinstance(value, int) and not isinstance(value, bool):
@@ -1854,39 +1642,17 @@ def _float_matches_value(value: Any) -> bool:
     return isinstance(value, _StrToken) and _float_from_text(value) is not None
 
 
-def _literal_matches_value(tp: Any, value: Any) -> bool:
-    """Check if value matches any member of a Literal type: a token by its text, any other value by type and value.
-
-    Text resolution computed is the plain ``str`` it spells.
-    """
-    vals = _literal_values(tp)
-    if isinstance(value, _StrToken):
-        s = str(value)
-        return any(str(v) == s for v in vals)
-    if isinstance(value, _ConfargStr):
-        value = str(value)
-    return any(type(v) is type(value) and v == value for v in vals)
-
-
-_SCALAR_MATCHES: dict[type, Any] = {
-    bool: _bool_matches_value,
-    int: _int_matches_value,
-    float: _float_matches_value,
-    str: lambda v: isinstance(v, str),
-}
-
-
 def _value_matches_type(value: Any, tp: Any) -> bool:
-    """Return whether *value* could be one of the candidate type *tp* of a union: True for a type it does not test."""
+    """Return whether *value* could be a value of the variant *tp*, one the scalar walk does not read.
+
+    ``None`` is a value of a type holding it, a dict of a struct its keys build
+    (:func:`_builds_by_fields`); a collection or ``Any`` is left to construction.
+    """
     tp = _resolve_type(tp)
     if value is None:
         return _allows_none(tp)
     if _is_struct_variant(tp):
-        return _struct_matches_value(tp, value)
-    if (scalar := _scalar_read_as(tp) or tp) in _SCALAR_MATCHES:
-        return _SCALAR_MATCHES[scalar](value)
-    if _is_literal(tp):
-        return _literal_matches_value(tp, value)
+        return isinstance(value, dict) and _builds_by_fields(tp, value, _field_keys(value))
     return True
 
 
@@ -2072,65 +1838,57 @@ def _builds_by_fields(var: Any, data: MergeDict, keys: set[str | ListOp]) -> boo
 
 def _construct_by_class_path(tp: type, data: MergeDict, path: FieldPath) -> Any:
     """Import the class the class key names, validate it is a subclass of tp, and construct it."""
+    tag, cls = _tagged_class(data, path)
+    if (bound := _tagged_struct(cls, tp)) is not None:
+        return _build_tagged(_class_of(tp), [bound], tag, data, path)
+    where, target = _spell_field_path(path), _class_of(tp)
+    if _is_typeddict(tp):
+        raise TypeCoercionError.tag_names_another_than_the_typeddict(tag, dotted_name(target), where)
+    # A parameterized field names its arguments: the class may subclass its class, but never be one bound so.
+    parent = repr(tp) if _generic_origin(tp) is not None else dotted_name(tp)
+    twin = script_twin(cls, lambda c: _tagged_struct(c, tp) is not None)
+    if is_protocol(target) and isinstance(cls, type) and (reason := class_conforms(cls, target)) is not None:
+        raise TypeCoercionError.tag_does_not_implement(tag, parent, reason, where, twin=twin)
+    raise TypeCoercionError.tag_not_a_subclass(tag, parent, where, _defaults.CALL_KEY, twin=twin)
+
+
+def _tagged_class(data: MergeDict, path: FieldPath) -> tuple[Any, Any]:
+    """Return the class key of *data* and the class it imports; refuse a Protocol, which no key makes buildable.
+
+    A sub-Protocol inherits its parent's stubs, so it would read as one that does not implement it.
+    """
     tag = data[_defaults.CLASS_KEY]
     cls = _import_class_by_path(tag, _spell_field_path(path))
     if is_protocol(cls):
-        # A sub-Protocol inherits its parent's stubs, so it would read as one that does not implement it.
         raise TypeCoercionError.names_a_protocol(tag, _spell_field_path(path))
-    bound = _tagged_struct(cls, tp)
-    if bound is None and _is_typeddict(tp):
-        raise TypeCoercionError.tag_names_another_than_the_typeddict(
-            tag,
-            dotted_name(_class_of(tp)),
-            _spell_field_path(path),
-        )
-    if bound is None:
-        call = _defaults.CALL_KEY
-        # A parameterized field names its arguments: the class may subclass its class, but never be one bound so.
-        parent = repr(tp) if _generic_origin(tp) is not None else dotted_name(tp)
-        twin = script_twin(cls, lambda c: _tagged_struct(c, tp) is not None)
-        target = _class_of(tp)
-        if is_protocol(target) and isinstance(cls, type) and (reason := class_conforms(cls, target)) is not None:
-            protocol = dotted_name(target) if _generic_origin(tp) is None else repr(tp)
-            raise TypeCoercionError.tag_does_not_implement(tag, protocol, reason, _spell_field_path(path), twin=twin)
-        raise TypeCoercionError.tag_not_a_subclass(tag, parent, _spell_field_path(path), call, twin=twin)
-    cleaned = {k: v for k, v in data.items() if k != _defaults.CLASS_KEY}
-    return _implementing(_class_of(tp), _construct_named(bound, cleaned, path, _Naming(tag, "class key")), tag, path)
+    return tag, cls
 
 
-def _implementing(target: Any, built: Any, tag: Any, path: FieldPath) -> Any:
-    """Return *built*, which a class tag under *target* named; refuse it where it leaves a Protocol's data member out.
+def _build_tagged(target: Any, bound: list[Any], tag: Any, data: MergeDict, path: FieldPath) -> Any:
+    """Build the class the tag names under *target*, bound as each variant of its class binds it, the first that builds.
 
-    A data member often exists only once the instance is built, so it is checked on the
-    instance, after the methods were checked on the class at the tag.
-
-    Raises:
-        TypeCoercionError: If *target* is a Protocol and *built* lacks one of its data members.
-
-    Dev Notes:
-        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#data-members-are-checked-on-the-built-instance
-    """
-    if isinstance(built, Unbuilt):
-        return built  # checked on the instance, which the dry pass does not build
-    if is_protocol(target) and (reason := instance_conforms(built, target)) is not None:
-        raise TypeCoercionError.tag_does_not_implement(tag, dotted_name(target), reason, _spell_field_path(path))
-    return built
-
-
-def _construct_bound_tag(bound: list[Any], data: MergeDict, path: FieldPath, naming: _Naming) -> Any:
-    """Build the class a union's tag names, bound as each variant of its class binds it, the first that builds.
-
-    Several variants share the class only when they are one generic parameterized apiece
-    (``Box[int] | Box[str]``): the tag names the class, and the value picks the binding, in
-    declaration order, an ambiguity met in one ending the walk (:func:`_first_that_builds`).
-    The last binding refuses as itself.
+    Several bindings come only from a union whose variants are one generic parameterized
+    apiece (``Box[int] | Box[str]``): the tag names the class, and the value picks the binding,
+    in declaration order, an ambiguity met in one ending the walk (:func:`_first_that_builds`);
+    the last binding refuses as itself. Where *target* is a Protocol, the built instance must
+    hold its data members, which often exist only once it is built: the dry pass skips that check.
 
     Dev Notes:
         docs-dev/architecture/types/introspection.md#a-tag-binds-the-class-it-names-through-its-bases
         docs-dev/architecture/types/construction.md#an-ambiguity-met-inside-a-variant-ends-the-walk
+        docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#data-members-are-checked-on-the-built-instance
     """
+    data, naming = {k: v for k, v in data.items() if k != _defaults.CLASS_KEY}, _Naming(tag, "class key")
     built = _first_that_builds(bound[:-1], lambda candidate: _construct_named(candidate, data, path, naming), [])
-    return _construct_named(bound[-1], data, path, naming) if built is _UNION_NO_MATCH else built
+    if built is _UNION_NO_MATCH:
+        built = _construct_named(bound[-1], data, path, naming)
+    if (
+        not isinstance(built, Unbuilt)
+        and is_protocol(target)
+        and (reason := instance_conforms(built, target)) is not None
+    ):
+        raise TypeCoercionError.tag_does_not_implement(tag, dotted_name(target), reason, _spell_field_path(path))
+    return built
 
 
 def construct_named_class(

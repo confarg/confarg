@@ -2,7 +2,7 @@
 filed: 2026-10-28
 where:
   - src/confarg/_typedload/_construct.py::_construct_union_by_tag  # refuses matches from two variant classes
-  - src/confarg/_typedload/_construct.py::_construct_bound_tag  # tries one class's bindings in order
+  - src/confarg/_typedload/_construct.py::_build_tagged  # tries one class's bindings in order
   - src/confarg/_naming.py::named_variant  # types the keys below a tag by the first binding of one class
   - src/confarg/_default_layer.py::_union  # lays defaults below a tag only for exactly one binding
 effort: M  # one decision-maker for three sites that each spell the question their own way
@@ -16,14 +16,14 @@ introduced_by: [PR-5, FEAT-13]  # PR-5: a tag matching two variants is ambiguous
 # BUG-300 — A tag matching variants of two classes is refused as ambiguous
 
 A tag naming a class that two variants of a union admit is refused with `AmbiguousUnionError` when the variants are of different classes, even where both would build the very same object: `AB(A, B)` under `A | B`, or a class implementing two Protocol variants ([FEAT-57](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members)): `Buffer`, defining `read` and `write`, under `Reader | Writer`, which it satisfies without inheriting either; `tests/test_protocol_fields.py::TestContainers` pins that refusal, to be turned into a build.
-Two variants of one class are not refused: `Box[int] | Box[str]` with `{class: Box, item: 'x'}` tries `Box[int]`, which refuses `'x'`, then builds `Box[str]` (`_construct_bound_tag`).
+Two variants of one class are not refused: `Box[int] | Box[str]` with `{class: Box, item: 'x'}` tries `Box[int]`, which refuses `'x'`, then builds `Box[str]` (`_build_tagged`).
 So "several bindings" has two answers by whether the variants share a class, and the configuration has no way to pick a variant the tag names already.
 
 The question this ticket waited on was answered with the status quo ([a union offers a mapping to every variant](../../architecture/design-decisions/a-union-offers-a-mapping-to-every-variant.md#a-union-offers-a-mapping-to-every-variant)): a tag two variant classes admit is a cell to fix on its own, as below.
 
 Three sites answer which bindings a tag selects, each its own way: construction groups them by variant class and refuses two classes, `_naming.named_variant` takes the first binding of one class and none for two, and `_default_layer._union` lays defaults only for exactly one binding.
 
-Fix direction, decided while designing [FEAT-59](../features/FEAT-59-a-protocol-scalars-satisfy-reads-as-their-union.md): one decision-maker answers the distinct bindings a tag selects in a union, in declaration order, equal bindings once (`AB` from `A` and from `B` is one); construction tries them in that order and builds the first that builds, as `_construct_bound_tag` does today for one class, the naming walk types the keys by the first, as construction tries it first, and the default layer lays below exactly one.
+Fix direction, decided while designing [FEAT-59](../features/FEAT-59-a-protocol-scalars-satisfy-reads-as-their-union.md): one decision-maker answers the distinct bindings a tag selects in a union, in declaration order, equal bindings once (`AB` from `A` and from `B` is one); construction tries them in that order and builds the first that builds, as `_build_tagged` does today for one class, the naming walk types the keys by the first, as construction tries it first, and the default layer lays below exactly one.
 A tag then never raises `AmbiguousUnionError` of its own; structural matching without a tag still does, and one met building a binding still ends the walk (`_first_that_builds`, [an ambiguity met inside a variant](../../architecture/types/construction.md#an-ambiguity-met-inside-a-variant-ends-the-walk)).
 A structural implementer binds by its defaults under every Protocol variant, so its bindings are one ([a Protocol is an abstract base](../../architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into)).
 

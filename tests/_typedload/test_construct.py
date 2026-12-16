@@ -500,7 +500,7 @@ class _TypeStealTarget:
 class TestUnionTypeRefStealing:
     """A type-ref variant participates in the stealing rule, taking priority over str.
 
-    _coerce_scalar_variants delegates to the canonical scalar constructor, which builds a
+    The scalar rung delegates to the canonical scalar constructor, which builds a
     type ref, so `type` wins over str.
     """
 

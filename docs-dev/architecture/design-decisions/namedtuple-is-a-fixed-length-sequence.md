@@ -17,7 +17,7 @@ A predicate that says "this field is sequence-shaped" cannot be right for `tuple
 Precedent: `typing.NamedTuple` is documented as a tuple subclass, and every reader here reads it as one: the env channel accepts both JSON shapes for it, the adapters register its arity, `construct` builds it from a list.
 
 - The classification reaches `construct`'s union split too.
-  `--v 3 4` on `str | Point` parses greedily like `str | tuple[int, int]`; partitioned by `_is_tuple`, `_construct_union_leaf` would leave the namedtuple among the scalar leaves.
+  `--v 3 4` on `str | Point` parses greedily like `str | tuple[int, int]`; partitioned by `_is_tuple`, `_leaf_variants` would leave the namedtuple among the scalar leaves.
   The split asks `_fixed_seq_types`, and so does the arity filter it feeds, so the one function that answers "fixed arity, of which types?" answers on the way in as well ([types](../types/leaf-coercion.md#leaf-coercion)).
 - The identity reaches the negative index.
   `--pt.-1` counts from the end everywhere, as `--lang.-1` does on the plain tuple: `build()` maps an index-keyed dict through `_indexed_dict_to_positions` — the fixed tuple's own resolver, one decision-maker for "a negative key counts from the end" — an integer key (a YAML file's own parsing of a bare `-1:`) is accepted alongside its string spelling, and the registration carries the third spelling beside the name and the index, the deep fields' spellings included.
