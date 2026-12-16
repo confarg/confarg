@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from confarg._parse_cli import before_separator
+from confarg._parse_cli import _looks_like_flag, _normalize_eq_args, before_separator
 from confarg.exceptions import ConfargError
 
 if TYPE_CHECKING:
@@ -37,9 +37,6 @@ def _bare_occurrence(argv: Sequence[str], i: int) -> bool:
     Dev Notes:
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
     """
-    # Imported here: a module-level import would create a load-time import cycle.
-    from confarg._parse_cli import _looks_like_flag  # noqa: PLC0415
-
     return _looks_like_flag(argv[i]) and (i + 1 == len(argv) or _looks_like_flag(argv[i + 1]))
 
 
@@ -88,7 +85,4 @@ def spelled_flag_names(argv: Sequence[str]) -> set[str]:
     Dev Notes:
         docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
     """
-    # Imported here: a module-level import would create a load-time import cycle.
-    from confarg._parse_cli import _looks_like_flag, _normalize_eq_args  # noqa: PLC0415
-
     return {tok[2:] for tok in _normalize_eq_args(argv) if _looks_like_flag(tok)}

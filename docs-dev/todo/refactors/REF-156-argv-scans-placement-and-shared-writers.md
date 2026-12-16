@@ -11,8 +11,6 @@ effort: M
 risk: low
 impact: none
 severity: trivial
-blocked_by:
-  - REF-155
 ---
 
 # REF-156 — Argv scans, flag placement and env writers repeat themselves

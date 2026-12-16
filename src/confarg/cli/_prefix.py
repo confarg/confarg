@@ -19,10 +19,9 @@ import dataclasses
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from confarg.cli._spec import FlagSpec
 
+from confarg._parse_cli import _in_cli_prefix
 from confarg.exceptions import ConfargError
 
 #: Name under which ``populate_*`` records the prefix it registered with, so ``merge_*``
@@ -82,9 +81,6 @@ def strip_flat_prefix(flat: dict[str, Any], cli_prefix: str) -> dict[str, Any]:
 
     The bare prefix key becomes ``""``, the empty path of the scalar root.
     """
-    # Imported here: a module-level import would create a load-time import cycle.
-    from confarg._parse_cli import _in_cli_prefix  # noqa: PLC0415
-
     if not cli_prefix:
         return {k: v for k, v in flat.items() if k != PREFIX_ATTR}
     return {
@@ -92,17 +88,3 @@ def strip_flat_prefix(flat: dict[str, Any], cli_prefix: str) -> dict[str, Any]:
         for key, value in flat.items()
         if _in_cli_prefix(key, cli_prefix)
     }
-
-
-def strip_argv_prefix(argv: Sequence[str], cli_prefix: str) -> list[str]:
-    """Return *argv* with *cli_prefix* removed from its flags, dropping foreign tokens.
-
-    ``--k=v`` is normalized first, so both spellings strip alike. A flag outside the namespace
-    is dropped with its value tokens, so what remains keeps its order, which the argv scans of
-    registration and completion read. The bare ``--<prefix>`` is dropped too: a scalar root's
-    flag carries no config file and names no path below the root.
-    """
-    # Imported here: a module-level import would create a load-time import cycle.
-    from confarg._parse_cli import _strip_argv_prefix  # noqa: PLC0415
-
-    return _strip_argv_prefix(argv, cli_prefix)

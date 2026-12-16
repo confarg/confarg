@@ -25,11 +25,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from confarg._merge import MergeDict
-    from confarg._parse_cli import HostBinds
     from confarg.cli._spec import FlagSpec
 
 from confarg._defaults import _Options, _resolve_options
-from confarg._parse_cli import HostBound, _config_pairs_in, _EqValue, _looks_like_flag, before_separator
+from confarg._parse_cli import HostBinds, HostBound, _config_pairs_in, _EqValue, _looks_like_flag, before_separator
 from confarg._pipeline import below_argv, reads_environment, reads_variables
 from confarg.cli._build import build_static_flags, host_count, registered_flags
 from confarg.exceptions import ConfargError

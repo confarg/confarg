@@ -6,7 +6,7 @@ It is applied and removed at two boundaries, and nothing in between knows about 
 | Boundary | Direction | Function |
 |---|---|---|
 | `populate_*` | out | `_prefix.apply_prefix` renames every `FlagSpec` |
-| `merge_*` | in | vanilla's loop strips it from argv itself (`_parse_cli._strip_cli_prefix`, skipping the host's flags outside it); `_prefix.strip_flat_prefix` and `_prefix.strip_argv_prefix` for the argv check |
+| `merge_*` | in | vanilla's loop strips it from argv itself (`_parse_cli._strip_cli_prefix`, skipping the host's flags outside it); `_prefix.strip_flat_prefix` and `_parse_cli.strip_argv_prefix` for the argv check |
 
 That works because `FlagSpec.name` carries no `--` and each adapter builds its flag string at exactly one site, while the flat parse result is keyed by that same dotted name. argv must be stripped too, not parameterised: the registration and completion scans resolve dotted paths against the target type, which knows nothing of the prefix.
 The strippers are lenient, as the loop's `host_parsed` mode is (a flag outside the prefix is the host's, not a typo), and they drop a foreign flag together with its values, so the left-to-right order the scans depend on survives.

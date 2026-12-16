@@ -71,6 +71,7 @@ from confarg._parse_cli import (
     _write_append,
     detect_force_cast,
 )
+from confarg._typed_merge import merge_root
 from confarg._typedload._coerce import _try_coerce
 from confarg._types import (
     _is_struct,
@@ -414,7 +415,7 @@ def _apply_env_cast(  # noqa: PLR0913, PLR0917  # root and nested placement need
     if path:
         _open_callable_shorthand(data, path, walk_target, named)
         _restart_restated_node(data, path, walk_target)
-        _set_nested(data, path, decoded, _typed_root(walk_target))
+        _set_nested(data, path, decoded, merge_root(walk_target))
     elif root_cast_folds(kind, decoded, orig_key):
         root_json.append(decoded)
     else:
@@ -596,7 +597,7 @@ def _env_namings(
         docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key
     """
     named: MergeDict = {}
-    view = MergedNaming(below, named, _typed_root(walk_target))
+    view = MergedNaming(below, named, merge_root(walk_target))
     words = {w.lower() for w in OPENERS}
     for _, orig_key, key, parts, value in sorted(variables):
         if not key or _is_env_append(parts):
@@ -706,7 +707,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
     data: MergeDict = {}
     root_json: list[MergeDict] = []  # objects from a root-level `json` cast, folded in below fields
     kind = _root_kind(target)
-    root_at = _typed_root(target)  # where a root set whole is written, as the real target types it
+    root_at = merge_root(target)  # where a root set whole is written, as the real target types it
     # Paths resolve against the locals-grafted target, as a flag's do; root classification keeps `target`.
     walk_target = _walk_target(target, _locals_keys(target))
 
@@ -717,7 +718,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
             continue  # a file pointer: _env_config_pointers read it, and the pipeline mounted it
         variables.append((_env_order(parts, key, walk_target), orig_key, key, parts, value))
 
-    at = _typed_root(walk_target)
+    at = merge_root(walk_target)
     lower = below or {}
     named = MergedNaming(lower, _env_namings(variables, walk_target, lower), at)
     # The environment has no typing order, so it is given one: the broader variable first.
@@ -774,10 +775,3 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
         _store_env_value(path, ft, value, data, orig_key, at)
 
     return fold_root_json(data, root_json, root_at)
-
-
-def _typed_root(target: Any) -> MergeAt:
-    """Return where the merge stands at the root of a configuration of type *target*, as the pipeline types it."""
-    from confarg._typed_merge import merge_root  # noqa: PLC0415  # import cycle: it walks types with _parse_cli
-
-    return merge_root(target)

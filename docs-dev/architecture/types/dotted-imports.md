@@ -136,7 +136,7 @@ The three refusals of a class path read alike wherever the path stands, each mes
 
 The wording is the `type` field's: its factories live on `TypeCoercionError` and carry the reason a union's line gives ([construction](construction.md#a-union-refusal-names-each-variants-reason)), and `'mypackage.MyClass'` is the example the class flag's help gives and the shortest published path `dump()` writes ([above](#a-path-names-the-module-that-publishes-the-object)).
 
-The pre-readers that import a tag before construction (`_tags._tag_named_struct`, `_tags.import_tagged_classes`) leave every failure to it, a tag that is no string included.
+The pre-readers that import a tag before construction (`_naming._tag_named_struct`, `_tags.import_tagged_classes`) leave every failure to it, a tag that is no string included.
 
 ### A path naming the running script imports a copy
 

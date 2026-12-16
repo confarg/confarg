@@ -18,13 +18,13 @@ from uuid import UUID
 import pytest
 
 from confarg import _tags
+from confarg._naming import class_named
 from confarg._parse_cli import _config_pairs_in
 from confarg._tags import (
     _partial_config_from_argv,
     _tags_from_argv,
     _tags_from_config,
     argv_key_values,
-    class_named,
     collect_tags,
     config_positions,
     import_tagged_classes,
@@ -582,7 +582,7 @@ class TestATagReaderLetsAnExhaustedStackThrough:
 
     def test_class_named(self, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]) -> None:
         """The reader registration asks which class a tag names."""
-        monkeypatch.setattr(_tags, "_import_dotted", raiser(error))
+        monkeypatch.setattr("confarg._naming._import_dotted", raiser(error))
         with pytest.raises(error):
             class_named("wave.Wave_read")
 

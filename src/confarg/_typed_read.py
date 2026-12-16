@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, cast
 from confarg import _defaults
 from confarg._callable import _COMPUTATION_OPENERS
 from confarg._merge import ListOp, _is_pin_dict
-from confarg._tags import class_named
+from confarg._naming import class_named
 from confarg._typed_merge import TypedAt, merge_root
 from confarg._typedload._coerce import _certain_leaf, _coerce_leaf, _is_registered_leaf, read_as_object
 from confarg._typedload._construct import _float_matches_value, _int_matches_value, construct, read_union_leaf

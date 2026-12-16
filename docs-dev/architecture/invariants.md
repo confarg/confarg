@@ -133,7 +133,7 @@ Every name of the code the table spells is checked against `src/confarg` by `uv 
 | "how many positional tokens, of which types?" | `_types._fixed_seq_types` |
 | "is this variant sequence-shaped?" | `_types._is_seq_variant` |
 | "which class does a class tag name?" | `_callable._import_class_by_path` — for every class tag and a `type` / `type[X]` field's text; text only, a path naming nothing a `TypeCoercionError`, a module that fails a `SymbolImportError` ([types](types/dotted-imports.md#a-tag-is-a-dotted-path)) |
-| "which struct does a class tag name, if any?" | `_tags._tag_named_struct` — the default layer choosing whose defaults lie below a tagged node |
+| "which struct does a class tag name, if any?" | `_naming._tag_named_struct` — the default layer choosing whose defaults lie below a tagged node |
 | "which flat tagged-leaf flags (`--<leaf>.class`, `--<leaf>.<param>`) does argv spell?" | `cli._build._collect_leaf_tag_argv_specs`, accepting exactly what `_parse_cli._resolve_field_type` accepts |
 | "is this segment the class key, reached by the walk's fallback?" | `_parse_cli._names_class_key_by_fallback` — the walk asked with and without its tag rule |
 | "does the walk answer this struct member from the subclasses?" | `_types._answered_by_subclasses` — only a name the struct does not declare; a declared field keeps its own annotation however a subclass overrides it. `_types._struct_member_type` composes it with the subclasses' answer, and `_types._base_declares_path` is its form for a flag's path |
@@ -266,7 +266,7 @@ The adapters' CLI channel is vanilla's loop over argv and nothing else: a rule t
 - Only graft the names `_locals_keys` returns ([locals](locals.md#walk-target-graft)).
 - `_strip_locals` must not mutate its input ([locals](locals.md#stripping)).
 - The default layer's untouched defaults are taken out after resolution and before construction (`_default_layer.drop_untouched`): construction alone applies them, as the class's own objects, so none is ever built through `construct()` ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#untouched-defaults-are-taken-out-again)).
-- `cli/_build.py` imports `_parse_cli` lazily (import cycle) and never imports argparse ([CLI adapters](cli-adapters/flag-model.md#framework-neutral-flag-model)).
+- `cli/_build.py` never imports argparse, and no module outside `confarg.cli` imports `confarg.cli`, so the adapters' modules import `_parse_cli` at module level ([CLI adapters](cli-adapters/flag-model.md#framework-neutral-flag-model)).
 - `cli/_clicklike/` imports neither click nor typer, so importing one adapter does not drag the other's dependency in ([CLI adapters](cli-adapters/clicklike-seam.md#the-clicklike-seam)).
 - Anything the click and typer adapters both need lives in `cli/_clicklike/`, parameterised by the classes the two frameworks spell differently — never duplicated into both packages ([CLI adapters](cli-adapters/clicklike-seam.md#the-clicklike-seam)).
 - Completion and dynamic flag registration never raise ([CLI adapters](cli-adapters/completion.md#completion)).
