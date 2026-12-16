@@ -126,6 +126,7 @@ Rejected:
 
 A YAML or JSON mapping writing one key twice is refused where it is parsed, naming the key and where it stands: `s: a` then `s: b` is `Cannot read c.yaml: key 's' is written twice in one mapping, at lines 1 and 2.`, and `{"d": {"host": "a", "host": "b"}}` is `Cannot read c.json: key 'host' is written twice in the object at 'd'.` It is the parsers' half of [one value holds each key once](#one-value-holds-each-key-once): a parser building a dict keeps one value of a key written twice, so construction never sees the other.
 tomllib refuses it in TOML, and a CSV header naming a column twice is refused too.
+JSON and YAML share the refusal (`ConfargError.key_written_twice`) but not the search for the key: JSON's decoder hands over an object's pairs as text with no position, while YAML's keys are nodes compared as the dict will build them, with a line each, `<<` and aliases among them.
 
 What counts is what a dict would drop:
 

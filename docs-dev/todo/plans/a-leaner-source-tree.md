@@ -61,8 +61,8 @@ The suite, the differential suite and the console blocks stay green after it, an
    Measured at none: the walks that read positions already share `_fixed_position`, and the two pairs left, serialization and the CLI's static flags, produce different output for each kind.
 4. REF-153: inline the message factories that have a single call site, then fold the family of construction refusals into a few builders.
    236 lines.
-5. REF-154: the three formats share one refusal of a key written twice.
-   About 15 lines.
+5. REF-154: JSON and YAML share one refusal of a key written twice, tomllib refusing its own, and each detects the duplicate in one pass.
+   12 lines.
 6. REF-155: the argv lexing and path-walk helpers move to a leaf module, which ends the import cycle through the CLI parser.
    40 to 60 lines.
 7. REF-156: one iterator over argv flags, one placement value in the static flag walk, and writers shared between the env and CLI parsers.
@@ -77,7 +77,7 @@ The suite, the differential suite and the console blocks stay green after it, an
 Steps 1 and 2 come first because they set the shape the later walks follow.
 Step 7 needs step 6.
 The sweep comes last because every earlier step moves its input.
-Before the sweep, the steps add up to 661 to 731 lines.
+Before the sweep, the steps add up to 658 to 728 lines.
 
 ## Rejected
 

@@ -203,27 +203,17 @@ def _refuse_yaml_key_written_twice(node: Any, construct: Callable[[Any], Any], l
         return
     checked.add(node)
     seen: dict[Any, tuple[Any, Any]] = {}  # each key as built, and the node spelling it
-    merge_key = None
     for key_node, _ in node.value:
-        if key_node.tag == _YAML_MERGE_TAG:
-            if merge_key is not None:
-                raise _yaml_key_written_twice((merge_key.value, merge_key), (key_node.value, key_node), loc)
-            merge_key = key_node
-            continue
-        key = construct(key_node)
+        # ``<<`` is entered under its tag in a tuple, which no key the safe loader builds can equal.
+        merging = key_node.tag == _YAML_MERGE_TAG
+        key = key_node.value if merging else construct(key_node)
         try:
-            first = seen.get(key)
+            first = seen.setdefault((key_node.tag,) if merging else key, entry := (key, key_node))
         except TypeError:  # unhashable
             continue
-        if first is not None:
-            raise _yaml_key_written_twice(first, (key, key_node), loc)
-        seen[key] = (key, key_node)
-
-
-def _yaml_key_written_twice(first: tuple[Any, Any], second: tuple[Any, Any], loc: str) -> ConfargError:
-    """Return the refusal of two keys, each as built and the node spelling it, in the document's order."""
-    lines = (first[1].start_mark.line + 1, second[1].start_mark.line + 1)
-    return InvalidConfigFileError.key_written_twice(f"read {loc}", (first[0], second[0]), lines=lines)
+        if first is not entry:  # setdefault hands back the pair stored when the key was first written
+            action, lines = f"read {loc}", (first[1].start_mark.line + 1, key_node.start_mark.line + 1)
+            raise InvalidConfigFileError.key_written_twice(action, (first[0], key), lines=lines)
 
 
 def _load_json_item(data: bytes, loc: str, _copies: Copies) -> Any:
