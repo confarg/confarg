@@ -139,7 +139,7 @@ An include inside such a document is anchored at its own root the same way, by i
 
 A bare reference at the very root of such a document, one that is a single string (`'${x}-tail'` appended to a list of strings), has no dot run to climb: zero dots is no anchor, and one is the list.
 What it names, the key `x` of the string being computed, is nothing in any case: mounted at a field, the same document reads its own value, a cycle resolution refuses.
-So the rewrite refuses the one reference it cannot anchor, at load, as the clamp refuses a run it cannot keep inside the document (`MissingReferenceError.unanchorable`), pointing at `::x`.
+So the rewrite refuses the one reference it cannot anchor, at load, as the clamp refuses a run it cannot keep inside the document (`_DotRunPrefixer.visit_Name`), pointing at `::x`.
 
 Left unprefixed, the bare references would read the configuration root: an appended fragment's `${foo}` would read the root's `foo`, silently, or miss, and its `${locals.n}` would find no namespace.
 Prefixed through the op's key, an include below a file's op would read `${items['__append__'][0].foo}`, a path no data holds.

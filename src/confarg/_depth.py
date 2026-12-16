@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from confarg import _defaults
 from confarg._listops import ListOp
-from confarg.exceptions import ConfargError
+from confarg.exceptions import ConfargError, _spell_long_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -57,10 +57,11 @@ class Copies:
     ) -> None:
         """Count *copied* more positions, refusing them instead when they are more than are left.
 
-        The refusal is ``error.too_many_copies``, built only when raised: *action* says what was
-        being done, as for :func:`refuse_overflow`, *path* or *line* where the bound was crossed,
-        and *crossed_at* how many of the *copied* positions had been counted there, all of
-        them when omitted.
+        The refusal is of the class *error*: *action* says what was being done, as for
+        :func:`refuse_overflow`, *path*, the position of the copy, or *line*, for a YAML merge key,
+        merged before any position is known, where the bound was crossed, neither for a document
+        read again at the configuration root; *crossed_at* says how many of the *copied* positions
+        had been counted there, all of them when omitted.
 
         Raises:
             ConfargError: Of the class *error*, if *copied* is more than :attr:`left`.
@@ -70,7 +71,9 @@ class Copies:
         """
         if copied > self.left:
             count = self.spent + (copied if crossed_at is None else crossed_at)
-            raise error.too_many_copies(action, MAX_COPIED, count, path, line=line)
+            where = f", at '{_spell_long_path(path)}'" if path else f", at line {line}" if line is not None else ""
+            msg = f"Cannot {action}: it copies more than {MAX_COPIED} positions{where} ({count} copied)."
+            raise error(msg)
         self.spent += copied
 
 

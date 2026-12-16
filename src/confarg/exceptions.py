@@ -23,14 +23,6 @@ if TYPE_CHECKING:
 _SHOWN_DIGITS = 20
 
 
-def _locals_file_flag(config_flag: str, locals_key: str) -> str | None:
-    """Return the ``--<config_flag>.<locals_key> FILE`` flag, or None when there is no flag.
-
-    ``config_flag=""`` suppresses the config-file flag, and then no message may offer it.
-    """
-    return f"--{config_flag}.{locals_key} FILE" if config_flag else None
-
-
 FieldPath = tuple[str | int, ...]
 """A position below the target, one segment per step: a field or dict key by name, a sequence element by index."""
 
@@ -77,18 +69,6 @@ def var_keyword_hint(subject: str, var: str, name: str) -> str:
     return f" {subject} takes other keywords under {var!r}: {{{var}: {{{name}: <value>}}}}."
 
 
-def _class_path_where(path: str, key: str | None) -> str:
-    """Return where a dotted class path stands: ``from the 'class' key at 'db'`` for *key*'s value, else ``at 't'``.
-
-    The subject of every refusal of a class path's reader, which says what it read the path
-    from: the class key, or a ``type`` field's value (*key* None).
-
-    Dev Notes:
-        docs-dev/architecture/types/dotted-imports.md#one-reader-one-wording
-    """
-    return f"from the {key!r} key at {_spelled_where(path)}" if key else f"at {_spelled_where(path)}"
-
-
 def _spell_long_path(path: FieldPath) -> str:
     """Spell *path* as :func:`_spell_field_path` does, its middle elided once it runs past eight segments.
 
@@ -103,6 +83,9 @@ def _spell_long_path(path: FieldPath) -> str:
 
 #: The remedy for a field whose ``None`` a channel spells as a none word.
 _NONE_REMEDY = "To set this field to None, pass 'none' or 'null'."
+
+#: What :meth:`TypeCoercionError.cannot_construct` is given for a refusal that says more than the value's shape.
+_NOT_PLAIN: Any = object()
 
 
 def _append_none_remedy(message: str) -> str:
@@ -193,18 +176,6 @@ def _no_element(segment: str, sequence: str) -> str:
         docs-dev/architecture/cli-parsing/collection-patches.md#a-segment-below-a-sequence-is-an-index
     """
     return f"segment {segment!r} names no element of '{sequence}'"
-
-
-def _no_class_picked(why: str, call: str) -> str:
-    """Return why a class tag picks no class where *why* says the type is not built from keys, and what does.
-
-    Dev Notes:
-        docs-dev/architecture/types/construction.md#a-tag-no-variant-takes
-    """
-    return (
-        f"The {_defaults.CLASS_KEY!r} key picks the class to build from the keys beside it, and {why}."
-        f" A '{call}:' spec computes a value the field's type accepts."
-    )
 
 
 def _field_not_found(path: str) -> str:
@@ -358,18 +329,6 @@ class ConfargError(Exception):
         return type(self)(_append_none_remedy(str(self)))
 
     @classmethod
-    def typeddict_key_is_no_name(cls, typeddict: str, key: str) -> ConfargError:
-        """Return the refusal to read the TypedDict *typeddict*, which declares *key*, no Python name or a keyword.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-key-is-a-python-name
-        """
-        return cls(
-            f"TypedDict {typeddict} declares the key {key!r}, which confarg cannot read:"
-            " a TypedDict's keys are read as a struct's members, which are Python names and no keyword.",
-        )
-
-    @classmethod
     def missing_value(cls, token: str, usage: tuple[str, ...] = (_defaults.VALUE_PLACEHOLDER,)) -> ConfargError:
         """Return the error for a value-taking flag that argv left without its value.
 
@@ -397,114 +356,29 @@ class ConfargError(Exception):
         return cls(f"Missing file path after {flag}. Usage: {flag} /path/to/config.yaml")
 
     @classmethod
-    def unresolved_expression(cls, path: FieldPath, expression: str) -> ConfargError:
-        """Return the error for a ``${...}`` that ``from_dict()``, which evaluates nothing, met at *path*.
+    def keys_written_alike(
+        cls,
+        first: Any,
+        second: Any,
+        written: Any,
+        path: str,
+        fmt: str | None = None,
+    ) -> ConfargError:
+        """Return the error for two keys of the dict at *path* written as one key, *written*.
 
-        *path* is the value's position in the data, ``()`` for a root set whole.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-configuration-dict-is-spelled-for-resolution.md#a-configuration-dict-is-spelled-for-resolution
-        """
-        where = f"The value at '{_spell_field_path(path)}'" if path else "The root value"
-        return cls(
-            f"{where} holds the expression {expression}, which from_dict() does not resolve:"
-            " build() resolves it, or pass the dict through resolve() first.",
-        )
-
-    @classmethod
-    def root_cast_not_object(cls, flag: str, value: Any) -> ConfargError:
-        """Return an error for a whole-configuration JSON cast that decoded to a non-mapping.
-
-        One wording for ``--json`` and ``<PREFIX>_JSON``, which differ only in *flag*.
-        *value* is decoded JSON, never a channel token, so ``type()`` names it.
-        """
-        return cls(f"{flag} for a structured target must be a JSON object, got {type(value).__name__}.")
-
-    @classmethod
-    def reserved_data_key(cls, key: str, path: str) -> ConfargError:
-        """Return the error for a dict key ``dump()`` would write that a file reads as its own.
-
-        *path* is the key's construction path, spelled; the key ends it.
-
-        Dev Notes:
-            docs-dev/architecture/config-files/reserved-keys.md#reserved-file-only-keys
-        """
-        return cls(
-            f"Cannot dump the key {key!r} at {_spelled_where(path)}: confarg reserves it, so a configuration file"
-            " would read it as its own rather than as data.",
-        )
-
-    @classmethod
-    def unwritable_value(cls, value: Any, path: str, fmt: str) -> ConfargError:
-        """Return the error for a value at *path* that a file of format *fmt* does not hold.
-
-        *value* is what ``dump()`` wrote, never a channel token. TOML holding no null, a
-        ``None`` names the formats that do.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-written-file-holds-what-its-reader-reads-back.md#a-written-file-holds-what-its-reader-reads-back
-        """
-        if value is None:
-            return cls(
-                f"Cannot write None at {_spelled_where(path)} to {fmt}, which has no null."
-                " A YAML or a JSON file holds it.",
-            )
-        name = type(value).__name__
-        return cls(f"Cannot write the {name} at {_spelled_where(path)} to {fmt}: a {fmt} file holds no {name}.")
-
-    @classmethod
-    def unwritable_key(cls, key: Any, path: str, fmt: str) -> ConfargError:
-        """Return the error for a dict key at *path* that has no spelling a file of format *fmt* reads back.
+        ``dump()`` writes them so, or, given *fmt*, a file of that format, which a YAML file then
+        offers to hold both.
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-written-file-holds-what-its-reader-reads-back.md#a-key-is-written-as-the-text-it-is-met-by
         """
-        return cls(f"Cannot write the key {key!r} at {_spelled_where(path)} to {fmt}: no {fmt} key reads back as it.")
-
-    @classmethod
-    def keys_written_alike(cls, first: Any, second: Any, text: str, path: str, fmt: str) -> ConfargError:
-        """Return the error for two keys of the dict at *path* that a file of format *fmt* writes as one *text*.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-written-file-holds-what-its-reader-reads-back.md#a-key-is-written-as-the-text-it-is-met-by
-        """
-        holds_both = "" if fmt == "YAML" else " A YAML file holds both."
+        action = "serialize" if fmt is None else "write"
+        to = "" if fmt is None else f" to {fmt}"
+        holds_both = "" if fmt in {None, "YAML"} else " A YAML file holds both."
         return cls(
-            f"Cannot write the keys {first!r} and {second!r} at {_spelled_where(path)} to {fmt}:"
-            f" both are written {text!r}.{holds_both}",
+            f"Cannot {action} the keys {first!r} and {second!r} at {_spelled_where(path)}{to}:"
+            f" both are written {written!r}.{holds_both}",
         )
-
-    @classmethod
-    def keys_serialized_alike(cls, first: Any, second: Any, written: Any, path: str) -> ConfargError:
-        """Return the error for two keys of the dict at *path* that ``dump()`` writes as one key, *written*.
-
-        Dev Notes:
-            docs-dev/architecture/types/serialization.md#two-keys-written-as-one-are-refused
-        """
-        return cls(
-            f"Cannot serialize the keys {first!r} and {second!r} at {_spelled_where(path)}:"
-            f" both are written {written!r}.",
-        )
-
-    @classmethod
-    def include_siblings_need_a_dict(cls, include_key: str, included: Any) -> ConfargError:
-        """Return an error for sibling keys beside an include that produced a non-mapping."""
-        return cls(
-            f"{include_key} produced {type(included).__name__} but sibling keys are"
-            f" also present; can only merge sibling keys into a dict include",
-        )
-
-    @classmethod
-    def no_such_mount_point(cls, spelling: str, owner: str, valid: Sequence[str] | None) -> ConfargError:
-        """Return the error for a mount flag whose subpath names no field of the target.
-
-        One wording on argv and in the environment, which differ only in *spelling*:
-        ``--config.dbb``, ``CONFARG_CONFIG__DBB``. *valid* lists the field names the subpath
-        could have named, or ``None`` when the node it descends to holds none.
-        """
-        if valid is None:
-            return cls(f"{spelling} names no field of {owner} to mount a config file at: it holds no nested fields.")
-        return cls(f"{spelling} names no field of {owner} to mount a config file at. Valid fields: {list(valid)}.")
 
     @classmethod
     def append_names_no_field(cls, subject: str, remedy: str) -> ConfargError:
@@ -516,18 +390,6 @@ class ConfargError(Exception):
         (``--config.fieldname+ /path/to/file``).
         """
         return cls(f"{subject} requires a field path to append to. Use {remedy}.")
-
-    @classmethod
-    def mount_below_a_value_root(cls, spelling: str, owner: str, root_key: str) -> ConfargError:
-        """Return the error for a mount flag whose subpath reaches into a non-struct root's value.
-
-        Such a root is set whole, from *root_key*, so no subpath of it is a mount point,
-        whatever its type would hold there.
-        """
-        return cls(
-            f"{spelling} mounts a config file below the {owner} root, which is set whole: "
-            f"write its value under {root_key!r} in a root config file instead.",
-        )
 
     @classmethod
     def reserved_key(cls, spelling: str, key: str) -> ConfargError:
@@ -574,28 +436,6 @@ class ConfargError(Exception):
         return cls(f"{message}, at '{_spell_long_path(path)}' ({len(path)} levels).")
 
     @classmethod
-    def too_many_copies(
-        cls,
-        action: str,
-        bound: int,
-        copied: int,
-        path: FieldPath | None = None,
-        *,
-        line: int | None = None,
-    ) -> ConfargError:
-        """Return the error for a configuration copying more than *bound* positions, *copied* where it crossed.
-
-        The crossing is named by *path*, the position of the copy, or by *line* for a YAML merge
-        key, merged before any position is known; by neither for a document read again at the
-        configuration root. Called on a subclass, it returns that subclass.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#the-refusal
-        """
-        where = f", at '{_spell_long_path(path)}'" if path else f", at line {line}" if line is not None else ""
-        return cls(f"Cannot {action}: it copies more than {bound} positions{where} ({copied} copied).")
-
-    @classmethod
     def key_written_twice(
         cls,
         action: str,
@@ -636,29 +476,6 @@ class ConfargError(Exception):
         """
         held = f"'{_spell_long_path(holder)}'" if holder else "the configuration root"
         return cls(f"Cannot {action}: '{_spell_long_path(path)}' holds {held}, a value that contains itself.")
-
-    @classmethod
-    def call_never_ends(cls, action: str, cycle: Sequence[str], spec: Any) -> ConfargError:
-        """Return the error for a call whose value is *spec*, a call already made at its node.
-
-        *cycle* spells the targets the calls go round, from the one *spec* calls again back to it.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-configuration-nests-at-most-64-levels.md#a-chain-of-calls-is-bounded-on-its-own
-        """
-        return cls(f"Cannot {action}: {cycle[-2]} returns {spec!r}, a call already made there ({' -> '.join(cycle)}).")
-
-    @classmethod
-    def calls_too_deep(cls, action: str, targets: Sequence[str], depth: int, bound: int) -> ConfargError:
-        """Return the error for a chain of calls, *targets* in order, at a node *depth* levels deep, past *bound*.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-configuration-nests-at-most-64-levels.md#a-chain-of-calls-is-bounded-on-its-own
-        """
-        return cls(
-            f"Cannot {action}: each call returns another, {len(targets)} calls from {targets[0]} to {targets[-1]},"
-            f" which with the node's depth of {depth} nest deeper than {bound} levels.",
-        )
 
     @classmethod
     def callable_not_spelled(cls, value: Any, reason: str) -> ConfargError:
@@ -760,17 +577,6 @@ class SymbolImportError(ConfargError):
     a value's type.
     """
 
-    @classmethod
-    def class_import_failed(cls, name: str, path: str, cause: str, *, key: str | None = None) -> SymbolImportError:
-        """Return the error for the dotted class path *name*, a module on which fails while imported, as *cause* says.
-
-        *key* is as for :meth:`TypeCoercionError.class_not_found`.
-
-        Dev Notes:
-            docs-dev/architecture/types/dotted-imports.md#one-reader-one-wording
-        """
-        return cls(f"Cannot import class {name!r} {_class_path_where(path, key)}: {cause}")
-
 
 class SymbolNotFoundError(SymbolImportError):
     """Raised when nothing answers to a dotted import path: no such module or attribute, or no path at all.
@@ -788,115 +594,64 @@ class TypeCoercionError(ConfargError):
     """Raised when a value cannot be coerced to the target type."""
 
     @classmethod
-    def cannot_coerce(
+    def cannot_coerce(  # noqa: PLR0913  # the value refused, where, and what the type says of it
         cls,
         src: str,
         value: Any,
         tp: str,
         path: str,
         *,
-        none_sentinel: bool = False,
-    ) -> TypeCoercionError:
-        """Return an error for a value that cannot be coerced to the target type.
-
-        *none_sentinel* appends the remedy for a union field whose ``None`` a channel spells
-        as a none word, offered only when *value* is a token and the union counts ``None``
-        among its variants: anywhere else the remedy would ask for the value just refused.
-        """
-        msg = f"Cannot coerce {src} {value!r} to {tp} at {_spelled_where(path)}"
-        return cls._refusal(_append_none_remedy(msg) if none_sentinel else msg, plain=(path, value))
-
-    @classmethod
-    def cannot_coerce_to_union(  # noqa: PLR0913  # cannot_coerce's arguments, and the variants' reasons
-        cls,
-        src: str,
-        value: Any,
-        tp: str,
-        path: str,
-        *,
+        hint: str | None = None,
         reasons: Sequence[tuple[str, str]] = (),
         none_sentinel: bool = False,
     ) -> TypeCoercionError:
-        """Return :meth:`cannot_coerce`'s error for a union, each of its variants' *reasons* on a line of its own.
+        """Return the refusal to coerce *value*, of the type *src* spells, to the type *tp* spells at *path*.
 
-        *reasons* pairs a variant, as spelled, with the reason it refused the value, which the
-        caller keeps only where it says more than this line (:func:`_variant_reason`). With
-        none, the refusal is :meth:`cannot_coerce`'s one line; with some, the none remedy
-        closes the lines, on one of its own.
+        *hint* is what the type reads, given after a colon and as the reason a union gives for
+        the refusal; with none, the refusal says only that the value is no *tp*. A union *tp*
+        passes *reasons* instead, pairing a variant, as spelled, with the reason it refused the
+        value, which the caller keeps only where it says more than this line
+        (:func:`_variant_reason`); each goes on a line of its own. *none_sentinel* appends the
+        remedy for a union field whose ``None`` a channel spells as a none word, offered only
+        when *value* is a token and the union counts ``None`` among its variants: anywhere else
+        the remedy would ask for the value just refused. After *reasons*, it closes the lines,
+        on one of its own. *hint* is given alone: a refusal with one says neither of the others.
 
         Dev Notes:
             docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
         """
-        if not reasons:
-            return cls.cannot_coerce(src, value, tp, path, none_sentinel=none_sentinel)
-        lines = [f"{cls.cannot_coerce(src, value, tp, path)}:"]
-        lines += [f"  {variant}: {reason}".replace("\n", "\n    ") for variant, reason in reasons]
-        if none_sentinel:
-            lines.append(_NONE_REMEDY)
-        return cls("\n".join(lines))
+        message = f"Cannot coerce {src} {value!r} to {tp} at {_spelled_where(path)}"
+        if hint is not None:
+            return cls._refusal(f"{message}: {hint}", reason=(path, hint))
+        if reasons:
+            lines = [f"{message}:", *(f"  {variant}: {reason}".replace("\n", "\n    ") for variant, reason in reasons)]
+            return cls("\n".join([*lines, _NONE_REMEDY] if none_sentinel else lines))
+        return cls._refusal(_append_none_remedy(message) if none_sentinel else message, plain=(path, value))
 
     @classmethod
-    def subclass_refuses(cls, name: str, builtin: str, path: str, reason: str) -> TypeCoercionError:
-        """Return the error for the subclass *name* of *builtin*, whose constructor takes no such value."""
-        return cls(
-            f"{name} at {_spelled_where(path)} does not take a value of type {builtin}: {reason};"
-            f" confarg.register_leaf_type({name}, ...) reads it another way",
-        )
+    def cannot_construct(cls, what: str, path: str, why: str, *, plain: Any = _NOT_PLAIN) -> TypeCoercionError:
+        """Return the refusal to build *what*, as spelled, at *path*, *why* saying what in the value it cannot build.
 
-    @classmethod
-    def forbidden_literal_member(cls, literal: str, member: Any, path: str) -> TypeCoercionError:
-        """Return the error for a ``Literal`` holding *member*, which PEP 586 forbids, *literal* spelling it whole."""
-        return cls(
-            f"Invalid annotation {literal} at {_spelled_where(path)}:"
-            f" its member {member!r} is of type {type(member).__name__};"
-            " a Literal member is an int, str, bytes, bool, Enum member or None (PEP 586)",
-        )
+        Every construction refusal of a value's shape or members, differing only in *why*,
+        which is the reason a union gives for it. Where *why* says only that the value, given as
+        *plain*, is of no shape *what* takes, its type, its length or its keys, the union gives
+        no reason for it.
 
-    @classmethod
-    def cannot_coerce_because(cls, src: str, value: Any, tp: str, path: str, hint: str) -> TypeCoercionError:
-        """Return :meth:`cannot_coerce`'s error followed by *hint*, what the type reads, after a colon."""
-        return cls._refusal(f"{cls.cannot_coerce(src, value, tp, path)}: {hint}", reason=(path, hint))
+        Dev Notes:
+            docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
+        """
+        message = f"Cannot construct {what} at {_spelled_where(path)}: {why}"
+        if plain is _NOT_PLAIN:
+            return cls._refusal(message, reason=(path, why))
+        return cls._refusal(message, plain=(path, plain))
 
     @classmethod
     def wrong_shape(cls, src: str, value: Any, what: str, accepted: str, path: str) -> TypeCoercionError:
-        """Return the error for raw data no constructor of *what* accepts on shape.
+        """Return the error for raw data no constructor of *what* accepts on shape, *accepted* the shapes it takes.
 
-        Every shape refusal in construction, differing only in *what* is being built and the
-        *accepted* shapes. *src* is the value's type as text (``_src_type(value)``).
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/messages-live-on-exceptions.md#a-user-facing-message-lives-on-the-exception-that-raises-it
+        *src* is the value's type as text (``_src_type(value)``).
         """
-        message = f"Cannot construct {what} at {_spelled_where(path)}: expected {accepted}, got {src} {value!r}"
-        return cls._refusal(message, plain=(path, value))
-
-    @classmethod
-    def no_instance_of(cls, what: str, src: str, value: Any, path: str) -> TypeCoercionError:
-        """Return the error for a value that is neither a dict nor an instance of the struct *what*.
-
-        A struct node takes an instance of its class or a dict of its fields, so the message
-        names both; *src* is the value's type as text, as for :meth:`wrong_shape`.
-
-        Dev Notes:
-            docs-dev/architecture/types/construction.md#a-built-instance-is-taken-as-it-is
-        """
-        message = (
-            f"Cannot construct {what} at {_spelled_where(path)}: got {src} {value!r}, which is no {what};"
-            f" an instance of {what}, or a dict of its fields, builds one."
-        )
-        return cls._refusal(message, plain=(path, value))
-
-    @classmethod
-    def unheld_member(cls, what: str, path: str, member_path: str, value: Any, member_type: str) -> TypeCoercionError:
-        """Return the error for an instance of the generic struct *what* holding *value*, no *member_type*, at a member.
-
-        Dev Notes:
-            docs-dev/architecture/types/construction.md#a-built-instance-is-taken-as-it-is
-        """
-        return cls(
-            f"Cannot construct {what} at {_spelled_where(path)}:"
-            f" it holds {value!r} at '{member_path}', which is no {member_type}.",
-        )
+        return cls.cannot_construct(what, path, f"expected {accepted}, got {src} {value!r}", plain=value)
 
     @classmethod
     def wrong_length(cls, what: str, path: str, expected: int, value: Sequence[Any]) -> TypeCoercionError:
@@ -910,8 +665,7 @@ class TypeCoercionError(ConfargError):
             docs-dev/architecture/design-decisions/messages-live-on-exceptions.md#a-user-facing-message-lives-on-the-exception-that-raises-it
             docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
         """
-        message = f"Cannot construct {what} at {_spelled_where(path)}: expected {expected} elements, got {len(value)}"
-        return cls._refusal(message, plain=(path, value))
+        return cls.cannot_construct(what, path, f"expected {expected} elements, got {len(value)}", plain=value)
 
     @classmethod
     def keys_not_indices(cls, what: str, path: str, value: Any) -> TypeCoercionError:
@@ -923,25 +677,7 @@ class TypeCoercionError(ConfargError):
             docs-dev/architecture/design-decisions/messages-live-on-exceptions.md#a-user-facing-message-lives-on-the-exception-that-raises-it
             docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
         """
-        return cls._refusal(
-            f"Cannot construct {what} at {_spelled_where(path)}: dict keys must be integer indices",
-            plain=(path, value),
-        )
-
-    @classmethod
-    def keys_read_as_one(cls, what: str, path: str, keys: list[Any], reading: str) -> TypeCoercionError:
-        """Return the error for a value of *what* holding *keys*, two or more, that it reads as one key.
-
-        *reading* says what each of them is to the type (``read as the key 0``, ``name the field
-        x``); every key is listed by its ``repr``, in the value's order, so the text ``'0'`` and
-        the integer ``0`` read apart.
-
-        Dev Notes:
-            docs-dev/architecture/pipeline/deep-merge.md#one-value-holds-each-key-once
-        """
-        listed = f"{', '.join(map(repr, keys[:-1]))} and {keys[-1]!r}"
-        reason = f"keys {listed} {'both' if len(keys) == 2 else 'all'} {reading}"  # noqa: PLR2004  # a pair
-        return cls._refusal(f"Cannot construct {what} at {_spelled_where(path)}: {reason}", reason=(path, reason))
+        return cls.cannot_construct(what, path, "dict keys must be integer indices", plain=value)
 
     @classmethod
     def unknown_fields(
@@ -967,21 +703,6 @@ class TypeCoercionError(ConfargError):
         reason = f"unknown field(s) {unknown}. Valid fields: {valid}{hint}"
         message = f"Unknown field(s) {unknown} for {what} at {_spelled_where(path)}. Valid fields: {valid}{hint}"
         return cls._refusal(message, reason=(path, reason))
-
-    @classmethod
-    def cast_not_held(cls, cast: str, field: str, path: str) -> TypeCoercionError:
-        """Return the error for a cast whose type the field's type does not hold.
-
-        The one refusal for a pin that would place a value the field does not accept.
-        *cast* names the pinned type and *field* the field's type.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds
-        """
-        return cls(
-            f"Cannot cast to {cast} at {_spelled_where(path)}: the field's type {field} does not hold it."
-            " A cast names one of the types the field itself holds.",
-        )
 
     @classmethod
     def op_not_a_list(cls, key: str, what: str, src: str, value: Any, path: str) -> TypeCoercionError:
@@ -1034,73 +755,8 @@ class TypeCoercionError(ConfargError):
         return cls(f"Cannot apply {key!r} to the {what} at {_spelled_where(path)}: it is an operation on a list.")
 
     @classmethod
-    def not_a_subclass(cls, name: Any, parent: str, path: str, *, twin: str | None = None) -> TypeCoercionError:
-        """Return the error for a class that is not a subclass of the target type.
-
-        *name* is the text the caller names the class by, a dotted name or the string the
-        user typed, and *parent* a dotted name. *twin* names the running
-        script's class that *name* is a copy of, when it is one (:func:`_a_copy_of_the_script`).
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/messages-live-on-exceptions.md#a-user-facing-message-lives-on-the-exception-that-raises-it
-        """
-        reason = f"class {name!r} is not a subclass of {parent}"
-        message = f"Class {name!r} at {_spelled_where(path)} is not a subclass of {parent}."
-        return cls._refusal(message + _a_copy_of_the_script(name, twin), reason=(path, reason))
-
-    @classmethod
-    def tag_names_another_than_the_typeddict(cls, name: Any, typeddict: str, path: str) -> TypeCoercionError:
-        """Return the error for a class key at a TypedDict field naming another class than that TypedDict.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-class-key-names-the-typeddict-itself
-        """
-        reason = f"class {name!r} is not {typeddict}, the TypedDict the field names"
-        message = (
-            f"Class {name!r} at {_spelled_where(path)} is not {typeddict}:"
-            " a class key at a TypedDict field names that TypedDict alone,"
-            " even one extending it, which builds a dict holding no class to name."
-        )
-        return cls._refusal(message, reason=(path, reason))
-
-    @classmethod
-    def class_not_found(cls, name: str, path: str, cause: str, *, key: str | None = None) -> TypeCoercionError:
-        """Return the error for the dotted class path *name*, which nothing answers to, as *cause* says.
-
-        *key* is the key whose value *name* is, the class key; None for a ``type`` field's value
-        (:func:`_class_path_where`).
-
-        Dev Notes:
-            docs-dev/architecture/types/dotted-imports.md#one-reader-one-wording
-        """
-        message = f"Cannot import class {name!r} {_class_path_where(path, key)}: {cause}."
-        message += " Use a fully-qualified dotted path, e.g. 'mypackage.MyClass'."
-        return cls._refusal(message, reason=(path, _as_clause(cause)))
-
-    @classmethod
-    def not_a_class(cls, name: str, path: str, got: str, *, key: str | None = None) -> TypeCoercionError:
-        """Return the error for the dotted class path *name*, which imports a *got*, no class.
-
-        *key* is as for :meth:`class_not_found`.
-
-        Dev Notes:
-            docs-dev/architecture/types/dotted-imports.md#one-reader-one-wording
-        """
-        reason = f"expected a class, got {got!r}"
-        message = f"Cannot coerce {name!r} {_class_path_where(path, key)}: {reason}."
-        return cls._refusal(message, reason=(path, reason))
-
-    @classmethod
-    def class_as_factory(cls, name: str, path: str, returns: str) -> TypeCoercionError:
-        """Return the error for the class *name* a Callable would call as a factory, its instances no *returns*.
-
-        The remedy spells the instance's spec under the class opener, ``class``.
-        """
-        reason = (
-            f"class {name!r} would be used as a factory, but its instances are not {returns} (the Callable's"
-            f" declared return type). To use an instance of {name} as the callable, use the dict form:"
-            f" 'class: {name}'"
-        )
+    def callable_refused(cls, path: str, reason: str) -> TypeCoercionError:
+        """Return the refusal of the Callable at *path* for *reason*, a clause, which is what a union gives for it."""
         return cls._refusal(f"Callable at {_spelled_where(path)}: {reason}.", reason=(path, reason))
 
     @classmethod
@@ -1136,110 +792,6 @@ class TypeCoercionError(ConfargError):
         return cls._refusal(f"At {_spelled_where(path)}: {reason}.", reason=(path, reason))
 
     @classmethod
-    def call_shape_refused(cls, name: str, annotation: str, path: str, reason: str) -> TypeCoercionError:
-        """Return the error for the callable *name*, which the Callable *annotation* cannot call, for *reason*.
-
-        Dev Notes:
-            docs-dev/architecture/callables.md#a-callable-is-checked-by-its-call-shape
-        """
-        reason = f"{name} cannot be called as {annotation} calls it: {reason}"
-        return cls._refusal(f"Callable at {_spelled_where(path)}: {reason}.", reason=(path, reason))
-
-    @classmethod
-    def not_callable(cls, spec: Any, result: Any, path: str) -> TypeCoercionError:
-        """Return the error for the Callable spec *spec*, which resolved to *result*, nothing callable."""
-        reason = f"{spec!r} resolved to {result!r}, which is not callable"
-        return cls._refusal(f"Callable at {_spelled_where(path)}: {reason}.", reason=(path, reason))
-
-    @classmethod
-    def openers_refused(cls, present: Sequence[str], openers: Sequence[str], path: str) -> TypeCoercionError:
-        """Return the error for a Callable spec dict holding the *present* openers, not exactly one of *openers*."""
-        if present:
-            rule = f"must not specify more than one of {list(openers)} (got: {list(present)})"
-        else:
-            *head, last = (repr(o) for o in openers)
-            rule = f"must specify one of {', '.join(head)} or {last}"
-        return cls._refusal(f"Callable dict at {_spelled_where(path)} {rule}", reason=(path, f"a callable dict {rule}"))
-
-    @classmethod
-    def not_a_member(  # noqa: PLR0913  # the value refused, where, and what the Enum takes
-        cls,
-        src: str,
-        value: Any,
-        enum: str,
-        path: str,
-        members: Sequence[str],
-        *,
-        combined: str | None = None,
-    ) -> TypeCoercionError:
-        """Return the error for a value that names no member of the Enum *enum*, its *members* as spelled.
-
-        *combined* is how a ``Flag`` spells a combination of two members (``R|W``), None for an ``Enum``.
-        """
-        listed = ", ".join(members)
-        if combined is not None:
-            listed += f", combined as {combined!r} or by their sum"
-        message = f"Cannot coerce {src} {value!r} to {enum} at {_spelled_where(path)}. Valid members: {listed}"
-        return cls._refusal(message, reason=(path, f"valid members {listed}"))
-
-    @classmethod
-    def keys_beside_a_whole_root(cls, tp: str, root_key: str, keys: Sequence[Any]) -> TypeCoercionError:
-        """Return the error for the data of a root set whole holding *keys* beside the *root_key* that holds it.
-
-        Dev Notes:
-            docs-dev/architecture/cli-parsing/cli-prefix.md#a-root-set-whole-reads-no-key-beside-its-root
-        """
-        return cls(
-            f"Cannot build {tp} at the root from the key(s) {sorted(map(str, keys))}:"
-            f" {root_key!r} sets its whole value, so no key can be set beside it.",
-        )
-
-    @classmethod
-    def op_at_a_whole_root(cls, tp: str, root_key: str, ops: Sequence[Any]) -> TypeCoercionError:
-        """Return the error for *ops* at the top of the configuration of a root whose value *root_key* holds.
-
-        Dev Notes:
-            docs-dev/architecture/cli-parsing/cli-prefix.md#a-root-set-whole-reads-no-key-beside-its-root
-        """
-        spelled = sorted(map(str, ops))
-        return cls(
-            f"Cannot build {tp} at the root from the op(s) {spelled}:"
-            f" the root's value is held under {root_key!r}, so an op on it is written there"
-            f" ('{root_key}: {{{spelled[0]}: ...}}').",
-        )
-
-    @classmethod
-    def cannot_read_key(
-        cls,
-        key: Any,
-        tp: str,
-        path: str,
-        because: str | None = None,
-        *,
-        refused: TypeCoercionError | None = None,
-    ) -> TypeCoercionError:
-        """Return the error for a dict's *key* that its key type *tp*, as spelled, refuses, the dict standing at *path*.
-
-        A key has no path of its own, so the refusal names the dict's and says it is a key;
-        *because* is what the key type says beyond refusing it (an Enum's members), a clause. A
-        key type that is a union passes the union's own *refused* error instead, and keeps the
-        reasons of its variants on the lines after the first, without the none-word remedy that
-        closes them, since a key is no field to set to ``None``. A union refusing the key
-        itself gives ``key 'b' is no int`` as the variant's reason, beside its own line.
-
-        Dev Notes:
-            docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
-        """
-        message = f"Cannot read key {key!r} of the dict at {_spelled_where(path)} as {tp}"
-        reason = f"key {key!r} is no {tp}"
-        if refused is not None:
-            lines = [line for line in str(refused).splitlines()[1:] if line != _NONE_REMEDY]
-            return cls._refusal("\n".join([f"{message}:", *lines]) if lines else message, reason=(path, reason))
-        if because:
-            message, reason = f"{message}: {because}", f"{reason}: {because}"
-        return cls._refusal(message, reason=(path, reason))
-
-    @classmethod
     def unsupported_leaf(cls, tp: str, path: str) -> TypeCoercionError:
         """Return the error for a value at a leaf of the type *tp* spells, which construction builds none of.
 
@@ -1248,33 +800,6 @@ class TypeCoercionError(ConfargError):
         """
         message = f"Unsupported leaf type {tp} at {_spelled_where(path)}"
         return cls._refusal(message, reason=(path, "no leaf type confarg reads"))
-
-    @classmethod
-    def refused_empty_call(cls, name: Any, path: str, reason: str, beside: str) -> TypeCoercionError:
-        """Return the error for a class a tag or an opener named, refusing to be built with no arguments.
-
-        *name* is the class as the user named it, *reason* Python's own text, and *beside* what
-        the class's fields sit beside: the tag, or the opener that named it.
-
-        Dev Notes:
-            docs-dev/architecture/types/construction.md#a-class-built-from-nothing
-        """
-        return cls(
-            f"Class {name!r} at {_spelled_where(path)} cannot be built with no arguments: {reason}."
-            f" Supply the class's fields as keys beside the {beside}.",
-        )
-
-    @classmethod
-    def refused_its_arguments(cls, subject: str, path: FieldPath, reason: str) -> TypeCoercionError:
-        """Return the error for a constructor or a ``call:`` target raising ``TypeError`` at *path*.
-
-        *subject* names what was called: ``_Base``, or ``call 'pkg.make'``. Its cause is chained
-        by the caller, *reason* its text.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/no-constructor-runs-before-every-error-is-found.md#a-constructors-typeerror-is-a-refusal
-        """
-        return cls(f"{subject} at {_spelled_where(path)} refused its arguments: {reason}")
 
     @classmethod
     def names_a_protocol(cls, name: Any, path: str) -> TypeCoercionError:
@@ -1292,39 +817,6 @@ class TypeCoercionError(ConfargError):
         return cls._refusal(message, reason=(path, f"class {name!r} is a Protocol"))
 
     @classmethod
-    def protocol_demands_tag(cls, protocol: str, path: str, examples: Sequence[str]) -> TypeCoercionError:
-        """Return the error for a Protocol-typed value carrying no class key: only a class it names builds one.
-
-        *examples* are the implementers known by inheritance, offered as examples only: a
-        structural implementer is never listed, and a Protocol nobody inherits lists none.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into
-        """
-        key = f"{path}.{_defaults.CLASS_KEY}" if path else _defaults.CLASS_KEY
-        where = _spelled_where(path)
-        message = f"{protocol} at {where} is a Protocol: name a class implementing it with the class key, {key}"
-        shown = ", ".join(examples[:3]) + (", …" if len(examples) > 3 else "")  # noqa: PLR2004  # a short list of examples
-        message += f" (for example {shown})." if examples else "."
-        return cls._refusal(message, reason=(path, f"{protocol} is a Protocol, and no class key names an implementer"))
-
-    @classmethod
-    def inherits_a_stub_constructor(cls, name: Any, protocol: str, path: str) -> TypeCoercionError:
-        """Return the error for a named class whose constructor is a Protocol's ``__init__`` stub, which sets nothing.
-
-        *name* is the class as the user named it, *protocol* the Protocol class it inherits the stub from.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/class-names-the-type-it-builds.md#a-protocol-class-is-refused-before-it-is-called
-        """
-        reason = f"class {name!r} inherits {protocol}.__init__, which has no body"
-        message = (
-            f"Class {name!r} at {_spelled_where(path)} cannot be built: its constructor is {protocol}.__init__,"
-            " a stub with no body, which would set none of the keys given. Define an __init__ on the class."
-        )
-        return cls._refusal(message, reason=(path, reason))
-
-    @classmethod
     def tag_does_not_implement(
         cls,
         name: Any,
@@ -1337,8 +829,8 @@ class TypeCoercionError(ConfargError):
         """Return the error for a class tag on a Protocol-typed field naming a class that does not implement it.
 
         *protocol* is the Protocol's dotted name, its arguments spelled where it is parameterized,
-        and *reason* what :func:`~confarg._conformance.class_conforms` answered. *twin* is as for
-        :meth:`not_a_subclass`.
+        and *reason* what :func:`~confarg._conformance.class_conforms` answered. *twin* names the
+        running script's class that *name* is a copy of, when it is one (:func:`_a_copy_of_the_script`).
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members
@@ -1350,88 +842,21 @@ class TypeCoercionError(ConfargError):
         )
 
     @classmethod
-    def not_a_type_ref_value(cls, name: Any, reasons: str, path: str, *, twin: str | None = None) -> TypeCoercionError:
-        """Return the error for a class a ``type[X]`` field refuses, *reasons* naming each bound it fails.
+    def takes_no_tag(cls, data: Any, tp: str, path: str, why: str) -> TypeCoercionError:
+        """Return the error for a class tag on a field of the type *tp* spells, which *why* says is not built from keys.
 
-        Dev Notes:
-            docs-dev/architecture/design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-typep-field-takes-a-concrete-class-whose-methods-conform
-        """
-        message = f"Class {name!r} at {_spelled_where(path)} {reasons}."
-        return cls._refusal(message + _a_copy_of_the_script(name, twin), reason=(path, f"class {name!r} {reasons}"))
-
-    @classmethod
-    def tag_not_a_subclass(
-        cls,
-        name: Any,
-        parent: str,
-        path: str,
-        call: str,
-        *,
-        twin: str | None = None,
-    ) -> TypeCoercionError:
-        """Return the error for a class tag on a typed field that names no subclass of the field's type.
-
-        *call* is the spelling of the ``call`` directive in the spec's mode. The message names it
-        to say what it does: it computes a value the field's type accepts, so it is no way to
-        build the refused class.
-        *twin* is as for :meth:`not_a_subclass`.
-
-        Dev Notes:
-            docs-dev/architecture/design-decisions/class-names-a-subclass-call-computes.md#class-names-a-subclass-call-computes
-        """
-        message = f"Class {name!r} at {_spelled_where(path)} is not a subclass of {parent}."
-        return cls(
-            message + _a_copy_of_the_script(name, twin) + f" A '{call}:' spec computes a value the field's type"
-            " accepts, so it cannot build this class either.",
-        )
-
-    @classmethod
-    def tag_fits_no_variant(
-        cls,
-        name: Any,
-        variants: Sequence[str],
-        path: str,
-        *,
-        twin: str | None = None,
-    ) -> TypeCoercionError:
-        """Return the error for a union's class tag naming no subclass of any struct variant, *variants* by name.
-
-        *twin* is as for :meth:`not_a_subclass`.
-
-        Dev Notes:
-            docs-dev/architecture/types/construction.md#inheritance
-        """
-        return cls(
-            f"Class {name!r} at {_spelled_where(path)} is not compatible with any union variant."
-            f" Expected a subclass of one of: {list(variants)}.{_a_copy_of_the_script(name, twin)}",
-        )
-
-    @classmethod
-    def leaf_takes_no_tag(cls, data: Any, tp: str, path: str, call: str) -> TypeCoercionError:
-        """Return the error for a class tag on a leaf field, *tp* as spelled: a leaf is built from one value.
-
-        No tag picks anything there, whatever class it names. *call* is spelled by the caller, as
-        for :meth:`tag_not_a_subclass`.
+        A leaf is built from one value, and a union none of whose variants is a struct or reads a
+        spec or a dict is built from no keys either: no tag picks anything there, whatever class
+        it names.
 
         Dev Notes:
             docs-dev/architecture/types/construction.md#a-tag-no-variant-takes
         """
-        why = f"{tp} is built from one value, not from keys"
-        return cls(f"Cannot coerce dict {data!r} to {tp} at {_spelled_where(path)}. {_no_class_picked(why, call)}")
-
-    @classmethod
-    def union_takes_no_tag(cls, data: Any, tp: str, path: str, call: str) -> TypeCoercionError:
-        """Return the error for a class tag on a union field, *tp* as spelled, no variant of which is built from keys.
-
-        No variant is a struct or reads a spec, and none reads a dict, which would hold the key as
-        data: no tag picks anything there, whatever class it names. *call* is spelled by the
-        caller, as for :meth:`tag_not_a_subclass`.
-
-        Dev Notes:
-            docs-dev/architecture/types/construction.md#a-tag-no-variant-takes
-        """
-        why = f"no variant of {tp} is built from keys"
-        return cls(f"Cannot coerce dict {data!r} to {tp} at {_spelled_where(path)}. {_no_class_picked(why, call)}")
+        return cls(
+            f"Cannot coerce dict {data!r} to {tp} at {_spelled_where(path)}. The {_defaults.CLASS_KEY!r} key picks"
+            f" the class to build from the keys beside it, and {why}. A '{_defaults.CALL_KEY}:' spec computes a value"
+            " the field's type accepts.",
+        )
 
 
 class InvalidConfigFileError(ConfargError):
@@ -1453,16 +878,6 @@ class InvalidConfigFileError(ConfargError):
         return cls(f"{lib} is required for {action}. Install it with: pip install {pkg}")
 
     @classmethod
-    def non_dict_root(cls, path: Any, value: Any) -> InvalidConfigFileError:
-        """Return an error for a root config file whose top-level value is not a mapping."""
-        return cls(
-            f"Root config file must be a mapping, got {type(value).__name__}: {path}."
-            f" A list or scalar top level is one value rather than a configuration layer, so it"
-            f" is meaningful at a mounted node -- __include__, --config.<subpath> or"
-            f" CONFIG__<SUBPATH> -- but not at the root of a configuration.",
-        )
-
-    @classmethod
     def misplaced_unset(cls, unset_key: str, loc: Any, path: Sequence[str], reason: str) -> InvalidConfigFileError:
         """Return the error for a file's node delete written where it has no meaning.
 
@@ -1481,138 +896,13 @@ class InvalidConfigFileError(ConfargError):
         return cls(f"Cannot read config source {loc}: {exc}")
 
     @classmethod
-    def unknown_scheme(cls, scheme: str, known: list[str]) -> InvalidConfigFileError:
-        """Return an error for a location naming a scheme no handler is registered for."""
-        listed = ", ".join(sorted(known))
-        return cls(
-            f"No handler registered for config source scheme {scheme + '://'!r}."
-            f" Registered schemes: {listed}. Add one with confarg.register_scheme({scheme!r}, ...)."
-            f" If you meant a local file whose name contains a colon, write it as ./{scheme}:...",
-        )
-
-    @classmethod
-    def no_format(cls, loc: Any) -> InvalidConfigFileError:
-        """Return an error for a location carrying no file extension to dispatch on."""
-        return cls(
-            f"Cannot tell the format of {loc}: it has no file extension."
-            f" confarg chooses the parser by extension (.yaml/.yml, .toml, .json) and does not"
-            f" inspect content or a Content-Type header.",
-        )
-
-    @classmethod
-    def cross_origin_include(cls, base: Any, target: Any) -> InvalidConfigFileError:
-        """Return an error for a remote document including a location outside its own origin."""
-        return cls(
-            f"Config source {base} may not include {target}: a document loaded over the network"
-            f" can only include locations on its own scheme and host. Move the file next to it,"
-            f" or name it from a local configuration file instead.",
-        )
-
-    @classmethod
     def unsupported_format(cls, ext: str) -> InvalidConfigFileError:
         """Return an error for a config file extension that confarg cannot load."""
         return cls(f"Unsupported config file format: {ext!r}. Supported formats: .yaml/.yml, .toml, .json")
 
-    @classmethod
-    def locals_not_self_describing(cls, locals_key: str, path: str) -> InvalidConfigFileError:
-        """Return an error for a local variable loaded from a format that carries no types."""
-        return cls(
-            f"Local variable {path!r} came from a data file (.csv/.tsv), whose cells are untyped strings."
-            f" The {locals_key!r} namespace has no type annotations to coerce against, so it accepts only"
-            f" self-describing formats: .yaml/.yml, .toml, .json.",
-        )
-
-    @classmethod
-    def ragged_csv_row(cls, path: Any, row_num: int, expected: int, got: int) -> InvalidConfigFileError:
-        """Return an error for a CSV row whose cell count does not match the header/first row."""
-        return cls(f"Ragged CSV row {row_num} in {path}: expected {expected} cells, got {got}")
-
-    @classmethod
-    def duplicate_csv_columns(cls, path: Any, names: list[str]) -> InvalidConfigFileError:
-        """Return an error for a CSV header row that repeats a column name."""
-        listed = ", ".join(repr(n) for n in names)
-        return cls(f"Duplicate CSV column name(s) in {path}: {listed}")
-
-    @classmethod
-    def reserved_csv_columns(cls, path: Any, names: list[str]) -> InvalidConfigFileError:
-        """Return an error for a CSV header row naming a key confarg reserves, where the names become keys.
-
-        Dev Notes:
-            docs-dev/architecture/config-files/reserved-keys.md#reserved-file-only-keys
-        """
-        listed = ", ".join(repr(n) for n in names)
-        return cls(f"CSV column name(s) in {path} spell a key confarg reserves, which a data file cannot use: {listed}")
-
 
 class UnknownArgumentError(ConfargError):
     """Raised when an unrecognized CLI argument is encountered."""
-
-    @classmethod
-    def no_such_field(cls, token: str, path: Sequence[str]) -> UnknownArgumentError:
-        """Return an error for a flag whose dotted path names no field of the target."""
-        message = f"Unknown argument: {token!r} ({_field_not_found('.'.join(path))})"
-        hint = _help_hint(token)
-        return cls(f"{message}.{hint}" if hint else message)
-
-    @classmethod
-    def missing_field_name(cls, after: str) -> UnknownArgumentError:
-        """Return an error for a flag whose path ends in no name: nothing, ``+`` or ``-`` after *after*."""
-        return cls(_capitalized(_missing_field_name(after)))
-
-    @classmethod
-    def keyed_by_classes(cls, token: str, dict_path: str, whole: str) -> UnknownArgumentError:
-        """Return an error for a flag spelling a key of the dict keyed by classes at *dict_path* segment by segment."""
-        return cls(f"Unknown argument: {token!r} ({_keyed_by_classes(dict_path, whole)})")
-
-    @classmethod
-    def no_element(cls, token: str, segment: str, sequence: str) -> UnknownArgumentError:
-        """Return an error for a flag whose *segment* below the sequence at *sequence* names no element."""
-        return cls(f"Unknown argument: {token!r} ({_no_element(segment, sequence)})")
-
-    @classmethod
-    def not_indexable(cls, token: str, path: Sequence[str]) -> UnknownArgumentError:
-        """Return an error for an index patch on a path that is not a list or dict."""
-        return cls(f"Unknown argument: {token!r} (field '{'.'.join(path)}' not found or not indexable)")
-
-    @classmethod
-    def wrong_prefix(cls, token: str, cli_prefix: str) -> UnknownArgumentError:
-        """Return an error for a flag that does not carry the required ``cli_prefix``."""
-        return cls(f"Unknown argument: {token!r}. Expected arguments to start with --{cli_prefix}.{_help_hint(token)}")
-
-    @classmethod
-    def bare_prefix_on_struct_root(cls, token: str, cli_prefix: str) -> UnknownArgumentError:
-        """Return an error for the bare prefix flag spelled against a struct root, set field by field alone.
-
-        The bare ``--<cli_prefix>`` flag sets a root whole; a struct root, or a union of
-        structs alone, has fields to address instead, so the flag names nothing.
-        """
-        reason = _bare_value_on_a_struct_root(f"--{cli_prefix} flag", f"--{cli_prefix}.<field>")
-        return cls(f"Unknown argument: {token!r}. {_capitalized(reason)}.")
-
-    @classmethod
-    def merge_suffix_on_the_root(  # noqa: PLR0913  # the flag, its spellings, and the root's kind
-        cls,
-        token: str,
-        cli_prefix: str,
-        suffix: str,
-        cast_name: str,
-        *,
-        deletes: bool,
-        kind: RootKind,
-    ) -> UnknownArgumentError:
-        """Return an error for the bare prefix flag spelled with the merge *suffix*, ``--<cli_prefix>+``.
-
-        No flag patches the root: a root of *kind* with fields is patched one field at a time,
-        and one set whole is set by its json cast *cast_name*.
-        """
-        reason = _merge_suffix_on_the_root(
-            suffix,
-            deletes=deletes,
-            kind=kind,
-            field=f"--{cli_prefix}.<field>",
-            whole=f"--{cli_prefix}.{cast_name} {_defaults.JSON_PLACEHOLDER}",
-        )
-        return cls(f"Unknown argument: {token!r}. {_capitalized(reason)}.")
 
     @classmethod
     def unexpected_positional(cls, token: str) -> UnknownArgumentError:
@@ -1639,49 +929,6 @@ class LocalsError(ConfargError):
     Dev Notes:
         docs-dev/architecture/locals.md
     """
-
-    @classmethod
-    def ambiguous(cls, keys: list[str], where: str = "") -> LocalsError:
-        """Return an error for local variables declared under more than one spelling."""
-        listed = " and ".join(repr(k) for k in keys)
-        at = f" under {where!r}" if where else ""
-        return cls(
-            f"Local variables are declared{at} under both {listed}, so which block holds them"
-            f" is ambiguous. Use one spelling: {keys[0]!r} normally, or {keys[-1]!r} when the"
-            f" configuration class has a field of the other name.",
-        )
-
-    @classmethod
-    def not_assignable(cls, locals_key: str, config_flag: str, source: str) -> LocalsError:
-        """Return an error for an attempt to replace the whole namespace from env or CLI."""
-        flag = _locals_file_flag(config_flag, locals_key)
-        hint = f" or declare a new set with {flag}." if flag else "."
-        return cls(
-            f"The {locals_key!r} namespace cannot be assigned as a whole from the {source}."
-            f" Modify one variable at a time ({locals_key}.<name>){hint}",
-        )
-
-    @classmethod
-    def not_restructurable(cls, path: str, locals_key: str, source: str) -> LocalsError:
-        """Return an error for an attempt to add or remove a local from env or CLI."""
-        return cls(
-            f"Local variable '{locals_key}.{path}' cannot be added or removed from the {source}:"
-            f" which locals exist is owned by the configuration files that declare them."
-            f" Change its value instead, or edit the declaring file.",
-        )
-
-    @classmethod
-    def not_declared(cls, path: str, locals_key: str, config_flag: str, source: str) -> LocalsError:
-        """Return an error for an override of a local variable no config file declared."""
-        flag = _locals_file_flag(config_flag, locals_key)
-        hint = (
-            f" Declare it in a configuration file, or add one with {flag}."
-            if flag
-            else " Declare it in a configuration file first."
-        )
-        return cls(
-            f"Local variable '{locals_key}.{path}' is set on the {source} but declared by no configuration file.{hint}",
-        )
 
 
 class AmbiguousUnionError(ConfargError):
@@ -1754,11 +1001,6 @@ class MissingReferenceError(ConfargError):
         return error
 
     @classmethod
-    def ambiguous_key(cls, path: str, text: str, other: object) -> MissingReferenceError:
-        """Return an error for a segment spelling both the key *text* and the key *other*, equal to its integer."""
-        return cls(f"Field '{path}' is ambiguous: '{text}' could be either the key {text!r} or the key {other!r}")
-
-    @classmethod
     def uncalled(cls, path: str, kind: str, name: str, callee: str) -> MissingReferenceError:
         """Return an error for a missing field spelled like a whitelisted *kind* named without a call.
 
@@ -1766,31 +1008,6 @@ class MissingReferenceError(ConfargError):
         before ``(...)``.
         """
         return cls.field_not_found(path, f"'{name}' is a {kind} only when called, as in {callee}(...)")
-
-    @classmethod
-    def anchor_above_root(cls, path: str, depth: int, dots: int, scope: str = "document") -> MissingReferenceError:
-        """Return an error for a relative reference that climbs past the root of its scope.
-
-        *depth* is the number of segments in *path*, given apart because a key holding a dot
-        makes the dotted *path* ambiguous to count.
-        """
-        where = _spelled_where(path)
-        return cls(
-            f"Relative reference '{'.' * dots}' at {where} climbs {dots} level(s) from a depth"
-            f" of {depth}, above the {scope} root; use '::' for the configuration root",
-        )
-
-    @classmethod
-    def unanchorable(cls, name: str) -> MissingReferenceError:
-        """Return an error for a bare reference at the root of an appended document, which no dot run reaches.
-
-        The document is the expression itself, so the reference would read inside its own value.
-        """
-        return cls(
-            f"Reference '{name}' at the root of an appended document cannot be anchored to it:"
-            f" the document is the value the expression computes, so '{name}' would be read inside"
-            f" its own value; use '::{name}' for the configuration root",
-        )
 
     @classmethod
     def pending_list_ops(cls, path: str) -> MissingReferenceError:
@@ -1812,11 +1029,6 @@ class UnsafeExpressionError(ConfargError):
 
 class ExpressionEvalError(ConfargError):
     """Raised for runtime errors during expression evaluation."""
-
-    @classmethod
-    def failed(cls, expression: str, exc: Exception) -> ExpressionEvalError:
-        """Return the runtime failure of *expression*, as written, with Python's own *exc* as the reason."""
-        return cls(_in_expression(expression, _failure_text(exc)))
 
 
 class ConfargWarning(UserWarning):
@@ -1847,18 +1059,6 @@ class FloatOverflowWarning(ConfargWarning):
         """Return the warning for *text*, a finite number construction reads as *infinity* at *path*."""
         return cls(
             f"{_elided(text)} is too large for a float and reads as {infinity} at {_spelled_where(path)}."
-            " Write inf to mean infinity.",
-        )
-
-    @classmethod
-    def for_spelling(cls, text: str, infinity: float, spelling: str) -> FloatOverflowWarning:
-        """Return the warning for *text*, a finite number the flag or variable *spelling* gives, read as *infinity*.
-
-        A parser reads a token before the field's path is spelled, so the warning names
-        what the user typed instead.
-        """
-        return cls(
-            f"{_elided(text)} for {spelling} is too large for a float and reads as {infinity}."
             " Write inf to mean infinity.",
         )
 

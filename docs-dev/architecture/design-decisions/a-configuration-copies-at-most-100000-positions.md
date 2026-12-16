@@ -71,7 +71,7 @@ Cannot build Config: it copies more than 100000 positions, at 'd.svc-1043' (1000
 Error in expression '${d.l3}': Cannot read 'd.l3': it copies more than 100000 positions (101180 copied).
 ```
 
-Each is built by one factory, `ConfargError.too_many_copies`, which `Copies.charge` raises, of the channel's class, only when the bound is crossed.
+Each is spelled in one place, `Copies.charge`, which raises it, of the channel's class, only when the bound is crossed.
 A reference's refusal is the same text inside its expression, as every refusal of an expression is ([a refusal names its expression](../expressions/resolution.md#a-refusal-names-its-expression)), and names the path it read: a read is charged whole, so no position inside it crosses the bound.
 The action is a string, formatted at every charge rather than when the refusal is raised: a reference read spells its path, about half a microsecond against the ten and more the read costs, which is not worth a second way of passing it (REF-96).
 

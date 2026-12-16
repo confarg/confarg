@@ -24,7 +24,7 @@ The work is spread over the edges:
 
 The name is not configurable.
 `_locals_keys(target)` returns whichever of `("locals", "_locals")` is not a real member of the target, using `_segment_names_real_field` — the same "real field wins" predicate as the `.json` cast ([CLI parsing](cli-parsing/casts-and-reserved-words.md#real-field-wins)).
-A target with a `locals` field keeps it and uses `_locals`; a target owning both has no namespace; declaring under both spellings raises `LocalsError.ambiguous`.
+A target with a `locals` field keeps it and uses `_locals`; a target owning both has no namespace; declaring under both spellings raises a `LocalsError` (`_pipeline._apply_locals_layer`).
 A root set whole keeps both names, a dict, a namedtuple and a scalar root alike: its value is held under `__root__`, so none of its keys or fields stands beside the namespace, and a mixed root (`dict[str, int] | A`) loses only the names a struct variant's fields own ([CLI parsing](cli-parsing/cli-prefix.md#a-non-struct-root-is-set-whole)).
 
 It is a pure function of the target on purpose: `build()`/`from_dict()` see no `config_flag`, so any other input could make them strip different keys than `merge()` produced.
@@ -103,5 +103,5 @@ At the root, the parser resolves paths against `target | _LocalsRoot` (a synthet
 ## Assigning the whole namespace
 
 `--locals VALUE` is rejected in every front-end, by confarg rather than by a host framework.
-The graft makes `locals` a `dict[str, Any]` path, so `_is_collection_patch_path` accepts it and the adapters register the flag; the token then reaches `_apply_locals_overrides`, which raises `LocalsError.not_assignable`.
+The graft makes `locals` a `dict[str, Any]` path, so `_is_collection_patch_path` accepts it and the adapters register the flag; the token then reaches `_apply_locals_overrides`, which raises a `LocalsError` saying the namespace is modified one variable at a time.
 Nothing here is locals-specific machinery: it is the same route a bare `--<dictfield>` takes ([CLI adapters](cli-adapters/whole-value-flags.md#whole-value-flags)).

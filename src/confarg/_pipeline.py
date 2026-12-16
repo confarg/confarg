@@ -56,7 +56,12 @@ def _check_locals_are_typed(node: Any, locals_key: str, path: str) -> None:
         docs-dev/architecture/locals.md#declare-in-files-modify-anywhere
     """
     if isinstance(node, _StrToken):
-        raise InvalidConfigFileError.locals_not_self_describing(locals_key, path)
+        msg = (
+            f"Local variable {path!r} came from a data file (.csv/.tsv), whose cells are untyped strings. The"
+            f" {locals_key!r} namespace has no type annotations to coerce against, so it accepts only self-describing"
+            " formats: .yaml/.yml, .toml, .json."
+        )
+        raise InvalidConfigFileError(msg)
     if isinstance(node, dict):
         for k, v in node.items():
             _check_locals_are_typed(v, locals_key, f"{path}.{k}")
@@ -111,18 +116,35 @@ def _apply_locals_overrides(  # noqa: PLR0913, PLR0917  # recursive walk: carrie
     Dev Notes:
         docs-dev/architecture/locals.md#declare-in-files-modify-anywhere
     """
+    # An empty config_flag suppresses the config-file flag, and then no message may offer it.
+    flag = f"--{config_flag}.{locals_key} FILE" if config_flag else None
     if not isinstance(override, dict):
-        raise LocalsError.not_assignable(locals_key, config_flag, source)
+        hint = f" or declare a new set with {flag}." if flag else "."
+        msg = (
+            f"The {locals_key!r} namespace cannot be assigned as a whole from the {source}."
+            f" Modify one variable at a time ({locals_key}.<name>){hint}"
+        )
+        raise LocalsError(msg)
     prefix = prefix or []
     for key, value in override.items():
         # Merge-op markers would add or remove a local: refused with their own error. A delete
         # the root json fold kept spent is a delete too.
         if isinstance(value, _DeleteSentinel) or isinstance(key, ListOp):
-            raise LocalsError.not_restructurable(".".join(prefix) or str(key), locals_key, source)
+            msg = (
+                f"Local variable '{locals_key}.{'.'.join(prefix) or str(key)}' cannot be added or removed from the"
+                f" {source}: which locals exist is owned by the configuration files that declare them. Change its"
+                " value instead, or edit the declaring file."
+            )
+            raise LocalsError(msg)
         path = [*prefix, key]
         found = _lookup_path(declared, path, _UNSET)
         if found is _UNSET:
-            raise LocalsError.not_declared(".".join(path), locals_key, config_flag, source)
+            hint = f", or add one with {flag}" if flag else " first"
+            msg = (
+                f"Local variable '{locals_key}.{'.'.join(path)}' is set on the {source} but declared by no"
+                f" configuration file. Declare it in a configuration file{hint}."
+            )
+            raise LocalsError(msg)
         # A list-index patch arrives as {"0": value}, so descend into a declared
         # sequence as well as a declared mapping.
         if isinstance(value, dict) and isinstance(found, dict | list | tuple):
@@ -390,7 +412,13 @@ def _apply_locals_layer(  # noqa: PLR0913  # three source layers plus the two na
         node = node if isinstance(node, dict) else {}
         declaring = [key for key in keys if key in node]
         if len(declaring) > 1:
-            raise LocalsError.ambiguous(declaring, ".".join(path))
+            at = f" under {node_at!r}" if (node_at := ".".join(path)) else ""
+            msg = (
+                f"Local variables are declared{at} under both {' and '.join(map(repr, declaring))}, so which block"
+                f" holds them is ambiguous. Use one spelling: {declaring[0]!r} normally, or {declaring[-1]!r} when the"
+                " configuration class has a field of the other name."
+            )
+            raise LocalsError(msg)
         for key in keys:
             where = ".".join([*path, key])
             if key in node:

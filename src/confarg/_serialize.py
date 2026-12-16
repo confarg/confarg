@@ -1030,7 +1030,7 @@ def _written_dict(  # noqa: PLR0913  # the one walk both dict writers share
             _warn_an_unread_key(kt, k, key, path, opts)
         if key in spelled_by:
             where = _spell_field_path(path)
-            raise ConfargError.keys_serialized_alike(spelled_by[key], k, key, where)
+            raise ConfargError.keys_written_alike(spelled_by[key], k, key, where)
         spelled_by[key] = k
         written[_data_key(key, (*path, str(k)))] = item(v, str(k))
     return written
@@ -1084,7 +1084,11 @@ def _data_key(key: Any, path: FieldPath) -> Any:
         docs-dev/architecture/config-files/reserved-keys.md#reserved-file-only-keys
     """
     if isinstance(key, str) and key in _defaults.RESERVED_KEYS:
-        raise ConfargError.reserved_data_key(key, _spell_field_path(path))
+        msg = (
+            f"Cannot dump the key {key!r} at {_spelled_where(_spell_field_path(path))}: confarg reserves it,"
+            " so a configuration file would read it as its own rather than as data."
+        )
+        raise ConfargError(msg)
     return key
 
 

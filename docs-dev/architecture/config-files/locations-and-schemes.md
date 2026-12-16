@@ -18,7 +18,7 @@ A scheme needs two characters.
 The cost is that a relative filename whose first segment contains a colon (`weird:name.yaml`) reads as a scheme and must be written `./weird:name.yaml`.
 
 An unregistered scheme is an error, not a path.
-`gs://bucket/app.yaml` with no `gs` handler raises `InvalidConfigFileError.unknown_scheme`, naming what is registered.
+`gs://bucket/app.yaml` with no `gs` handler raises `InvalidConfigFileError`, naming what is registered (`_sources._scheme_of`).
 Falling back to a filename would report "Config file not found: gs://bucket/app.yaml", sending the reader after a typo instead of a missing handler.
 
 The registry is writable both ways.
@@ -41,6 +41,6 @@ A relative `__include__` in a remote document resolves against that document's o
 `urljoin` would not do: it resolves relatives only for the schemes in `urllib.parse.uses_relative`, so `urljoin("s3://bucket/env/app.yaml", "db.yaml")` returns `"db.yaml"` with the base silently discarded.
 A `posixpath` join gives answers identical to `urljoin` for `http`/`https` and correct ones for `s3` and for any scheme a user registers.
 
-A remote document may reach only its own origin: an include naming another scheme or host, a local path included, raises `InvalidConfigFileError.cross_origin_include`.
+A remote document may reach only its own origin: an include naming another scheme or host, a local path included, raises `InvalidConfigFileError` (`_sources._join`).
 Joining by path makes that structural rather than a check to remember, so a config URL is not a primitive for reading local files or probing an internal network.
 The reverse is allowed: a local file may include any registered location, because whoever wrote it is whoever runs the program ([design decisions](../design-decisions/remote-document-same-origin.md#a-remote-document-reaches-only-its-own-origin)).

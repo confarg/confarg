@@ -17,7 +17,7 @@ On the CLI the whole-value predicate asks `_is_struct`, the structural test and 
 The flat spelling reaches it as well: `--id.class uuid.UUID --id.hex …`, what the environment says with `ID__CLASS` / `ID__HEX`.
 Vanilla's type walk treats a registered leaf structurally, so the tag segment resolves through the class key rule and a parameter through the leaf's `__init__` fields; the adapters' registration mirrors the walk, argv-scanned, and their CLI channel is the walk's own loop ([CLI adapters](../cli-adapters/whole-value-flags.md#whole-value-flags)).
 Argv-scanned rather than static, unlike the whole-value flag, is the maintainer's call: a registered leaf's ordinary spelling is its scalar, and one `--help` line per `__init__` parameter would advertise the escape hatch at the expense of the syntax actually used — the same ground a typed call's opener is registered on.
-A flag naming no tag and no parameter stays unregistered, so the framework's rejection stands in for vanilla's `no_such_field`.
+A flag naming no tag and no parameter stays unregistered, so the framework's rejection stands in for vanilla's (`_parse_cli._refuse_unreached_flag`).
 
 An expression reads the tagged spelling as the leaf it builds, as it reads the scalar one ([a tagged leaf reads as the leaf it builds](../expressions/values-and-references.md#a-tagged-leaf-reads-as-the-leaf-it-builds)).
 

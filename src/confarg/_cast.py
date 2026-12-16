@@ -169,7 +169,9 @@ def root_cast_folds(kind: RootKind, value: Any, flag: str) -> bool:
     if kind.has_fields and isinstance(value, dict):
         return True
     if not kind.sets_whole:
-        raise ConfargError.root_cast_not_object(flag, value)
+        # The value is JSON the cast has just decoded, never a channel token, so type() names it.
+        msg = f"{flag} for a structured target must be a JSON object, got {type(value).__name__}."
+        raise ConfargError(msg)
     return False
 
 

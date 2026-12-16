@@ -1,7 +1,7 @@
 # A remote document reaches only its own origin
 
 A relative `__include__` in a remote document resolves within that document's scheme and host.
-An include naming another scheme or host, a local path included, raises `InvalidConfigFileError.cross_origin_include`.
+An include naming another scheme or host, a local path included, raises `InvalidConfigFileError` (`_sources._join`).
 A local file may include any registered location.
 
 The asymmetry is the trust boundary: whoever wrote a local file is whoever runs the program, while a location fetched over the network may be attacker-influenced — via a `--config` argument, a `CONFIG` environment variable, or a compromised server.

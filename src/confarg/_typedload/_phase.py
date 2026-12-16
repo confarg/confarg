@@ -286,7 +286,7 @@ def user_code_failed(error: Exception, subject: str, doing: str, path: FieldPath
         docs-dev/architecture/design-decisions/no-constructor-runs-before-every-error-is-found.md#a-constructors-typeerror-is-a-refusal
     """
     if isinstance(error, TypeError):
-        refusal = TypeCoercionError.refused_its_arguments(subject, path, str(error))
+        refusal = TypeCoercionError(f"{subject} at {_spelled_where(path)} refused its arguments: {error}")
         refusal.__cause__ = error
         return refusal
     error.add_note(f"while {doing} {subject} at {_spelled_where(path)}")

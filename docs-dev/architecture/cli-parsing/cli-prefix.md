@@ -77,7 +77,7 @@ Precedents: pydantic's `RootModel[int | A]` validates `5` and `{"a": 3}` alike; 
 
 ## A root set whole reads no key beside its root
 
-`build()` refuses a merged dict holding a key beside `__root__` at a root it builds from `__root__`, naming the key: `__root__: 5` beside `port: 1` in a root file for an `int` root, and `port: 1` alone, which gives no value and a key nothing reads (`TypeCoercionError.keys_beside_a_whole_root`).
+`build()` refuses a merged dict holding a key beside `__root__` at a root it builds from `__root__`, naming the key: `__root__: 5` beside `port: 1` in a root file for an `int` root, and `port: 1` alone, which gives no value and a key nothing reads (`_api._construct_resolved_once`).
 At a mixed root the key is a field written beside the whole value, refused [above](#a-mixed-root-is-set-whole-or-by-field); at a root that is no struct it is a key no type reads, as an unknown field of a struct root is, and one condition in `_api._construct_resolved` says both.
 Only a file or a dict handed to `build()` reaches the refusal: the CLI refuses `--app.port` as an unknown argument, and the environment warns about `APP_PORT` and ignores it ([above](#a-non-struct-root-is-set-whole)).
 The locals namespace is no key of the value, a dict root's included ([locals](../locals.md#derived-name)), and is stripped before construction.

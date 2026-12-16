@@ -646,7 +646,12 @@ def _refuse_an_op_at_a_whole_root(target: Any, data: MergeDict) -> None:
     if _root_kind(target) is RootKind.STRUCT:
         return
     if ops := [k for k in data if isinstance(k, ListOp)]:
-        raise TypeCoercionError.op_at_a_whole_root(_spell_type(target), _defaults.ROOT_KEY, ops)
+        spelled, root_key = sorted(map(str, ops)), _defaults.ROOT_KEY
+        msg = (
+            f"Cannot build {_spell_type(target)} at the root from the op(s) {spelled}: the root's value is held under"
+            f" {root_key!r}, so an op on it is written there ('{root_key}: {{{spelled[0]}: ...}}')."
+        )
+        raise TypeCoercionError(msg)
 
 
 def _applied_over_nothing(tp: Any, node: MergeDict, path: DataPath) -> list[Any] | None:

@@ -177,7 +177,13 @@ def _scheme_of(loc: str) -> str:
         return ""
     scheme = match.group()[:-1].lower()
     if scheme not in _SCHEME_READERS:
-        raise InvalidConfigFileError.unknown_scheme(scheme, list(_SCHEME_READERS))
+        msg = (
+            f"No handler registered for config source scheme {scheme + '://'!r}."
+            f" Registered schemes: {', '.join(sorted(_SCHEME_READERS))}. Add one with"
+            f" confarg.register_scheme({scheme!r}, ...). If you meant a local file whose name contains a colon,"
+            f" write it as ./{scheme}:..."
+        )
+        raise InvalidConfigFileError(msg)
     return scheme
 
 
@@ -252,7 +258,12 @@ def _join(base: str | None, relative: str) -> str:
     base_scheme = _scheme_of(base)
     if _SCHEME_RE.match(relative) is not None:
         # Scheme-bearing, so absolute: another origin by construction, registered or not.
-        raise InvalidConfigFileError.cross_origin_include(base, relative)
+        msg = (
+            f"Config source {base} may not include {relative}: a document loaded over the network can only include"
+            " locations on its own scheme and host. Move the file next to it, or name it from a local configuration"
+            " file instead."
+        )
+        raise InvalidConfigFileError(msg)
     _, netloc, path, _, _ = urlsplit(base)
     joined = relative if relative.startswith("/") else posixpath.join(posixpath.dirname(path), relative)
     return urlunsplit((base_scheme, netloc, posixpath.normpath(joined), "", ""))
