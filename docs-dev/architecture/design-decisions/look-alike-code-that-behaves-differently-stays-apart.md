@@ -13,5 +13,11 @@ Two collapses are declined on that ground (REF-52):
   Folding them further saves two lines.
   The other duplication in `_dictexpr`, between `_resolve_single` and `_map_expressions`, is a real one and is collapsed: their loops differ only in what a span becomes, so `_rewrite_spans` writes the accumulate loop and a `Callable[[_ExpressionSpan], str]` carries each caller's answer, escape handling included (REF-54).
 
+Two pairs of walks over a namedtuple and a fixed tuple are kept apart on the same ground (REF-152).
+Construction builds both kinds with one walk (`_construct._construct_fixed`), and default layering and the typed merge read both kinds' positions through `_types._fixed_position`; the two pairs left differ in what they produce:
+
+- `_serialize._serialize_namedtuple` writes a dict keyed by field name, `_serialize._serialize_tuple` a list.
+- `cli._build._collect_namedtuple_specs` registers a flag for each field, under its name and its indices, which `--help` shows; a fixed tuple registers its own flag alone (`cli._build._build_leaf_spec`).
+
 The precedent is Sandi Metz's "duplication is far cheaper than the wrong abstraction", as applied in Kent C. Dodds's "AHA programming": an abstraction that needs a parameter for each of its callers' differences is the wrong one.
 The cost is that a change to what the four coercions do share, such as a new way of refusing a value, has to be made four times.
