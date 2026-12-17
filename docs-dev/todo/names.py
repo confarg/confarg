@@ -29,7 +29,9 @@ a bare constant or a bare call; any other span is skipped. A trailing call ``(..
     `__root__`, `Any`, `read_key`, `str.splitlines`, `_defaults.py`, `${a.b}`    skipped
 
 A bare public name such as ``read_key`` is skipped, as a key or a parameter is spelled the same
-way: qualify it with its module to have it checked.
+way: qualify it with its module to have it checked. So is a span through a module spelled by a
+public last segment that also names a module of the standard library or one ``src/confarg`` imports:
+``argparse.ArgumentParser`` is skipped, ``cli.argparse.ArgumentParser`` checked.
 
 The notes swept are ``NOTES``, under ``docs-dev/architecture/``; fenced blocks are not read.
 """
@@ -90,7 +92,11 @@ class _Code:
             parts = (PACKAGE, *name.split(".")) if name else (PACKAGE,)
             for start in range(len(parts)):
                 self.spellings.setdefault(parts[start:], []).append(name)
-        self.firsts = {spelling[0] for spelling in self.spellings}
+        # A public spelling another module also answers to (argparse spells cli.argparse and the
+        # standard library's module) cannot be told apart from it, so it claims no span. A private
+        # one (_json) is confarg's: no note names the interpreter's private modules.
+        foreign = set(sys.stdlib_module_names).union(*map(_imported_tops, self.modules.values())) - {PACKAGE}
+        self.firsts = {first for first, *_ in self.spellings if first.startswith("_") or first not in foreign}
 
     def is_ours(self, path: list[str], *, call: bool) -> bool:
         """Say whether a span spells a name of confarg's code, rather than Python's or a key."""
@@ -234,6 +240,17 @@ def _statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
         if isinstance(node, ast.Match):
             for case in node.cases:
                 yield from _statements(case.body)
+
+
+def _imported_tops(tree: ast.Module) -> set[str]:
+    """Return the top-level module of every absolute import in a module, a lazy one included."""
+    tops: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            tops |= {alias.name.split(".")[0] for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            tops.add(node.module.split(".")[0])
+    return tops
 
 
 def _bound(node: ast.AST) -> set[str]:
