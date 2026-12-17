@@ -3213,6 +3213,24 @@ class TestCliPrefixContract:
     recovering the prefix recorded at registration time.
     """
 
+    @pytest.mark.parametrize(
+        "cli_prefix",
+        ["cfg.", ".cfg", "a..b", "-cfg", "--cfg", "1x", "cfg x", "cfg+", "cfg-", "my-app", "℘"],
+    )
+    def test_a_malformed_prefix_is_refused(self, loader: ConfargLoader, cli_prefix: str) -> None:
+        """A prefix whose dotted segments are not all identifiers is refused at the call, naming it (BUG-368).
+
+        Under it, no flag a user writes reaches the configuration: vanilla refuses each one, and
+        ``load_known()`` hands each back to the application, its override lost.
+        """
+        with pytest.raises(ValueError, match=re.escape(f"cli_prefix={cli_prefix!r}")):
+            loader.load(Simple, argv=[], env={}, cli_prefix=cli_prefix)
+
+    @pytest.mark.parametrize("cli_prefix", ["cfg", "app.db", "_x", "über"])
+    def test_a_dotted_identifier_prefix_is_accepted(self, loader: ConfargLoader, cli_prefix: str) -> None:
+        """Every dotted segment an identifier, as a field's name is (BUG-368)."""
+        assert loader.load(Simple, argv=[f"--{cli_prefix}.port", "2"], env={}, cli_prefix=cli_prefix).port == 2
+
     def test_scalar_root_from_cli(self, loader: ConfargLoader) -> None:
         """``--<prefix> VALUE`` sets a non-struct root — the CLI spelling BUG-2 lacked."""
         assert loader.load(int, argv=["--app", "8080"], env={}, cli_prefix="app", config_flag="") == 8080
@@ -5673,9 +5691,10 @@ class TestCollectionPatchContract:
         path = tmp_json('{"n": 7}')
         assert loader.merge(_StarKeys, argv=["--config.di.a*", str(path)], env={}) == {"di": {"a*": {"n": 7}}}
 
-    def test_a_scalar_root_under_a_prefix_ending_in_a_star(self, loader: ConfargLoader) -> None:
-        """The bare ``--<prefix>`` flag keeps a prefix ending in ``*`` (BUG-180)."""
-        assert loader.merge(int, argv=["--app*", "5"], env={}, cli_prefix="app*") == {"__root__": 5}
+    def test_a_prefix_ending_in_a_star_is_refused(self, loader: ConfargLoader) -> None:
+        """No prefix ends in ``*``, which cyclopts would strip (BUG-180): a prefix is dotted identifiers (BUG-368)."""
+        with pytest.raises(ValueError, match=re.escape("cli_prefix='app*'")):
+            loader.merge(int, argv=["--app*", "5"], env={}, cli_prefix="app*")
 
     @pytest.mark.parametrize("key", ["*", "+", "-", "~"])
     def test_delete_of_a_dict_key_spelled_like_a_list_op_deletes_that_key(

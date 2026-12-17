@@ -30,6 +30,7 @@ from confarg._parse_cli import (
     _walk_start,
     _WalkState,
     before_separator,
+    looks_like_short_option,
     tokens_as_typed,
 )
 from confarg._pipeline import _merge_sources
@@ -119,24 +120,26 @@ def merge_known(
     reading; it and every token after it are handed back too. Nothing is registered with
     the application's parser, so its help lists none of confarg's flags.
 
-    A list flag's run takes every token up to the next ``--flag``, as in :func:`merge`:
-    ``--cfg.tags a b a.txt`` gives ``a.txt`` to ``tags``, and ``--cfg.config prod.yaml build``
-    reads ``build`` as a second file to load. Write such a flag after the application's
-    positionals, or end it with ``--``. A token a flag does not take, past a
-    fixed-length flag's last position for instance, is handed back.
+    A list flag's run takes every token up to the next ``--flag`` or short option, a ``-``
+    then a letter that is no number (``-inf`` is one): ``--cfg.tags a b a.txt`` gives ``a.txt`` to ``tags``, and
+    ``--cfg.config prod.yaml build`` reads ``build`` as a second file to load. Write such a
+    flag after the application's positionals, or end it with ``--``; ``build --cfg.tags a -v``
+    hands ``-v`` back. An item led by a ``-`` and a letter needs the ``=`` form,
+    ``--cfg.tags=-O2``. A token a flag does not take, past a fixed-length flag's last
+    position for instance, is handed back.
 
     Args:
         target: The dataclass type (or scalar type) used to guide CLI parsing.
         cli_prefix: The namespace confarg's flags live under, addressed as
             ``--<prefix>.<field>``; required, so that no flag of the application's own is
-            read as a field of the same name.
+            read as a field of the same name, and well-formed (:class:`MergeOptions`).
         **opts: The sources to read and how to read them; see :class:`KnownOptions`.
 
     Returns:
         The merged dict :func:`merge` returns, and the tokens left for the application.
 
     Raises:
-        ValueError: If *cli_prefix* is empty.
+        ValueError: If *cli_prefix* is empty or malformed.
         UnknownArgumentError: If a flag under *cli_prefix* names no field, or a token under
             it is refused as :func:`merge` refuses it.
         ConfargError: Anything else :func:`merge` raises.
@@ -174,7 +177,7 @@ def load_known[T](
         The instance :func:`load` returns, and the tokens left for the application.
 
     Raises:
-        ValueError: If *cli_prefix* is empty.
+        ValueError: If *cli_prefix* is empty or malformed.
         UnknownArgumentError: If a flag under *cli_prefix* names no field, or a token under
             it is refused as :func:`load` refuses it.
         ConfargError: Any other error :func:`load` raises; a constructor's own exception
@@ -207,7 +210,8 @@ def _merge_known(
     """Merge every source as :func:`_merge` does, argv read beside a host; return the merged dict and the host's tokens.
 
     The loop reads argv up to its first bare ``--`` in the mode an adapter's argv is read in,
-    which skips the host's tokens (``host_parsed``), and is told which ones it skipped. What
+    which skips the host's tokens (``host_parsed``), and is told which ones it skipped. A run
+    ends at the application's short option, a ``-`` then a letter, where vanilla's takes it. What
     comes back is that one reading's: the pipeline reads argv once, and a pipeline that read
     it twice, or not at all, would hand back a list no reading made, so it raises instead.
 
@@ -222,9 +226,18 @@ def _merge_known(
 
     def parse_cli(below: MergeDict) -> MergeDict:
         readings.append(skipped := [])
-        return _parse_cli(own, target, prefix, options.config_flag, host_parsed=True, below=below, handed_back=skipped)
+        return _parse_cli(
+            own,
+            target,
+            prefix,
+            options.config_flag,
+            host_parsed=True,
+            ends_run=looks_like_short_option,
+            below=below,
+            handed_back=skipped,
+        )
 
-    configs = _config_pairs_in(own, target, prefix, options.config_flag)
+    configs = _config_pairs_in(own, target, prefix, options.config_flag, ends_run=looks_like_short_option)
     merged = _merge_sources(target, parse_cli, configs, options, reads=reads)
     if len(readings) != 1:
         msg = f"argv was read {len(readings)} times beside a host, where the tokens handed back are one reading's"

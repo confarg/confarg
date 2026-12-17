@@ -1054,6 +1054,25 @@ def _looks_like_flag(token: str) -> bool:
     return token.startswith("--") and len(token) > 2 and (token[2].isalpha() or token[2] == "_")  # noqa: PLR2004  # length of the "--" prefix
 
 
+def looks_like_short_option(token: str) -> bool:
+    """True if *token* looks like a short option: ``-`` followed by a letter, and no number.
+
+    Vanilla has no short option, so it reads such a token as a value; beside a host, which may
+    have one, it ends a run (:func:`_value_run`). A negative number, ``-inf`` and ``-nan``
+    included, a lone ``-`` and the value half of ``--key=value`` are none.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/reading-beside-a-host.md#what-is-settled
+    """
+    if isinstance(token, _EqValue) or len(token) < 2 or token[0] != "-" or not token[1].isalpha():  # noqa: PLR2004  # "-" and one letter
+        return False
+    try:
+        float(token)
+    except ValueError:
+        return True
+    return False
+
+
 def _value_usage() -> tuple[str, ...]:
     """Return the usage of a flag whose value is one token of no shape more particular."""
     return (_defaults.VALUE_PLACEHOLDER,)
@@ -1087,17 +1106,22 @@ def _require_value(
         raise ConfargError.missing_value(token, usage())
 
 
-def _value_run(args: Sequence[str], i: int) -> tuple[list[str], int]:
+def _value_run(args: Sequence[str], i: int, ends_run: Callable[[str], bool] | None = None) -> tuple[list[str], int]:
     """Return the value run starting at *i* in *args*, and the index after it.
 
     The run is every token from *i* up to the first one :func:`_looks_like_flag` calls a
-    flag, or to the end of *args*; it may be empty. The index returned is never below *i*,
-    and the scan is bounded by ``len(args)``, so a caller advancing by it always terminates.
+    flag, or *ends_run* ends, or to the end of *args*; it may be empty. The index returned
+    is never below *i*, and the scan is bounded by ``len(args)``, so a caller advancing by
+    it always terminates.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
-    end = next((j for j in range(i, len(args)) if _looks_like_flag(args[j])), max(i, len(args)))
+
+    def ends(token: str) -> bool:
+        return _looks_like_flag(token) or (ends_run is not None and ends_run(token))
+
+    end = next((j for j in range(i, len(args)) if ends(args[j])), max(i, len(args)))
     return list(args[i:end]), end
 
 
@@ -1413,8 +1437,14 @@ def _check_mount_subpath(target: Any, subpath: str, spelling: str) -> None:
         raise ConfargError(msg)
 
 
-def _consume_config_paths(args: Sequence[str], i: int, key: str, config_flag: str) -> tuple[int, list[tuple[str, str]]]:
-    """Consume config-location tokens for a --config[.subpath] flag.
+def _consume_config_paths(
+    args: Sequence[str],
+    i: int,
+    key: str,
+    config_flag: str,
+    ends_run: Callable[[str], bool] | None = None,
+) -> tuple[int, list[tuple[str, str]]]:
+    """Consume config-location tokens for a --config[.subpath] flag, a run *ends_run* may end (:func:`_value_run`).
 
     Returns (new_i, [(subpath, mount value)]); the value is the raw token -- a local path, a
     URL, or a JSON fragment -- read as an ``__include__`` value by the pipeline
@@ -1427,15 +1457,14 @@ def _consume_config_paths(args: Sequence[str], i: int, key: str, config_flag: st
     """
     subpath = _config_subpath(key, config_flag)
     typed = args[i]
-    i += 1
-    if i >= len(args) or _looks_like_flag(args[i]):
+    paths, end = _value_run(args, i + 1, ends_run)
+    if not paths:
         raise ConfargError.missing_config_path(typed)
     field = subpath.removesuffix(APPEND_SUFFIX)
     if field != subpath and (not field or field.endswith(".")):
         remedy = f"{typed.removesuffix(key)}{config_flag}.fieldname{APPEND_SUFFIX} /path/to/file"
         raise ConfargError.append_names_no_field(typed, remedy)
-    paths, i = _value_run(args, i)
-    return i, [(subpath, path) for path in paths]
+    return end, [(subpath, path) for path in paths]
 
 
 def _parse_flag_mode(key: str) -> tuple[list[str], bool, bool]:
@@ -1508,6 +1537,8 @@ class _ParseCtx:
     #: The tokens the flag being read takes are its positions, never a whole value: the host
     #: bound it an exact count of several (:attr:`HostBound.positions`).
     positions: bool = False
+    #: Ends a run beyond a flag's shape, :func:`_parse_cli`'s *ends_run*; a fixed arity's run is never ended by it.
+    ends_run: Callable[[str], bool] | None = None
 
     def write(self, path: list[str], value: Any) -> None:
         """Write *value* at *path*; the empty path is a root set whole, whose value ``__root__`` holds.
@@ -1581,18 +1612,21 @@ def _handle_delete_token(ctx: _ParseCtx, token: str, path: list[str]) -> None:
         ctx.write(path, DICT_DELETE)
 
 
-def _collect_append_items(  # the flag's spelling and path name it in a refusal
+def _collect_append_items(  # noqa: PLR0913  # spelling and path name the flag in a refusal; ends_run, a host's run end
     args: Sequence[str],
     i: int,
     et: Any,
     spelling: str,
     at: Sequence[str | int],
+    *,
+    ends_run: Callable[[str], bool] | None = None,
 ) -> tuple[list[Any], int]:
     """Collect append-mode values from args, returning (items, new_i).
 
     Accepts a JSON array literal as a single token, otherwise consumes space-separated
-    tokens until the next flag, each read as a whole value of *et* is (:func:`_read_item`):
-    a ``[``-led token that is no JSON is an item. A JSON value is data
+    tokens until the next flag or a token *ends_run* ends a run at (:func:`_value_run`),
+    each read as a whole value of *et* is (:func:`_read_item`): a ``[``-led token that is
+    no JSON is an item. A JSON value is data
     (:func:`~confarg._cast.decode_json`); *spelling* names the flag or the variable that
     refuses one, and *at* the path of the list the items are appended to, which an item is
     counted from.
@@ -1600,7 +1634,7 @@ def _collect_append_items(  # the flag's spelling and path name it in a refusal
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#a-json-led-value-is-read-by-its-type
     """
-    run, end = _value_run(args, i)
+    run, end = _value_run(args, i, ends_run)
     if run and run[0].startswith("["):
         parsed = _try_parse_json_list(run[0], spelling, at)
         if parsed is not None:
@@ -1678,7 +1712,7 @@ def _handle_append_token(
 ) -> int:
     """Process an append-mode flag (--foo+ items...) and return the new arg index."""
     et = _appended_element_type(ctx.target, path, token, ft, named=ctx.naming)
-    append_items, i = _collect_append_items(ctx.argv, i, et, token, path)
+    append_items, i = _collect_append_items(ctx.argv, i, et, token, path, ends_run=ctx.ends_run)
     _write_append(ctx.data, path, append_items, ctx.at)
     return i
 
@@ -1958,7 +1992,7 @@ def _consume_multi_tokens(ctx: _ParseCtx, i: int, path: list[str]) -> tuple[list
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
     tokens = ctx.multi_tokens.setdefault(tuple(path), [])
-    run, i = _value_run(ctx.argv, i)
+    run, i = _value_run(ctx.argv, i, ctx.ends_run)
     tokens.extend(run)
     return tokens, i
 
@@ -2254,13 +2288,14 @@ def _consume_typed_arg(
     return _consume_collection_or_scalar(ctx, i, token, ft, path)
 
 
-def _config_pairs_in(
+def _config_pairs_in(  # noqa: PLR0913  # a host's binds or, beside one that bound none, its run end
     argv: Sequence[str],
     target: Any,
     cli_prefix: str,
     config_flag: str,
     *,
     host_binds: HostBinds | None = None,
+    ends_run: Callable[[str], bool] | None = None,
 ) -> list[tuple[str, str]]:
     """Return the (subpath, mount value) pairs argv's ``--config`` flags name, in argv order, before any value is typed.
 
@@ -2272,7 +2307,8 @@ def _config_pairs_in(
     pairs as it meets them. A flag outside *cli_prefix* is no confarg flag, and a token that
     is no flag is a value or the host's: neither mounts anything. Each subpath is checked
     against *target*, raising what the loop raises. On an adapter, *host_binds* says which
-    of the tokens after the flag the host bound to it, as it says to the loop (:func:`_parse_cli`).
+    of the tokens after the flag the host bound to it, as it says to the loop (:func:`_parse_cli`);
+    beside a host that bound none, *ends_run* ends the run of paths, as it ends the loop's.
 
     Raises:
         ConfargError: A ``--config[.subpath]`` with no path after it, or a subpath that
@@ -2292,7 +2328,7 @@ def _config_pairs_in(
             continue
         _check_mount_subpath(target, _config_subpath(key, config_flag), token)
         end = host_binds(args, i + 1, key, list[str]).end if host_binds is not None else len(args)
-        i, found = _consume_config_paths(args[:end], i, key, config_flag)
+        i, found = _consume_config_paths(args[:end], i, key, config_flag, ends_run)
         pairs.extend(found)
     return pairs
 
@@ -2366,6 +2402,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     *,
     host_parsed: bool = False,
     host_binds: HostBinds | None = None,
+    ends_run: Callable[[str], bool] | None = None,
     below: MergeDict | None = None,
     observe: Callable[[list[str], Any], None] | None = None,
     handed_back: list[int] | None = None,
@@ -2396,6 +2433,11 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             loop leaves is the stray vanilla refuses, and an exact count of several tokens
             is a fixed-arity flag's positions. ``None`` for vanilla, whose own
             loop refuses every stray at the top.
+        ends_run: Ends a run beyond a flag's shape, where no host bound the flags: a list's
+            items and a ``--config`` flag's paths stop at a token it ends. A fixed arity's
+            positions and a one-value flag's value are read whatever they look like.
+            :func:`confarg.load_known` gives :func:`looks_like_short_option`, the
+            application's ``-v``; ``None`` for vanilla, which has no short option.
         below: What the layers below argv hold, merged: a node argv names nowhere is
             typed by the class they name there (:meth:`_ParseCtx.naming`).
         observe: Told the path and the type of every value flag as the loop types it,
@@ -2433,6 +2475,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         root_at=merge_root(target),
         below=below or {},
         argv_named=_argv_named_nodes(argv, cli_prefix, config_flag, walk_target, below or {}),
+        ends_run=ends_run,
     )
     root_json = ctx.root_json  # objects from root `--json`, folded in below fields
     target_r = _resolve_type(target)
@@ -2486,7 +2529,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             _check_mount_subpath(target, _config_subpath(key, config_flag), token)
             bound = fence(i + 1, key, list[str])
             # Consumed and checked only: the pairs are _config_pairs_in's, the config level loaded before this loop.
-            i, _ = _consume_config_paths(ctx.argv, i, key, config_flag)
+            i, _ = _consume_config_paths(ctx.argv, i, key, config_flag, ends_run)
             unfence(i, bound)
             continue
 
