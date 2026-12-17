@@ -90,7 +90,7 @@ def _to_append_list(val: Any) -> list[Any]:
     return [val]  # scalar single-value append
 
 
-def _read_file_ops(d: Any, loc: str, path: tuple[str, ...]) -> Any:
+def _read_file_ops(d: Any, loc: str | None, path: tuple[str, ...]) -> Any:
     """Read the reserved op keys of one dict of a file's document, at *path* in the document *loc*, as their markers.
 
     ``__append__``, ``__delete__``, ``__delete_after__`` and ``__base__`` become the keys of
@@ -123,7 +123,7 @@ def _read_file_ops(d: Any, loc: str, path: tuple[str, ...]) -> Any:
     return result
 
 
-def _as_list_item(value: Any, loc: str, path: tuple[str, ...]) -> Any:
+def _as_list_item(value: Any, loc: str | None, path: tuple[str, ...]) -> Any:
     """Return *value*, at *path* in the document *loc*, as an item of a list.
 
     An item has no layer below it, so every delete it holds is dropped (:func:`_without_key_deletes`).

@@ -70,8 +70,9 @@ The suite, the differential suite and the console blocks stay green after it, an
 7. REF-156: one iterator over argv flags, which the scans that read a flag's value or position beside it (`_tags.argv_key_values`, `_tags._partial_config_from_argv`, and the loop's own) do not use, and one placement value in the static flag walk, which carries a flag's group and builds its spec.
    The parsers' writers, their refusals of a class key and their token counts stay apart, as no merge of them saves a line: [look-alike code that behaves differently stays apart](../../architecture/design-decisions/look-alike-code-that-behaves-differently-stays-apart.md#look-alike-code-that-behaves-differently-stays-apart).
    132 lines.
-8. REF-157 and REF-158: the file walk's state becomes one value, and one reference rewriter replaces five.
-   About 85 lines.
+8. REF-157 and REF-158: the file walk carries what passes between documents in one value, with a node's position in its document passed beside it, and one mapper over a configuration's strings serves every reference rewrite.
+   The position stays an argument: [a value built per node doubles the work an include bomb costs](../../architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#rejected).
+   116 lines.
 9. REF-159 and REF-98: one function says which struct a tag binds, the walks that copy only on change collapse, and a decorator replaces the cached introspection triples.
    32 to 47 lines.
 10. REF-10: a sweep driven by coverage, once the restructuring has landed.
@@ -80,7 +81,7 @@ The suite, the differential suite and the console blocks stay green after it, an
 Steps 1 and 2 come first because they set the shape the later walks follow.
 Step 7 needs step 6.
 The sweep comes last because every earlier step moves its input.
-Before the sweep, the steps add up to 690 to 705 lines.
+Before the sweep, the steps add up to 721 to 736 lines.
 
 ## Rejected
 

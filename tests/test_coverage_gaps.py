@@ -56,6 +56,7 @@ from confarg._files import (
     _load_file,
     _load_json_item,
     _load_yaml_item,
+    _Walk,
 )
 from confarg._merge import (
     DICT_DELETE,
@@ -309,7 +310,7 @@ class TestFileErrors:
     def test_load_toml_file_not_found(self, tmp_path: Path) -> None:
         """Missing TOML file raises InvalidConfigFileError."""
         with pytest.raises(confarg.exceptions.InvalidConfigFileError, match="not found"):
-            _load_any(str(tmp_path / "missing.toml"), frozenset(), reads=Reads())
+            _load_any(str(tmp_path / "missing.toml"), _Walk(Reads()))
 
     def test_load_yaml_file_not_found(self, tmp_path: Path) -> None:
         """Missing YAML file raises InvalidConfigFileError through the root loader table."""
@@ -332,7 +333,7 @@ class TestFileErrors:
     def test_load_yaml_item_file_not_found(self, tmp_path: Path) -> None:
         """Missing YAML item file raises InvalidConfigFileError."""
         with pytest.raises(confarg.exceptions.InvalidConfigFileError, match="not found"):
-            _load_any(str(tmp_path / "missing.yaml"), frozenset(), reads=Reads())
+            _load_any(str(tmp_path / "missing.yaml"), _Walk(Reads()))
 
     def test_load_yaml_item_malformed(self, tmp_path: Path) -> None:
         """Malformed YAML content raises InvalidConfigFileError."""
@@ -344,7 +345,7 @@ class TestFileErrors:
     def test_load_json_item_file_not_found(self, tmp_path: Path) -> None:
         """Missing JSON item file raises InvalidConfigFileError."""
         with pytest.raises(confarg.exceptions.InvalidConfigFileError, match="not found"):
-            _load_any(str(tmp_path / "missing.json"), frozenset(), reads=Reads())
+            _load_any(str(tmp_path / "missing.json"), _Walk(Reads()))
 
     def test_load_json_item_malformed(self, tmp_path: Path) -> None:
         """Malformed JSON content raises InvalidConfigFileError."""
@@ -356,7 +357,7 @@ class TestFileErrors:
     def test_load_any_unsupported_format(self, tmp_path: Path) -> None:
         """Unsupported file extension raises InvalidConfigFileError."""
         with pytest.raises(confarg.exceptions.InvalidConfigFileError, match="Unsupported"):
-            _load_any(str(tmp_path / "file.xyz"), frozenset(), reads=Reads())
+            _load_any(str(tmp_path / "file.xyz"), _Walk(Reads()))
 
     def test_dump_json_writes_file(self, tmp_path: Path) -> None:
         """JSON dump writes a valid JSON file to disk."""

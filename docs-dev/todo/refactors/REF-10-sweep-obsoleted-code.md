@@ -8,8 +8,6 @@ impact: none
 severity: trivial
 blocked_by:  # the sweep runs last: every restructuring step moves its input
   - REF-98
-  - REF-157
-  - REF-158
   - REF-159
 ---
 

@@ -37,8 +37,9 @@ from confarg._dictexpr._expressions import (
     _extract_references,
     _parse_expression,
     _Path,
-    _prefix_content,
+    _Prefixer,
     _RefusedError,
+    _rewrite_content,
     _scan_expressions,
     _topological_sort,
     _unparse,
@@ -73,6 +74,11 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 # contains_expression: the canonical "would resolution rewrite this?" predicate
 # ---------------------------------------------------------------------------
+
+
+def _prefix_content(body: str, prefix: _Path) -> str:
+    """Prefix every file-anchored reference in one ``${...}`` body by *prefix*."""
+    return _rewrite_content(body, _Prefixer(prefix))
 
 
 class TestContainsExpression:
