@@ -310,6 +310,32 @@ def _per_class_cache[R](fn: Callable[[Any], R]) -> Callable[[Any], R]:
     return cached
 
 
+def _cached_once_resolved[R](fallback: Callable[[Any], R]) -> Callable[[Callable[[Any], R]], Callable[[Any], R]]:
+    """Cache a reader of a class's annotations per class, answering *fallback*'s, uncached, where one does not resolve.
+
+    The reader raises :class:`_UnresolvedHintsError` for an annotation that does not resolve;
+    nothing is cached then, so a forward reference the module defines later resolves on a later
+    call.
+
+    Dev Notes:
+        docs-dev/architecture/types/introspection.md#introspection-is-cached-per-class
+    """
+
+    def decorate(fn: Callable[[Any], R]) -> Callable[[Any], R]:
+        cached = _per_class_cache(fn)
+
+        @functools.wraps(fn)
+        def read(tp: Any) -> R:
+            try:
+                return cached(tp)
+            except _UnresolvedHintsError:
+                return fallback(tp)
+
+        return read
+
+    return decorate
+
+
 def _resolve_type(tp: Any) -> Any:
     """Unwrap the TypeAliasType, Annotated, Final, NewType and TypedDict key qualifier wrappers, nested in any order.
 
@@ -1184,8 +1210,9 @@ def _typeddict_keys(cls: type) -> list[inspect.Parameter]:
     return params
 
 
-def _typeddict_optional_keys(tp: Any) -> frozenset[str]:
-    """Return the keys of the TypedDict *tp* a value may leave out, which no default fills.
+@_cached_once_resolved(lambda cls: frozenset(cls.__optional_keys__))
+def _typeddict_optional_keys(cls: Any) -> frozenset[str]:
+    """Return the keys of the TypedDict class *cls* a value may leave out, which no default fills.
 
     ``__optional_keys__`` corrected by the qualifier each resolved annotation spells, so a
     postponed ``NotRequired`` is read; where the annotations do not resolve, the class's own
@@ -1193,20 +1220,6 @@ def _typeddict_optional_keys(tp: Any) -> frozenset[str]:
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#an-absent-key-stays-absent
-    """
-    cls = _class_of(tp)
-    try:
-        return _annotated_optional_keys(cls)
-    except _UnresolvedHintsError:
-        return frozenset(cls.__optional_keys__)
-
-
-@_per_class_cache
-def _annotated_optional_keys(cls: Any) -> frozenset[str]:
-    """Return :func:`_typeddict_optional_keys` of the TypedDict *cls* when every annotation resolves, cached per class.
-
-    Raises:
-        _UnresolvedHintsError: If an annotation does not resolve (nothing is cached).
     """
     optional = set(cls.__optional_keys__)
     hints = _type_hints(cls, include_extras=True, owner=cls)
@@ -1241,6 +1254,7 @@ def _type_hints(obj: Any, *, include_extras: bool = False, owner: Any = None) ->
         raise _UnresolvedHintsError from e
 
 
+@_cached_once_resolved(lambda tp: _typed_namedtuple_fields(tp, {}))
 def _namedtuple_fields(tp: Any) -> Mapping[str, Any]:
     """Return {field_name: resolved_type} for a namedtuple class.
 
@@ -1250,15 +1264,6 @@ def _namedtuple_fields(tp: Any) -> Mapping[str, Any]:
     Dev Notes:
         docs-dev/architecture/types/introspection.md#introspection-is-cached-per-class
     """
-    try:
-        return _annotated_namedtuple_fields(tp)
-    except _UnresolvedHintsError:
-        return _typed_namedtuple_fields(tp, {})
-
-
-@_per_class_cache
-def _annotated_namedtuple_fields(tp: Any) -> Mapping[str, Any]:
-    """Return :func:`_namedtuple_fields` when every annotation resolves, cached per class."""
     return _typed_namedtuple_fields(tp, _bind_hints(tp, _type_hints(_class_of(tp))))
 
 
@@ -1921,6 +1926,9 @@ def _init_params(tp: Any) -> _InitParams:
     )
 
 
+@_cached_once_resolved(
+    lambda tp: _typed_init_fields(tp, _dc_member_hints(tp, _init_params(tp).names) if _is_dc(tp) else {}),
+)
 def _init_fields(tp: Any) -> Mapping[str, Any]:
     """Return {name: resolved_type} for the constructor parameters of a struct.
 
@@ -1936,15 +1944,6 @@ def _init_fields(tp: Any) -> Mapping[str, Any]:
     Dev Notes:
         docs-dev/architecture/design-decisions/a-structs-members-are-its-constructors-parameters.md#a-structs-members-are-its-constructors-parameters
     """
-    try:
-        return _annotated_init_fields(tp)
-    except _UnresolvedHintsError:
-        return _typed_init_fields(tp, _dc_member_hints(tp, _init_params(tp).names) if _is_dc(tp) else {})
-
-
-@_per_class_cache
-def _annotated_init_fields(tp: Any) -> Mapping[str, Any]:
-    """Return :func:`_init_fields` when every annotation resolves, cached per class."""
     return _typed_init_fields(tp, _member_hints(tp))
 
 
@@ -2245,7 +2244,7 @@ def _struct_omissible(tp: Any) -> frozenset[str]:
     Dev Notes:
         docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#an-absent-key-stays-absent
     """
-    return _typeddict_optional_keys(tp) if _is_typeddict(tp) else frozenset()
+    return _typeddict_optional_keys(_class_of(tp)) if _is_typeddict(tp) else frozenset()
 
 
 def _struct_declared_defaults(tp: Any) -> dict[str, Any]:

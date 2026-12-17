@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 from confarg._dictexpr._expressions import canonicalize_references, contains_expression
 from confarg._files import Reads, _load_mount, _load_subpath_files
-from confarg._listops import ListOp, MergeDict, _holds_list_ops
+from confarg._listops import ListOp, MergeDict, _copied_if_changed, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
     _apply_list_ops,
@@ -245,7 +245,7 @@ class _LayerReading:
         states = [_walk_start(self.target)] if states is None else states
         if isinstance(node, list):
             items = [self.read(v, None, [*path, str(i)], self._step(states, path, str(i))) for i, v in enumerate(node)]
-            return node if all(a is b for a, b in zip(items, node, strict=True)) else items
+            return _copied_if_changed(node, items)
         if not isinstance(node, dict):
             return node
         if _holds_list_ops(node) and (listed := self._listed(node, below, path, states)) is not None:
@@ -258,7 +258,7 @@ class _LayerReading:
             else self.read(v, _below_at(below, k), [*path, str(k)], self._step(states, path, str(k), naming))
             for k, v in node.items()
         }
-        return node if all(out[k] is v for k, v in node.items()) else out
+        return _copied_if_changed(node, out)
 
     def _step(self, states: list[_WalkState], path: list[str], part: str, naming: Any = None) -> list[_WalkState]:
         """Return the ways the walk reaches *part* below *path*: none in a declaring layer, which seeks no namespace."""

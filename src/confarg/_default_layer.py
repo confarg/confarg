@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from confarg import _defaults
 from confarg._dictexpr._expressions import _scan_path, contains_expression, escape_expressions
-from confarg._listops import ListOp, _holds_list_ops
+from confarg._listops import ListOp, _copied_if_changed, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
     MergeAt,
@@ -36,7 +36,7 @@ from confarg._merge import (
     _merge_existing_value,
     _replace_base,
 )
-from confarg._naming import _tag_named_struct
+from confarg._naming import _tag_bindings
 from confarg._parse_cli import _locals_keys
 from confarg._typed_merge import TypedAt, merge_at, merge_root
 from confarg._typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
@@ -71,7 +71,6 @@ from confarg._types import (
     _struct_declared_defaults,
     _struct_fields,
     _struct_required,
-    _tagged_struct,
     _union_branches,
     _union_has_seq_variant,
 )
@@ -414,11 +413,6 @@ def _untyped(node: Any) -> Any:
     return _kept(node, {k: _untyped(v) for k, v in node.items()})
 
 
-def _tagged_class(tag: Any) -> Any:
-    """The struct a tag names, None for a tag that is an expression or names none."""
-    return _tag_named_struct(tag)
-
-
 def _struct_built_from(tp: Any, node: MergeDict) -> Any:
     """Return the class construction builds *node* as at a field of struct type *tp*, None if unsure.
 
@@ -428,8 +422,8 @@ def _struct_built_from(tp: Any, node: MergeDict) -> Any:
     """
     try:
         if _defaults.CLASS_KEY in node:
-            cls = _tagged_class(node[_defaults.CLASS_KEY])
-            return None if cls is None else _tagged_struct(cls, tp)
+            bound = _tag_bindings(node[_defaults.CLASS_KEY], [tp])
+            return bound[0] if bound else None
         return None if _demands_tag(tp) else tp
     except _INTROSPECTION_ERRORS:
         return None
@@ -493,10 +487,9 @@ def _tagged_variant(tp: Any, variants: list[Any], node: MergeDict, path: DataPat
     """Lay the defaults of the struct variant the class key *node* holds selects, nothing where none is certain."""
     if tag_reading(tp) is not TagReading.SELECTS:
         return _untyped(node)
-    cls = _tagged_class(node[_defaults.CLASS_KEY])
     # A generic parameterized apiece (Box[int] | Box[str]) matches once per binding, which only
     # construction picks, by the value: no binding is certain.
-    matching = [b for v in variants if cls is not None and _is_struct(v) and (b := _tagged_struct(cls, v)) is not None]
+    matching = _tag_bindings(node[_defaults.CLASS_KEY], filter(_is_struct, variants))
     return _struct(matching[0], node, path, walk) if len(matching) == 1 else _untyped(node)
 
 
@@ -736,15 +729,6 @@ def _element_type(tp: Any) -> Callable[[Any], Any]:
         return Any if (et := _position_type(tp, key)) is None else et
 
     return element
-
-
-def _copied_if_changed(original: Any, rebuilt: Any) -> Any:
-    """Return *original* when *rebuilt* holds the very same values, so an untouched node stays shared."""
-    if isinstance(original, dict):
-        same = original.keys() == rebuilt.keys() and all(rebuilt[k] is v for k, v in original.items())
-    else:
-        same = len(original) == len(rebuilt) and all(a is b for a, b in zip(original, rebuilt, strict=True))
-    return original if same else rebuilt
 
 
 def _merged_form(value: Any, ft: Any, walk: _Walk) -> Any:

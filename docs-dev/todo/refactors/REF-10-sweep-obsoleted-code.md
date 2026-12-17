@@ -6,9 +6,6 @@ effort: M
 risk: high
 impact: none
 severity: trivial
-blocked_by:  # the sweep runs last: every restructuring step moves its input
-  - REF-98
-  - REF-159
 ---
 
 # REF-10 — Sweep for code obsoleted by past refactors

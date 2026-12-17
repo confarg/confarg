@@ -78,10 +78,16 @@ def class_named(path: Any) -> type | None:
     return cls if isinstance(cls, type) else None
 
 
-def _tag_named_struct(class_tag: Any) -> Any:
-    """Return the struct type a class tag names, or ``None`` when it names none (:func:`class_named`)."""
+def _tag_bindings(class_tag: Any, declared: Iterable[Any]) -> list[Any]:
+    """Return the struct a class tag builds at each type of *declared* where it builds one (:func:`_tagged_struct`).
+
+    A tag naming no struct (:func:`class_named`) builds none anywhere. Construction refuses
+    what a pre-reader binds wrongly, such as a tag naming a Protocol, so none is refused here.
+    """
     cls = class_named(class_tag)
-    return cls if cls is not None and _is_struct(_resolve_type(cls)) else None
+    if cls is None or not _is_struct(cls):
+        return []
+    return [bound for tp in declared if (bound := _tagged_struct(cls, tp)) is not None]
 
 
 class Named(enum.Enum):
@@ -145,9 +151,8 @@ def _reading(tp: Any, node: Any) -> _Reading | None:  # noqa: PLR0911  # one ret
         case _TypeKind.STRUCT | _TypeKind.TAGGABLE_LEAF:
             if _defaults.CLASS_KEY not in node:
                 return None
-            cls = class_named(node[_defaults.CLASS_KEY])
-            bound = _tagged_struct(cls, tp) if cls is not None and _is_struct(cls) else None
-            return None if bound is None else _Reading(_defaults.CLASS_KEY, bound)
+            bound = _tag_bindings(node[_defaults.CLASS_KEY], [tp])
+            return _Reading(_defaults.CLASS_KEY, bound[0]) if bound else None
         case _:
             return None
 

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from confarg import _defaults
 from confarg._dictexpr._expressions import is_whole_expression
-from confarg._listops import MERGE_OP_KEYS, ListOp, MergeDict
+from confarg._listops import MERGE_OP_KEYS, ListOp, MergeDict, _copied_if_changed
 from confarg._types import _is_namedtuple, _position_key, _spell_type, _spelled_position
 from confarg.exceptions import ConfargError, InvalidConfigFileError, TypeCoercionError
 
@@ -710,11 +710,11 @@ def _without_key_deletes(node: Any) -> Any:
     """
     if isinstance(node, list):
         items = [_without_key_deletes(v) for v in node]
-        return items if any(new is not old for new, old in zip(items, node, strict=True)) else node
+        return _copied_if_changed(node, items)
     if not isinstance(node, dict):
         return node
     kept = {k: _without_key_deletes(v) for k, v in node.items() if not isinstance(v, _DeleteSentinel)}
-    return node if len(kept) == len(node) and all(kept[k] is v for k, v in node.items()) else kept
+    return _copied_if_changed(node, kept)
 
 
 def _navigate_append_spec(d: MergeDict, part: str) -> MergeDict | None:
@@ -876,15 +876,13 @@ def _drop_deleted_bases(node: Any) -> Any:
     """
     if isinstance(node, list):
         items = [_drop_deleted_bases(v) for v in node]
-        return items if any(a is not b for a, b in zip(items, node, strict=True)) else node
+        return _copied_if_changed(node, items)
     if not isinstance(node, dict):
         return node
     out = {k: _drop_deleted_bases(v) for k, v in node.items() if v is not _SPENT_DELETE}
     if out.get(ListOp.BASE) is DICT_DELETE:
         del out[ListOp.BASE]
-    elif len(out) == len(node) and all(out[k] is node[k] for k in node):
-        return node
-    return out
+    return _copied_if_changed(node, out)
 
 
 def _accumulate_list_delete(  # noqa: PLR0913  # the node's place, the op and where the walk stands

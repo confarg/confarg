@@ -28,5 +28,9 @@ Three pairs across the parsers and the flag builder are kept apart on the same g
 - `cli._build._arity` ranks a run above a fixed count, so `tuple[int, int] | None` takes a run, while `_parse_cli._takes_a_run` asks only whether a value is spelled as several tokens.
   One built on the other would ask the same three predicates again.
 
+The walks that copy a node only where something below it changed share their test, `_listops._copied_if_changed`, but not their descent (REF-98).
+`_typed_read._walk` steps a typed position to each child and asks what replaces a dict whole, `_serialize._walk_written` carries only the path, and `_dictexpr._map_text` keeps a dict's keys raw in the path where `_walk_written` spells them.
+One walker taking a `Callable` per child would carry those differences in each caller's closure, build one closure per node of every configuration a walk reads, and was measured at no saving.
+
 The precedent is Sandi Metz's "duplication is far cheaper than the wrong abstraction", as applied in Kent C. Dodds's "AHA programming": an abstraction that needs a parameter for each of its callers' differences is the wrong one.
 The cost is that a change to what the four coercions do share, such as a new way of refusing a value, has to be made four times.

@@ -47,7 +47,7 @@ That is the point of the design: overriding `resources.memory_gb` on the CLI rec
 
 Resolution writes each result back into the data, so it copies the dicts and lists it writes into: those on the path from the root to an expression, `_copy_written_paths`.
 Every other value is the caller's own, a dict or a list no expression is written in as much as a leaf, so an object handed to `build()` at an `Any` field is the object itself whether or not the data holds an expression anywhere.
-Every walker before and after it copies only what it changes: laying the defaults and taking them out again (`_default_layer._copied_if_changed`), the written form of a resolved value (`written_form`), stripping the locals.
+Every walker before and after it copies only what it changes: laying the defaults and taking them out again (`_listops._copied_if_changed`, the one test every such walker asks), the written form of a resolved value (`written_form`), stripping the locals.
 
 A node is copied once per position it stands at, not once per object: a part the caller's data holds at two positions becomes two, each written by the expressions at its own, so `${..tag}` inside it reads from each position it is reached by.
 The copy budget counts such a part the same way, copied at each position past the first ([what copies](../design-decisions/a-configuration-copies-at-most-100000-positions.md#what-copies)).

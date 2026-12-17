@@ -30,6 +30,7 @@ from confarg._cast import cast_name_for_type
 from confarg._conformance import is_protocol
 from confarg._depth import MAX_DEPTH, refuse_overflow
 from confarg._import import dotted_name, imports_back
+from confarg._listops import _copied_if_changed
 from confarg._merge import ListOp, MergeDict, _DeleteSentinel, _key_spelling
 from confarg._typedload._coerce import (
     _LEAF_SERIALIZERS,
@@ -1204,10 +1205,10 @@ def _walk_written(value: Any, path: FieldPath, leaf_form: Callable[[Any, FieldPa
     """Return *value* with *leaf_form* applied to what it holds, copying only where something changed."""
     if isinstance(value, dict):
         items = {k: _walk_written(v, (*path, str(k)), leaf_form) for k, v in value.items()}
-        return value if all(items[k] is v for k, v in value.items()) else items
+        return _copied_if_changed(value, items)
     if isinstance(value, list):
         elements = [_walk_written(v, (*path, i), leaf_form) for i, v in enumerate(value)]
-        return value if all(a is b for a, b in zip(elements, value, strict=True)) else elements
+        return _copied_if_changed(value, elements)
     return leaf_form(value, path)
 
 
