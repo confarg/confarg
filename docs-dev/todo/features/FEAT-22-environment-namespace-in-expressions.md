@@ -69,11 +69,10 @@ There a call's position keeps prefixing correct (BUG-120); `${env.X}` is no call
 
 The namespace has to reach file loading, which takes paths and nothing else:
 
-`_merge_sources` → `_lower_layers` → `_load_subpath_files` → `_load_file` → `_load_raw` → `_resolve_node` → `_resolve_dict`, where the path string is evaluated before `_load_includes`.
-`_lower_layers` also loads argv's `--config.<subpath>` files through `_load_mount`.
+`_merge_sources` → `_lower_layers` → `_load_subpath_files` → `_load_mount` → `_load_mount_value` → `_load_includes`, which evaluates the path string; argv's `--config.<subpath>` files take the same route.
 
-One more caller is easy to miss: `_tags._partial_config_from_argv` pre-loads `--config` files straight from argv to discover class keys before flag registration.
-It ignores every failure, so an unresolved include would degrade rather than crash — but the tag pre-scan would stop seeing an environment-selected file, and `--help` would list different flags.
+One more caller is easy to miss: registration loads the `--config` files through `_pipeline.below_argv` to discover class keys before it registers flags.
+It ignores every failure, so an unresolved include would degrade rather than crash — but registration would stop seeing an environment-selected file, and `--help` would list different flags.
 It must be given the same mapping.
 
 ## Open, to settle before implementing

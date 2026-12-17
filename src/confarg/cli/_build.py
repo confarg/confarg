@@ -45,6 +45,7 @@ from confarg._naming import named_variant, tag_named_class
 from confarg._parse_cli import (
     _accepts_object_value,
     _addresses_key,
+    _config_pairs_in,
     _config_subpath,
     _field_types,
     _locals_keys,
@@ -64,8 +65,8 @@ from confarg._parse_cli import (
     detect_force_cast,
     strip_argv_prefix,
 )
+from confarg._pipeline import below_argv
 from confarg._tags import (
-    _partial_config_from_argv,
     argv_document_positions,
     argv_key_values,
     config_positions,
@@ -122,7 +123,7 @@ from confarg._types import (
 )
 from confarg.cli._prefix import apply_prefix, in_prefix
 from confarg.cli._spec import FlagSpec, HelpParts, _build_help, _get_field_docstrings, _get_field_meta, _struct_doc
-from confarg.exceptions import ConfargWarning, SymbolImportError
+from confarg.exceptions import ConfargError, ConfargWarning, SymbolImportError
 
 _log = logging.getLogger(__name__)
 
@@ -691,9 +692,8 @@ def _ancestors(outer: Any, flag: str) -> list[Any]:
 def _match_opener_suffix(key: str) -> tuple[str, str] | None:
     """Return (field_flag, opener) if ``key`` ends with the suffix of an opener."""
     for opener in OPENERS:
-        suffix = f".{opener}"
-        if key.endswith(suffix) and len(key) > len(suffix):
-            return key[: -len(suffix)], opener
+        if (field_flag := key.removesuffix(f".{opener}")) not in (key, ""):
+            return field_flag, opener
     return None
 
 
@@ -1365,8 +1365,9 @@ def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring con
         config_subkeys: Whether to register ``--<config_flag>.<path>`` flags for every mount
             point of the target, at any depth, beside the root ``--<config_flag>``.
         below: What the layers below argv hold, merged; the classes its tags name are
-            imported, as argv's are. ``None`` reads argv's ``--config`` files for them.
+            imported, as argv's are. ``None`` reads it as registration does (:func:`_below_read`).
     """
+    below = _below_read(target, argv, below, cli_prefix=cli_prefix, config_flag=config_flag)
     tags = import_tagged_classes(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)
     flags = _collect_struct_specs(target, prefix="", descent=_Descent(named_tags=tags).entering([target]))
     if _root_kind(target).sets_whole:
@@ -1439,7 +1440,7 @@ def _collect_callable_key_argv_specs(
     ``args`` keys and what is below them. A key that opens a spec, a typed call's ``call``, a
     nested target's opener or an ``Any`` node's, is described as the opener it is
     (:func:`~confarg._parse_cli._opener_reader_at`). Vanilla accepts any key below a callable
-    field (:func:`~confarg._parse_cli._addresses_callable_key`), and so does registration:
+    field (:func:`~confarg._parse_cli._walk_addresses_callable_key`), and so does registration:
     whether the target takes the argument is construction's answer, alike in all five
     front-ends.
 
@@ -1864,7 +1865,7 @@ def build_dynamic_flags(
         config_flag: Name of the config-file flag.
         below: What the layers below argv hold, merged
             (:func:`confarg._pipeline.below_argv`): the classes they name type the flags
-            below. ``None`` reads argv's ``--config`` files for them.
+            below. ``None`` reads it as registration does (:func:`_below_read`).
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
@@ -1883,6 +1884,31 @@ def build_dynamic_flags(
         return []
 
 
+def _below_read(
+    target: object,
+    argv: Sequence[str],
+    below: MergeDict | None,
+    *,
+    cli_prefix: str,
+    config_flag: str,
+) -> MergeDict:
+    """Return *below*, or where it is None what lies below argv as ``populate_*`` reads it: argv's ``--config`` files.
+
+    A ``--config`` flag argv spells wrong reads as none: the merge refuses it, naming the flag.
+    """
+    if below is not None:
+        return below
+    options = _defaults._resolve_options(
+        "build_dynamic_flags",
+        {"argv": argv, "cli_prefix": cli_prefix, "config_flag": config_flag},
+    )
+    try:
+        configs = _config_pairs_in(options.argv, target, cli_prefix, config_flag)
+    except ConfargError:
+        configs = []
+    return below_argv(target, configs, options)
+
+
 def _dynamic_flags(
     target: object,
     argv: Sequence[str],
@@ -1897,12 +1923,11 @@ def _dynamic_flags(
     """
     # Strip first: the scans below resolve dotted paths against *target*, which knows no prefix
     # (docs-dev/architecture/cli-parsing/cli-prefix.md#cli_prefix).
+    below = _below_read(target, argv, below, cli_prefix=cli_prefix, config_flag=config_flag)
     argv_list = strip_argv_prefix(argv, cli_prefix)
     # A subclass is invisible to the walks below until its module has run, which only the tag
     # names (docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md).
     # Read once, for the import and the walks alike.
-    if below is None:
-        below = _partial_config_from_argv(argv_list, config_flag) if config_flag else {}
     config_dict = below
     import_tagged_classes(argv_list, target, config_flag=config_flag, below=below)
 

@@ -13,7 +13,6 @@ Working on refactoring should never modify tests, unless the ticket is about ref
 |---|---|---|---|---|---|
 | [REF-41 — Keep the click and typer docstrings literal, or assign them from a template](REF-41-click-and-typer-context-are-the-same-file.md) | trivial |  | S | low | none |
 | [REF-46 — The restart handler hand-rolls the nested descent `_merge._peek_nested` was written for](REF-46-near-duplicate-helpers-in-the-merge-core.md) | trivial |  | S | medium | behavior |
-| [REF-10 — Sweep for code obsoleted by past refactors](REF-10-sweep-obsoleted-code.md) | trivial |  | M | high | none |
 | [REF-27 — Tests of the neutral flag model still live under `tests/cli/argparse/`](REF-27-neutral-flag-tests-under-argparse.md) | trivial |  | M | low | none |
 | [REF-108 — The library steers by process-wide warning filters](REF-108-the-library-steers-by-process-wide-warning-filters.md) | trivial |  | M | medium | behavior |
 

@@ -17,11 +17,12 @@ from uuid import UUID
 
 import pytest
 
-from confarg import _tags
+from confarg import _pipeline, _tags
+from confarg._defaults import _resolve_options
 from confarg._naming import class_named
 from confarg._parse_cli import _config_pairs_in
+from confarg._pipeline import below_argv
 from confarg._tags import (
-    _partial_config_from_argv,
     _tags_from_argv,
     _tags_from_config,
     argv_key_values,
@@ -61,83 +62,14 @@ class _AppConfig:
     debug: bool = False
 
 
-# ---------------------------------------------------------------------------
-# _partial_config_from_argv
-# ---------------------------------------------------------------------------
-
-
-class TestPartialConfigFromArgv:
-    """Tests for _partial_config_from_argv."""
-
-    def test_reads_toml_from_argv(self, tmp_path) -> None:
-        """TOML config file is read from argv."""
-        cfg = tmp_path / "cfg.toml"
-        cfg.write_text('[db]\nclass = "myapp.ServerDB"\n')
-        result = _partial_config_from_argv([f"--config={cfg}"], "config")
-        assert result == {"db": {"class": "myapp.ServerDB"}}
-
-    def test_reads_multiple_config_files(self, tmp_path) -> None:
-        """Multiple config files are merged together."""
-        cfg1 = tmp_path / "a.toml"
-        cfg1.write_text("x = 1\n")
-        cfg2 = tmp_path / "b.toml"
-        cfg2.write_text("y = 2\n")
-        result = _partial_config_from_argv(["--config", str(cfg1), str(cfg2)], "config")
-        assert result == {"x": 1, "y": 2}
-
-    def test_missing_file_silently_ignored(self) -> None:
-        """A missing config file is silently ignored."""
-        result = _partial_config_from_argv(["--config", "/nonexistent/file.toml"], "config")
-        assert result == {}
-
-    def test_does_not_read_subkey_config_flags(self, tmp_path) -> None:
-        """--config.db file.toml is a subkey flag; root config collector ignores it."""
-        cfg = tmp_path / "cfg.toml"
-        cfg.write_text("x = 1\n")
-        result = _partial_config_from_argv([f"--config.db={cfg}"], "config")
-        assert result == {}
-
-    def test_yaml_file_read(self, tmp_path) -> None:
-        """YAML config files are also read correctly."""
-        pytest.importorskip("yaml")
-        cfg = tmp_path / "cfg.yaml"
-        cfg.write_text("db:\n  class: myapp.ServerDB\n")
-        result = _partial_config_from_argv([f"--config={cfg}"], "config")
-        assert result == {"db": {"class": "myapp.ServerDB"}}
-
-    def test_empty_argv(self) -> None:
-        """Empty argv returns an empty dict."""
-        result = _partial_config_from_argv([], "config")
-        assert result == {}
+class TestTheConfigRunIsVanillas:
+    """The paths after ``--config`` are the run vanilla's loop reads, a bare ``--`` inside it (REF-26)."""
 
     def test_reads_the_run_vanilla_reads(self, tmp_path) -> None:
-        """The paths after --config are the run vanilla's loop reads, a bare ``--`` inside it (REF-26).
-
-        The scan stopped at any token starting with ``--``, where ``_config_pairs_in`` reads
-        the ``--`` and what follows it as paths: the two named different files.
-        """
+        """``_config_pairs_in`` reads the ``--`` and what follows it as paths."""
         a, b = tmp_path / "a.toml", tmp_path / "b.toml"
-        a.write_text("x = 1\n")
-        b.write_text("y = 2\n")
         argv = ["--config", str(a), "--", str(b)]
         assert [path for _, path in _config_pairs_in(argv, _AppConfig, "", "config")] == [str(a), "--", str(b)]
-        assert _partial_config_from_argv(argv, "config") == {"x": 1, "y": 2}
-
-    def test_equals_spelled_flag_takes_a_run(self, tmp_path) -> None:
-        """``--config=a b`` reads both paths, as vanilla's loop does (REF-26)."""
-        a, b = tmp_path / "a.toml", tmp_path / "b.toml"
-        a.write_text("x = 1\n")
-        b.write_text("y = 2\n")
-        assert _partial_config_from_argv([f"--config={a}", str(b)], "config") == {"x": 1, "y": 2}
-
-    def test_a_value_spelled_like_the_flag_is_no_flag(self, tmp_path) -> None:
-        """The value half of ``--name=--config`` is a value, so the path after it is no config file (REF-26).
-
-        That half equals ``"--config"`` as a str does: only ``_looks_like_flag`` tells it from the flag.
-        """
-        a = tmp_path / "a.toml"
-        a.write_text("x = 1\n")
-        assert _partial_config_from_argv(["--name=--config", str(a)], "config") == {}
 
 
 class TestArgvKeyValues:
@@ -394,17 +326,10 @@ class TestCollectTags:
         )
         assert tags == {"db": ["myapp.ServerDB"]}
 
-    def test_config_only(self, tmp_path) -> None:
-        """A tag reaches the scan through a --config file alone."""
-        cfg = tmp_path / "c.toml"
-        cfg.write_text('[db]\nclass = "myapp.SQLiteDB"\n', newline="\n")
-        tags = collect_tags(["--config", str(cfg)], _AppConfig, config_flag="config")
+    def test_below_only(self) -> None:
+        """A tag reaches the scan through what lies below argv alone, such as a --config file."""
+        tags = collect_tags([], _AppConfig, config_flag="config", below={"db": {"class": "myapp.SQLiteDB"}})
         assert tags == {"db": ["myapp.SQLiteDB"]}
-
-    def test_config_flag_disabled(self, tmp_path) -> None:
-        """With no config flag there is no file to read, and argv still answers."""
-        tags = collect_tags(["--db.class", "myapp.ServerDB"], _AppConfig, config_flag="")
-        assert tags == {"db": ["myapp.ServerDB"]}
 
 
 @dataclass
@@ -592,14 +517,8 @@ class TestATagReaderLetsAnExhaustedStackThrough:
         with pytest.raises(error):
             import_tagged_classes(["--db.class", "wave.Wave_read"], _AppConfig, config_flag="")
 
-    @pytest.mark.parametrize("argv", [["--config", "a.toml"], ["--config=a.toml"]])
-    def test_partial_config_from_argv(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        error: type[BaseException],
-        argv: list[str],
-    ) -> None:
-        """The read of the ``--config`` files argv names, in either spelling of the flag."""
-        monkeypatch.setattr(_tags, "_load_file", raiser(error))
+    def test_below_argv(self, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]) -> None:
+        """The read of what lies below argv, the ``--config`` files registration reads among it."""
+        monkeypatch.setattr(_pipeline, "_lower_layers", raiser(error))
         with pytest.raises(error):
-            _partial_config_from_argv(argv, "config")
+            below_argv(_AppConfig, [], _resolve_options("load", {}))

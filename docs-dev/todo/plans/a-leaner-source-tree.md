@@ -67,7 +67,7 @@ The suite, the differential suite and the console blocks stay green after it, an
    The reader of the class a tag names moves to `_naming`, so `_tags` imports the parser at module level too, and the parser imports `_tags` inside `_parse_cli`, the one function that calls it.
    No leaf module is made: [the argv lexing helpers stay in the CLI parser](../../architecture/design-decisions/the-argv-lexing-helpers-stay-in-the-cli-parser.md#the-argv-lexing-helpers-stay-in-the-cli-parser).
    25 lines.
-7. REF-156: one iterator over argv flags, which the scans that read a flag's value or position beside it (`_tags.argv_key_values`, `_tags._partial_config_from_argv`, and the loop's own) do not use, and one placement value in the static flag walk, which carries a flag's group and builds its spec.
+7. REF-156: one iterator over argv flags, which the scans that read a flag's value or position beside it (`_tags.argv_key_values` and the loop's own) do not use, and one placement value in the static flag walk, which carries a flag's group and builds its spec.
    The parsers' writers, their refusals of a class key and their token counts stay apart, as no merge of them saves a line: [look-alike code that behaves differently stays apart](../../architecture/design-decisions/look-alike-code-that-behaves-differently-stays-apart.md#look-alike-code-that-behaves-differently-stays-apart).
    132 lines.
 8. REF-157 and REF-158: the file walk carries what passes between documents in one value, with a node's position in its document passed beside it, and one mapper over a configuration's strings serves every reference rewrite.
@@ -77,12 +77,14 @@ The suite, the differential suite and the console blocks stay green after it, an
    The walks keep their own descent: [they differ in what each child is handed](../../architecture/design-decisions/look-alike-code-that-behaves-differently-stays-apart.md#look-alike-code-that-behaves-differently-stays-apart).
    6 lines.
 10. REF-10: a sweep driven by coverage, once the restructuring has landed.
-    Up to a few hundred lines.
+    What no public path needs goes: the flag builders' own read of argv's `--config` files gives way to the read `populate_*` makes, and the file loader only that read and tests called goes with it, beside two helpers left with no caller.
+    The expression evaluator's `and`, `or`, conditional and string methods, which only tests of internals reached, gain a public test of the documented tables.
+    10 lines.
 
 Steps 1 and 2 come first because they set the shape the later walks follow.
 Step 7 needs step 6.
 The sweep comes last because every earlier step moves its input.
-Before the sweep, the steps add up to 695 lines.
+The steps add up to 705 lines, which leaves the tree at 13,641 code lines.
 
 ## Rejected
 
@@ -93,6 +95,8 @@ Before the sweep, the steps add up to 695 lines.
   Each one translates a flag spec into its framework's option kind, and the click and typer contexts are already thin forwards.
 - Inlining helpers that have one caller.
   Most of them are deliberate decomposition, and inlining them makes the code worse.
+- Deleting a branch no test reaches where a public input still reaches it, such as the flat constructor flags of a class key naming a namedtuple.
+  The branch is behaviour, and a sweep that deletes behaviour changes the surface.
 - Dropping the flag from the too-deep message, so that one rule elides a long path.
   It would save about 12 lines, but the user would no longer see the flag they typed, which every other refusal of a flag names.
 - Compacting the import lists.

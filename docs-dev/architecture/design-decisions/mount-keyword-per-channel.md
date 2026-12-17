@@ -29,7 +29,7 @@ Four costs decide it against:
 - Two new precedence rules with nothing to copy: `.config` against a trailing `.json` cast, and where `+` attaches.
   `--servers.config+` reads as "append at `servers.config`", which is not what it means, and no combined cast-plus-append spelling exists to follow.
 - The tag pre-scan becomes a permanent heuristic.
-  `_tags._partial_config_from_argv` reads `--config` files before the type walk, because a `class:` tag decides which subclasses exist ([a named tag is imported before registration](a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration)).
+  Registration reads argv's `--config` files before the type walk (`_pipeline.below_argv`), because a `class:` tag decides which subclasses exist ([a named tag is imported before registration](a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration)).
   Under a suffix there is no way to tell which argv tokens name files without the type tree that reading them would change.
 
 And the payoff would be ordering parity, not lexical parity: `--db.config` would ask a reader to learn two words unless `__include__` is renamed too, and a file author indents rather than typing a path, so the mental operation differs whichever way the flag reads.

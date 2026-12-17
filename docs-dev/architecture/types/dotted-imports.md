@@ -56,7 +56,7 @@ A `RecursionError` or a `MemoryError` raised during the import passes through as
 Nothing tells whether the module's own code raised it or the caller's stack ran out a few frames below the limit, and wrapping it would name a sound module as broken (`error loading module 'freshmod.Thing': maximum recursion depth exceeded`), the relabelling [catching `RecursionError` at the public functions](../design-decisions/a-configuration-nests-at-most-64-levels.md#rejected) was rejected for.
 A module that recurses at its top level loses its name from the message; its frames stay in the traceback.
 Every reader that catches `SymbolImportError` lets it through the same way, the dump's reads-back check (`imports_back`) and the auto-binding test (`_callable._instance_method_owner`) included.
-So does every reader that answers "names nothing" for a path whose import fails, whatever it raised, through `_import.ignoring_failures`: the tag scans before registration, the `--config` files they read, and what an opener names in `_naming` (a `classfn:` spec's owner, a target's arguments).
+So does every reader that answers "names nothing" for a path whose import fails, whatever it raised, through `_import.ignoring_failures`: the tag scans before registration, the read of what lies below argv that they type flags by (`_pipeline.below_argv`), and what an opener names in `_naming` (a `classfn:` spec's owner, a target's arguments).
 Swallowed there, it would hide an unbounded recursion of registration as a path naming no class.
 `pkgutil.resolve_name` and jsonargparse's `import_object` let it out raw; `pydoc.locate` wraps it.
 

@@ -35,10 +35,10 @@ One error anywhere leaves every table as it was, because a table written beside 
 `--where PATH` lists the open tickets touching a file: filed against that file, against a directory above it, against a file below it when `PATH` is a directory, or through a glob.
 
 ```console
-$ uv run python docs-dev/todo/index.py --where src/confarg/_parse_env.py
-refactors/REF-10-sweep-obsoleted-code.md
-  REF-10 — Sweep for code obsoleted by past refactors
-  where: src/confarg/
+$ uv run python docs-dev/todo/index.py --where src/confarg/_files.py
+features/FEAT-22-environment-namespace-in-expressions.md
+  FEAT-22 — The process environment as an expression namespace
+  where: src/confarg/_files.py
 …
 ```
 

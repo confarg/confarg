@@ -17,7 +17,7 @@ Writing has a table of its own, `_FORMATS`, one `_Format` per extension `dump_fi
 The loaders return the document's raw top-level value; no format knows the root rule.
 `_require_layer` is the single place that requires a root to be a mapping, so every format, every `__include__` that rewrites a root and every mount route answer to one check and one error ([invariants](../invariants.md#delegate-to-the-canonical-function)).
 Enforcing it after include resolution rather than at parse time lets a root file be nothing but `__include__`.
-`_load_raw` is `_load_any` plus that check, plus the one format restriction a document root carries: a data file is a value and not a layer, so `.csv`/`.tsv` is rejected there while `_load_any` reads it at a mounted node.
+A root mount (`_load_mount` with no subpath) is `_load_any` plus that check, plus the one format restriction a document root carries: a data file is a value and not a layer, so `.csv`/`.tsv` is rejected there while `_load_any` reads it at a mounted node.
 
 An empty document is the one non-dict root that passes: YAML parses an empty file (and an explicit `null`) as `None`, which `_require_layer` reads as "contributes nothing", so an empty YAML file behaves like an empty TOML one.
 Every other non-dict root, a list or a scalar, raises `InvalidConfigFileError` (`_files._require_layer`): loading it as `{}` would discard a file the user asked for, and the failure would surface much later as a missing field.

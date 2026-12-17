@@ -57,7 +57,7 @@ Swallowing is the default because an escaping exception would take down every `p
 The warning fires from the one shared `build_dynamic_flags`, so all four adapters report identically; vanilla `load()` registers nothing and has no analogue.
 
 Everything below a callable field, and below a typed call, that no named target types is the one family registered from the path rather than from a signature; below a spec whose opener argv or a lower layer names, the target types the flags, and one it does not declare is refused at parse in every front-end ([design decisions](../design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-parse-judges-what-the-named-class-declares)).
-`_parse_cli._addresses_callable_key` is the shared predicate, so whatever the vanilla parser accepts below the field the host framework accepts too.
+`_parse_cli._walk_addresses_callable_key` is the shared predicate, so whatever the vanilla parser accepts below the field the host framework accepts too.
 A signature cannot answer here: not for an argument the named target does not carry, and not for a field with no opener anywhere, which names no target to inspect.
 Letting the framework reject those first would make the front-ends disagree: the flag is the adapter's to accept and the kwarg is construction's to judge, so the user hears the real complaint (`Unknown kwargs [...]`, `must specify one of 'bind', 'class', 'call' or 'classfn'`) instead of `unrecognized arguments`.
 Vanilla's loop writes every key below a callable field: the opener decides what a key means, never whether it is stored.

@@ -15,7 +15,7 @@ from __future__ import annotations
 import posixpath
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
 if TYPE_CHECKING:
@@ -267,8 +267,3 @@ def _join(base: str | None, relative: str) -> str:
     _, netloc, path, _, _ = urlsplit(base)
     joined = relative if relative.startswith("/") else posixpath.join(posixpath.dirname(path), relative)
     return urlunsplit((base_scheme, netloc, posixpath.normpath(joined), "", ""))
-
-
-def _location(value: Any) -> str:
-    """Return *value* as a location string, accepting the ``str | Path`` the public API takes."""
-    return value if isinstance(value, str) else str(value)

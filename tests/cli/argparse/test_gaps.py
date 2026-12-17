@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+import pytest
+
 import confarg.cli._build as build_mod
 from confarg._tags import _tags_from_config, config_positions
 from confarg._types import _resolve_struct
@@ -287,17 +289,6 @@ class TestBuildCallableSpecs:
         result = _fn_paths_at(config_positions({"x": {"class": "a.B"}}, _BrokenDCFields))
         assert result == {}
 
-    def test_build_dynamic_flags_config_equals_form(self, tmp_path: Path) -> None:
-        """build_dynamic_flags reads fn paths from config file in --config=FILE argv form."""
-        cfg = tmp_path / "cfg.json"
-        cfg.write_text(json.dumps({"fn": {"bind": f"{_COV_MOD}._cov_call_fn"}}))
-        specs = build_dynamic_flags(
-            _WithCovCallable,
-            [f"--config={cfg}"],
-        )
-        names = [s.name for s in specs]
-        assert "fn.args.x" in names
-
     def test_build_dynamic_flags_warns_on_internal_error(self, monkeypatch) -> None:
         """An unexpected exception returns [] and is announced as a ConfargWarning (BUG-5).
 
@@ -396,14 +387,13 @@ class TestBuildCallableSpecs:
         names = [s.name for s in specs]
         assert "fn.args.x" in names
 
-    def test_build_dynamic_flags_with_config_file(self, tmp_path: Path) -> None:
-        """build_dynamic_flags reads fn paths from a config file referenced in argv."""
+    @pytest.mark.parametrize("spelling", ["separate", "equals"])
+    def test_build_dynamic_flags_with_config_file(self, tmp_path: Path, spelling: str) -> None:
+        """build_dynamic_flags reads fn paths from a config file argv names, in either spelling of the flag."""
         cfg = tmp_path / "cfg.json"
         cfg.write_text(json.dumps({"fn": {"bind": f"{_COV_MOD}._cov_call_fn"}}))
-        specs = build_dynamic_flags(
-            _WithCovCallable,
-            ["--config", str(cfg)],
-        )
+        argv = ["--config", str(cfg)] if spelling == "separate" else [f"--config={cfg}"]
+        specs = build_dynamic_flags(_WithCovCallable, argv)
         names = [s.name for s in specs]
         assert "fn.args.x" in names
 

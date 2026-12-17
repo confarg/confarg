@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 from confarg._dictexpr._expressions import canonicalize_references, contains_expression
 from confarg._files import Reads, _load_mount, _load_subpath_files
+from confarg._import import ignoring_failures
 from confarg._listops import ListOp, MergeDict, _copied_if_changed, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
@@ -568,15 +569,14 @@ def below_argv(target: Any, cli_configs: Sequence[tuple[str, str]], options: _Op
     Best effort, as the rest of registration: a layer that fails to load or to parse
     raises its error at the merge, so here it holds nothing, and what it warns about the
     merge warns about, once. It reads with a :class:`~confarg._files.Reads` of its own: the merge reads again.
+    A ``RecursionError`` or a ``MemoryError`` passes through (:func:`~confarg._import.ignoring_failures`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters
     """
-    try:
-        with warnings.catch_warnings():
-            # confarg's own, which the merge warns again: a module first imported here warns once in its life.
-            warnings.simplefilter("ignore", ConfargWarning)
-            config_data, env_data = _lower_layers(target, cli_configs, options, reads=Reads())
+    with ignoring_failures(), warnings.catch_warnings():
+        # confarg's own, which the merge warns again: a module first imported here warns once in its life.
+        warnings.simplefilter("ignore", ConfargWarning)
+        config_data, env_data = _lower_layers(target, cli_configs, options, reads=Reads())
         return _deep_merge(config_data, env_data, at=merge_root(target))
-    except Exception:  # noqa: BLE001  # a failing layer is the merge's to report
-        return {}
+    return {}
