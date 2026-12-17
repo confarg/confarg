@@ -67,8 +67,9 @@ The suite, the differential suite and the console blocks stay green after it, an
    The reader of the class a tag names moves to `_naming`, so `_tags` imports the parser at module level too, and the parser imports `_tags` inside `_parse_cli`, the one function that calls it.
    No leaf module is made: [the argv lexing helpers stay in the CLI parser](../../architecture/design-decisions/the-argv-lexing-helpers-stay-in-the-cli-parser.md#the-argv-lexing-helpers-stay-in-the-cli-parser).
    25 lines.
-7. REF-156: one iterator over argv flags, one placement value in the static flag walk, and writers shared between the env and CLI parsers.
-   85 to 120 lines.
+7. REF-156: one iterator over argv flags, which the scans that read a flag's value or position beside it (`_tags.argv_key_values`, `_tags._partial_config_from_argv`, and the loop's own) do not use, and one placement value in the static flag walk, which carries a flag's group and builds its spec.
+   The parsers' writers, their refusals of a class key and their token counts stay apart, as no merge of them saves a line: [look-alike code that behaves differently stays apart](../../architecture/design-decisions/look-alike-code-that-behaves-differently-stays-apart.md#look-alike-code-that-behaves-differently-stays-apart).
+   132 lines.
 8. REF-157 and REF-158: the file walk's state becomes one value, and one reference rewriter replaces five.
    About 85 lines.
 9. REF-159 and REF-98: one function says which struct a tag binds, the walks that copy only on change collapse, and a decorator replaces the cached introspection triples.
@@ -79,7 +80,7 @@ The suite, the differential suite and the console blocks stay green after it, an
 Steps 1 and 2 come first because they set the shape the later walks follow.
 Step 7 needs step 6.
 The sweep comes last because every earlier step moves its input.
-Before the sweep, the steps add up to 643 to 693 lines.
+Before the sweep, the steps add up to 690 to 705 lines.
 
 ## Rejected
 

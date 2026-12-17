@@ -19,5 +19,14 @@ Construction builds both kinds with one walk (`_construct._construct_fixed`), an
 - `_serialize._serialize_namedtuple` writes a dict keyed by field name, `_serialize._serialize_tuple` a list.
 - `cli._build._collect_namedtuple_specs` registers a flag for each field, under its name and its indices, which `--help` shows; a fixed tuple registers its own flag alone (`cli._build._build_leaf_spec`).
 
+Three pairs across the parsers and the flag builder are kept apart on the same ground (REF-156):
+
+- Four places write a value through the argv loop's own writers, `_parse_cli._open_callable_shorthand` then `_parse_cli._restart_restated_node`: the loop, the environment parser twice and argv's naming scan.
+  The loop handles a delete between the two, so a writer wrapping both would serve the other three, and its own three lines would cost what it saves.
+- `_parse_cli._refuse_a_class_key` and `_parse_env._refuse_a_class_key` share their reason, `exceptions._keyed_by_classes`.
+  What is left is how each channel spells the dict's own flag or variable.
+- `cli._build._arity` ranks a run above a fixed count, so `tuple[int, int] | None` takes a run, while `_parse_cli._takes_a_run` asks only whether a value is spelled as several tokens.
+  One built on the other would ask the same three predicates again.
+
 The precedent is Sandi Metz's "duplication is far cheaper than the wrong abstraction", as applied in Kent C. Dodds's "AHA programming": an abstraction that needs a parameter for each of its callers' differences is the wrong one.
 The cost is that a change to what the four coercions do share, such as a new way of refusing a value, has to be made four times.

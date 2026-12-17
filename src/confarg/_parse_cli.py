@@ -1460,6 +1460,20 @@ def _parse_flag_mode(key: str) -> tuple[list[str], bool, bool]:
     return path, append_mode, delete_mode
 
 
+def argv_flags(argv: Sequence[str]) -> Iterator[tuple[str, list[str], bool, bool]]:
+    """Yield ``(key, path, append_mode, delete_mode)`` for each flag of *argv*, *key* undashed.
+
+    *argv* is split as the loop splits it (:func:`_normalize_eq_args`), afresh on each call,
+    and the rest is :func:`_parse_flag_mode`'s.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
+    """
+    for tok in _normalize_eq_args(argv):
+        if _looks_like_flag(tok):
+            yield (tok[2:], *_parse_flag_mode(tok[2:]))
+
+
 @dataclass
 class _ParseCtx:
     """Shared parse-loop state threaded through token handlers."""

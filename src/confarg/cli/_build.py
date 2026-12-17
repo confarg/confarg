@@ -48,13 +48,10 @@ from confarg._parse_cli import (
     _config_subpath,
     _field_types,
     _locals_keys,
-    _looks_like_flag,
     _member_names,
     _names_class_key_by_fallback,
-    _normalize_eq_args,
     _opener_at,
     _parse_cli,
-    _parse_flag_mode,
     _registered_when_typed,
     _resolve_field_type,
     _segment_names_real_field,
@@ -63,6 +60,7 @@ from confarg._parse_cli import (
     _walk_opener_reader,
     _walk_path,
     _walk_target,
+    argv_flags,
     detect_force_cast,
     strip_argv_prefix,
 )
@@ -323,13 +321,42 @@ def _scalar_cast_parent_is_leaf(parent: Any) -> bool:
     )
 
 
-def _build_leaf_spec(  # noqa: PLR0913 PLR0917  # the flag, its type twice, and where its help goes
+@dataclasses.dataclass(frozen=True)
+class _Place:
+    """Where a flag sits in ``--help``: its group and the group's description, none at the top level."""
+
+    group: str | None = None
+    description: str = ""
+
+    @classmethod
+    def of(cls, struct: Any, group: str | None = None) -> _Place:
+        """Return the place of the flags of *struct*'s fields: the group *group*, else the class's name."""
+        return cls(struct.__name__ if group is None else group, _struct_doc(struct))
+
+    def spec(self, name: str, help_text: HelpParts | None = None, **fields: Any) -> FlagSpec:
+        """Return the FlagSpec *name* placed here, described by *help_text*, its other *fields* given.
+
+        A ``help`` or ``note`` among *fields* replaces the part of *help_text* it names.
+        """
+        described: dict[str, Any] = {"help": help_text.prose, "note": help_text.note} if help_text is not None else {}
+        return FlagSpec(
+            **{**described, **fields},
+            name=name,
+            group=self.group,
+            group_description=self.description,
+        )
+
+
+#: The place of a flag no group holds.
+_TOP = _Place()
+
+
+def _build_leaf_spec(
     flag: str,
     raw_type: Any,
     core: Any,
     help_text: HelpParts,
-    group: str | None,
-    group_description: str,
+    place: _Place,
 ) -> FlagSpec:
     """Build a FlagSpec for a single leaf field, in the shape :func:`_shaped` gives its type as resolved.
 
@@ -337,28 +364,21 @@ def _build_leaf_spec(  # noqa: PLR0913 PLR0917  # the flag, its type twice, and 
     so ``tuple[int, int] | None`` takes the run its union takes, and a namedtuple its
     positions, whichever *core* a caller unwrapped.
     """
-    spec = _leaf_spec(flag, raw_type, core, help_text, group, group_description)
+    spec = _leaf_spec(flag, raw_type, core, help_text, place)
     return _shaped(spec, _resolve_type(raw_type))
 
 
-def _leaf_spec(  # noqa: PLR0911 PLR0913 PLR0917
+def _leaf_spec(  # noqa: PLR0911  # one return per kind
     flag: str,
     raw_type: Any,
     core: Any,
     help_text: HelpParts,
-    group: str | None,
-    group_description: str,
+    place: _Place,
 ) -> FlagSpec:
     """Build the FlagSpec of a single leaf field before its shape: its metavar and choices."""
     meta = _get_field_meta(raw_type)
     metavar: str | None = meta.metavar if meta is not None else None
-    base = FlagSpec(
-        name=flag,
-        help=help_text.prose,
-        note=help_text.note,
-        group=group,
-        group_description=group_description,
-    )
+    base = place.spec(flag, help_text)
 
     if _is_bool(core):
         return dataclasses.replace(base, metavar=metavar or "true|false")
@@ -427,8 +447,7 @@ def _opener_spec(
     flag: str,
     opener: str,
     reader: Any,
-    group: str | None = None,
-    group_description: str = "",
+    place: _Place = _TOP,
 ) -> FlagSpec:
     """Build the FlagSpec of the opener flag ``--<flag>.<opener>``, described by what its *reader* builds.
 
@@ -451,21 +470,10 @@ def _opener_spec(
     else:
         role = _OPENER_HELP.get(opener, _CLASS_OPENER_HELP)
         note = f"Dotted import path for {subject} ({role.format(what=what)})."
-    return FlagSpec(
-        name=f"{flag}.{opener}" if flag else opener,
-        metavar="DOTTED.PATH",
-        note=note,
-        group=group,
-        group_description=group_description,
-    )
+    return place.spec(f"{flag}.{opener}" if flag else opener, metavar="DOTTED.PATH", note=note)
 
 
-def _opener_specs(
-    flag: str,
-    tp: Any,
-    group: str | None,
-    group_description: str,
-) -> list[FlagSpec]:
+def _opener_specs(flag: str, tp: Any, place: _Place) -> list[FlagSpec]:
     """Build the opener flags of the node at *flag*, of type *tp*, when it holds a Callable, else none.
 
     One flag per opener a spec there reads (:func:`~confarg._typedload._construct.opener_reader`):
@@ -479,7 +487,7 @@ def _opener_specs(
     if not _holds_a_callable(tp):
         return []
     return [
-        _opener_spec(flag, opener, reader, group, group_description)
+        _opener_spec(flag, opener, reader, place)
         for opener in OPENERS
         if (reader := opener_reader(tp, opener)) is not None
     ]
@@ -494,11 +502,10 @@ def _make_path_completer(paths: list[str]) -> Callable[[str], list[str]]:
     return lambda prefix: [p for p in paths if p.startswith(prefix)]
 
 
-def _build_class_key_spec(  # noqa: PLR0913  # the union, its class key, and where its help goes
+def _build_class_key_spec(
     flag: str,
     variant_types: list[Any],
-    group: str | None,
-    group_description: str,
+    place: _Place,
     *,
     callable_class: bool = False,
     root: bool = False,
@@ -522,12 +529,10 @@ def _build_class_key_spec(  # noqa: PLR0913  # the union, its class key, and whe
             f"Fully-qualified class path selecting the variant for '{flag}' (e.g. mypackage.MyClass){also}. "
             "Once set, use that class's field flags."
         )
-    return FlagSpec(
-        name=f"{flag}.{_defaults.CLASS_KEY}" if flag else _defaults.CLASS_KEY,
+    return place.spec(
+        f"{flag}.{_defaults.CLASS_KEY}" if flag else _defaults.CLASS_KEY,
         metavar="DOTTED.CLASS.PATH",
         note=note,
-        group=group,
-        group_description=group_description,
         completer=_make_path_completer(paths) if paths else None,
     )
 
@@ -554,7 +559,7 @@ def _argument_specs_from_signature(
     Dev Notes:
         docs-dev/architecture/design-decisions/a-variadic-parameter-is-a-member-named-by-it.md#a-variadic-parameter-is-a-member-named-by-it
     """
-    group_desc = f"Arguments for callable '{field_flag}'"
+    place = _Place(field_flag, f"Arguments for callable '{field_flag}'") if grouped else _TOP
     result: list[FlagSpec] = []
     for param in sig.parameters.values():
         param_name = param.name
@@ -568,15 +573,7 @@ def _argument_specs_from_signature(
         if param.default is not inspect.Parameter.empty:
             help_parts.append(f"default: {param.default!r}")
         with contextlib.suppress(Exception):
-            result.append(
-                FlagSpec(
-                    name=dest,
-                    metavar=param_name.upper(),
-                    note=", ".join(help_parts),
-                    group=field_flag if grouped else None,
-                    group_description=group_desc if grouped else "",
-                ),
-            )
+            result.append(place.spec(dest, metavar=param_name.upper(), note=", ".join(help_parts)))
         existing_names.add(dest)
 
     return result
@@ -609,8 +606,6 @@ def _collect_callable_factory_specs(
     flag: str,
     cls: type,
     existing_names: set[str],
-    group: str | None = None,
-    group_description: str = "",
 ) -> list[FlagSpec]:
     """Build FlagSpecs for factory-mode constructor kwargs of ``cls``."""
     try:
@@ -632,9 +627,7 @@ def _collect_callable_factory_specs(
         if param_name in defaults:
             help_parts.append(f"default: {defaults[param_name]!r}")
         with contextlib.suppress(Exception):
-            result.append(
-                _build_leaf_spec(dest, ft, core_ft, HelpParts(note=", ".join(help_parts)), group, group_description),
-            )
+            result.append(_build_leaf_spec(dest, ft, core_ft, HelpParts(note=", ".join(help_parts)), _TOP))
         existing_names.add(dest)
 
     return result
@@ -904,8 +897,7 @@ def _collect_namedtuple_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's c
     core: Any,
     resolved: Any,
     flag: str,
-    group: str | None,
-    group_description: str,
+    place: _Place,
     help_text: HelpParts,
     descent: _Descent,
 ) -> list[FlagSpec]:
@@ -927,32 +919,16 @@ def _collect_namedtuple_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's c
     n = len(flds)
     docstrings = _get_field_docstrings(core)
     defaults = _namedtuple_defaults(core)
-    arity = FlagSpec(
-        name=flag,
-        metavar="VALUE",
-        help=help_text.prose,
-        note=f"{help_text.note} (positional order: {', '.join(flds)})".strip(),
-        group=group,
-        group_description=group_description,
-    )
+    order = HelpParts(help_text.prose, f"{help_text.note} (positional order: {', '.join(flds)})".strip())
+    arity = place.spec(flag, order, metavar="VALUE")
     result: list[FlagSpec] = [_shaped(arity, resolved)]
     below = descent.into(flag, [core])
     if below is not None:
         for i, (fname, ft) in enumerate(flds.items()):
             for key in (fname, *_position_spellings(n, i)):
+                at = f"{flag}.{key}"
                 result.extend(
-                    _specs_for_field(
-                        f"{flag}.{key}",
-                        fname,
-                        ft,
-                        _resolve_type(ft),
-                        group,
-                        group_description,
-                        docstrings,
-                        defaults,
-                        below,
-                        position=i,
-                    ),
+                    _specs_for_field(at, fname, ft, _resolve_type(ft), place, docstrings, defaults, below, position=i),
                 )
     # A field's index spellings end in a numeric segment, and so does a deep
     # namedtuple's own arity flag under one; the recursion already marked the
@@ -963,22 +939,15 @@ def _collect_namedtuple_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's c
     return result
 
 
-def _union_cast_flag_specs(
-    flag: str,
-    cast_types: list[type],
-    group: str | None,
-    group_description: str,
-) -> list[FlagSpec]:
-    """Build ``--<flag>.<scalar>`` force-cast FlagSpecs for a multi-variant union."""
+def _union_cast_flag_specs(flag: str, resolved: Any, place: _Place) -> list[FlagSpec]:
+    """Build the ``--<flag>.<scalar>`` force-cast FlagSpecs of the scalars the union *resolved* holds."""
     return [
-        FlagSpec(
-            name=f"{flag}.{tp.__name__}",
+        place.spec(
+            f"{flag}.{tp.__name__}",
             metavar=tp.__name__.upper(),
             note=f"Force {tp.__name__!r} type for '{flag}' (bypasses the stealing rule).",
-            group=group,
-            group_description=group_description,
         )
-        for tp in cast_types
+        for tp in _scalar_cast_types_in_union(resolved)
     ]
 
 
@@ -986,8 +955,7 @@ def _whole_value_spec(
     flag: str,
     resolved: Any,
     help_text: HelpParts,
-    group: str | None,
-    group_description: str,
+    place: _Place,
 ) -> FlagSpec:
     """Return the bare ``--<flag>`` spec assigning the whole field value in one token.
 
@@ -998,22 +966,14 @@ def _whole_value_spec(
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
     """
-    return FlagSpec(
-        name=flag,
-        metavar="JSON" if _accepts_object_value(resolved) else "VALUE",
-        help=help_text.prose,
-        note=help_text.note,
-        group=group,
-        group_description=group_description,
-    )
+    return place.spec(flag, help_text, metavar="JSON" if _accepts_object_value(resolved) else "VALUE")
 
 
-def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
+def _union_field_specs(
     flag: str,
     resolved: Any,
     help_text: HelpParts,
-    group: str | None,
-    group_description: str,
+    place: _Place,
     descent: _Descent,
 ) -> list[FlagSpec]:
     """Return FlagSpecs for a field holding a union of two variants or more, its openers included.
@@ -1025,68 +985,36 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
     Dev Notes:
         docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags
     """
-    openers = _opener_specs(flag, resolved, group, group_description)
+    openers = _opener_specs(flag, resolved, place)
+    # The cast flags of the scalars the union holds, which vanilla's detect_force_cast takes on every branch.
+    casts = _union_cast_flag_specs(flag, resolved, place)
     concrete = [v for v in _union_branches(resolved) if _type_kind(v) in _STRUCT_KINDS]
     if concrete:
         # The bare flag first: a whole variant object carries its own discriminator.
         # A sequence variant beside the structs makes it take a run, which vanilla's
         # loop consumes for any union with one.
-        # The cast flags of the scalars the union holds, as the other union branches register
-        # them: vanilla's detect_force_cast takes them here too.
-        whole = _shaped(_whole_value_spec(flag, resolved, help_text, group, group_description), resolved)
-        tag = _build_class_key_spec(
-            flag,
-            concrete,
-            group,
-            group_description,
-            callable_class=_holds_a_callable(resolved),
-        )
-        casts = _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description)
-        specs = [whole, tag, *openers, *casts]
-        by_name: dict[str, FlagSpec] = {s.name: s for s in specs}
+        whole = _shaped(_whole_value_spec(flag, resolved, help_text, place), resolved)
+        tag = _build_class_key_spec(flag, concrete, place, callable_class=_holds_a_callable(resolved))
         below = descent.into(flag, [resolved])
         registered = [] if below is None else _tag_registered_variants(resolved, concrete, flag, below)
-        for variant, variant_descent in registered:
-            for spec in _collect_struct_specs(
-                variant,
-                flag,
-                group=variant.__name__,
-                group_description=_struct_doc(variant),
-                descent=variant_descent,
-            ):
-                _merge_or_append_spec(specs, by_name, spec)
-        return specs
+        return _with_variant_specs([whole, tag, *openers, *casts], registered, flag)
     # Union with a sequence variant (str | tuple[...], str | list[str]) →
     # a multi-token flag, which vanilla consumes greedily.
     if _union_has_seq_variant(resolved):
-        seq_spec = FlagSpec(
-            name=flag,
-            metavar="VALUE",
-            help=help_text.prose,
-            note=help_text.note,
-            group=group,
-            group_description=group_description,
-        )
-        seq_specs: list[FlagSpec] = [_shaped(seq_spec, resolved)]
-        seq_specs.extend(
-            _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description),
-        )
-        return [*seq_specs, *openers]
+        return [_shaped(place.spec(flag, help_text, metavar="VALUE"), resolved), *casts, *openers]
     # Any other multi-variant leaf union (str | type, int | float, str | Path, …) is one
     # scalar flag, beside the cast flags of the union's own scalars, which the admission rule
     # lets through.
-    return [
-        FlagSpec(
-            name=flag,
-            metavar="VALUE",
-            help=help_text.prose,
-            note=help_text.note,
-            group=group,
-            group_description=group_description,
-        ),
-        *_union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description),
-        *openers,
-    ]
+    return [place.spec(flag, help_text, metavar="VALUE"), *casts, *openers]
+
+
+def _with_variant_specs(specs: list[FlagSpec], registered: list[tuple[Any, _Descent]], prefix: str) -> list[FlagSpec]:
+    """Return *specs* with the flags of each *registered* variant at *prefix* merged in, grouped by the variant."""
+    by_name = {s.name: s for s in specs}
+    for variant, variant_descent in registered:
+        for spec in _collect_struct_specs(variant, prefix, _Place.of(variant), descent=variant_descent):
+            _merge_or_append_spec(specs, by_name, spec)
+    return specs
 
 
 #: The kinds a union's variant registers the fields of: a taggable leaf too, which a tag opens.
@@ -1098,8 +1026,7 @@ def _specs_for_field(  # noqa: PLR0911, PLR0913, PLR0917  # one return per kind,
     name: str,
     raw_type: Any,
     resolved: Any,
-    group: str | None,
-    group_description: str,
+    place: _Place,
     docstrings: dict[str, str],
     defaults: dict[str, Any],
     descent: _Descent,
@@ -1118,31 +1045,28 @@ def _specs_for_field(  # noqa: PLR0911, PLR0913, PLR0917  # one return per kind,
     help_text = _build_help(name, raw_type, docstrings, defaults, flag=flag, position=position)
     core = _unwrap_optional(resolved)
     if core is None:  # the kind UNION: two variants or more, a None aside
-        return _union_field_specs(flag, resolved, help_text, group, group_description, descent)
+        return _union_field_specs(flag, resolved, help_text, place, descent)
     match _type_kind(core):
         case _TypeKind.CALLABLE:
-            return [
-                _build_leaf_spec(flag, raw_type, core, help_text, group, group_description),
-                *_opener_specs(flag, resolved, group, group_description),
-            ]
+            return [_build_leaf_spec(flag, raw_type, core, help_text, place), *_opener_specs(flag, resolved, place)]
         case _TypeKind.NAMEDTUPLE:
-            return _collect_namedtuple_specs(core, resolved, flag, group, group_description, help_text, descent)
+            return _collect_namedtuple_specs(core, resolved, flag, place, help_text, descent)
         case _TypeKind.STRUCT:
-            whole = _whole_value_spec(flag, resolved, help_text, group, group_description)
+            whole = _whole_value_spec(flag, resolved, help_text, place)
             below = descent.into(flag, [resolved])
             if below is None:
                 return [whole]
-            return [whole, *_collect_struct_specs(core, flag, flag, _struct_doc(core), descent=below)]
+            return [whole, *_collect_struct_specs(core, flag, _Place.of(core, flag), descent=below)]
         case _TypeKind.DICT:
             # A dict has no statically known keys, so the bare flag is its only static form;
             # each --<flag>.<key> found in argv is registered dynamically alongside it.
-            return [_whole_value_spec(flag, resolved, help_text, group, group_description)]
+            return [_whole_value_spec(flag, resolved, help_text, place)]
         case _:
             # A taggable leaf registers as the leaf it is until a tag opens it, which the dynamic
             # flags follow. `tuple[X, Y] | None` is a union with a sequence variant as resolved, so
             # its flag takes the run that union's flag takes, its arity deferred to build() as
             # vanilla's `_union_seq_value` defers it; a plain `tuple[X, Y]` refuses its bare occurrence.
-            return [_build_leaf_spec(flag, raw_type, core, help_text, group, group_description)]
+            return [_build_leaf_spec(flag, raw_type, core, help_text, place)]
 
 
 def _collect_union_root_specs(
@@ -1152,31 +1076,15 @@ def _collect_union_root_specs(
     descent: _Descent,
 ) -> list[FlagSpec]:
     """Build FlagSpecs for the union target *tp* (variants are its concrete struct types), its openers included."""
-    result: list[FlagSpec] = []
-    by_name: dict[str, FlagSpec] = {}
-    tag_spec = _build_class_key_spec(prefix, variants, None, "", callable_class=_holds_a_callable(tp), root=True)
-    result.append(tag_spec)
-    by_name[tag_spec.name] = tag_spec
-    for spec in _opener_specs(prefix, tp, None, ""):
-        result.append(spec)
-        by_name[spec.name] = spec
-    for variant, variant_descent in _tag_registered_variants(tp, variants, prefix, descent):
-        for spec in _collect_struct_specs(
-            variant,
-            prefix,
-            group=variant.__name__,
-            group_description=_struct_doc(variant),
-            descent=variant_descent,
-        ):
-            _merge_or_append_spec(result, by_name, spec)
-    return result
+    tag_spec = _build_class_key_spec(prefix, variants, _TOP, callable_class=_holds_a_callable(tp), root=True)
+    registered = _tag_registered_variants(tp, variants, prefix, descent)
+    return _with_variant_specs([tag_spec, *_opener_specs(prefix, tp, _TOP)], registered, prefix)
 
 
 def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
     target: Any,
     prefix: str,
-    group: str | None = None,
-    group_description: str = "",
+    place: _Place = _TOP,
     *,
     descent: _Descent | None = None,
 ) -> list[FlagSpec]:
@@ -1191,7 +1099,7 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
     """
     if descent is None:
         descent = _Descent().entering([target])
-    key = (target, prefix, _defaults.CLASS_KEY, group, group_description, descent)
+    key = (target, prefix, _defaults.CLASS_KEY, place, descent)
     if isinstance(target, type) and (known := descent.registered.get(key)) is not None:
         return _copied_specs(known)
     setup = _resolve_struct(target)
@@ -1212,19 +1120,7 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
         raw_type = hints.get(name, Any)
         resolved = _resolve_type(raw_type)
         flag = f"{prefix}.{name}" if prefix else name
-        result.extend(
-            _specs_for_field(
-                flag,
-                name,
-                raw_type,
-                resolved,
-                group,
-                group_description,
-                docstrings,
-                defaults,
-                descent,
-            ),
-        )
+        result.extend(_specs_for_field(flag, name, raw_type, resolved, place, docstrings, defaults, descent))
 
     # A struct demanding its tag registers a --class selector and the fields of the classes
     # its tags name, else of every subclass.
@@ -1244,19 +1140,17 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
                 f"Once set, use the subclass's field flags."
             )
             # An empty completer would suppress the shell's own suggestions, so leave it unset.
-            tag_spec = FlagSpec(
-                name=tag_name,
+            tag_spec = place.spec(
+                tag_name,
                 metavar="DOTTED.CLASS.PATH",
                 note=note,
-                group=group,
-                group_description=group_description,
                 completer=_make_path_completer(paths) if paths else None,
             )
             result.append(tag_spec)
             by_name[tag_name] = tag_spec
         for sub, sub_descent in _tag_registered_classes(tp, prefix, descent):
             # A subclass stands at its base's path, so the descent is the base's, its tags aside.
-            specs = _collect_struct_specs(sub, prefix, group, group_description, descent=sub_descent)
+            specs = _collect_struct_specs(sub, prefix, place, descent=sub_descent)
             for spec in (s for s in specs if not _base_declares_path(tp, prefix, s.name)):
                 _merge_or_append_spec(result, by_name, spec)
 
@@ -1440,9 +1334,9 @@ def _whole_root_spec(target: Any) -> FlagSpec:
     resolved = _resolve_type(target)
     help_parts = HelpParts(note="The configuration value.")
     if _root_kind(resolved) is RootKind.MIXED:
-        return _shaped(_whole_value_spec("", resolved, help_parts, None, ""), resolved)
+        return _shaped(_whole_value_spec("", resolved, help_parts, _TOP), resolved)
     core = _unwrap_optional(resolved)
-    return _build_leaf_spec("", target, resolved if core is None else core, help_parts, None, "")
+    return _build_leaf_spec("", target, resolved if core is None else core, help_parts, _TOP)
 
 
 def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring confarg.load
@@ -1556,14 +1450,8 @@ def _collect_callable_key_argv_specs(
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
     """
     specs: list[FlagSpec] = []
-    for tok in _normalize_eq_args(list(argv)):
-        if not _looks_like_flag(tok):
-            continue
-        key = tok[2:]
-        _path, append_mode, delete_mode = _parse_flag_mode(key)
-        if append_mode or delete_mode:
-            continue
-        if key in existing_names:
+    for key, _path, append_mode, delete_mode in argv_flags(argv):
+        if append_mode or delete_mode or key in existing_names:
             continue
         parts = key.split(".")
         walk = _walk_path(target, parts)  # one walk answers both questions
@@ -1601,11 +1489,7 @@ def _collect_leaf_tag_argv_specs(
         docs-dev/architecture/design-decisions/an-explicit-tag-opts-a-leaf-back-in.md#an-explicit-tag-opts-a-leaf-back-in
     """
     specs: list[FlagSpec] = []
-    for tok in _normalize_eq_args(list(argv)):
-        if not _looks_like_flag(tok):
-            continue
-        key = tok[2:]
-        _path, append_mode, delete_mode = _parse_flag_mode(key)
+    for key, _path, append_mode, delete_mode in argv_flags(argv):
         if append_mode or delete_mode or key in existing_names:
             # Patch flags are registered by _collect_patch_argv_specs, in the shape their mode demands.
             continue
@@ -1673,16 +1557,12 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
     target = _walk_target(target, _locals_keys(target))
 
     specs: list[FlagSpec] = []
-    args = _normalize_eq_args(list(argv))
-    for tok in args:
-        if not _looks_like_flag(tok):
-            continue
-        key = tok[2:]
+    for key, typed_path, append_mode, delete_mode in argv_flags(argv):
+        path = typed_path
         if _addresses_key(key, config_flag):
             continue  # config files are registered by _collect_config_argv_specs
         if key in existing_names:
             continue
-        path, append_mode, delete_mode = _parse_flag_mode(key)
         if not (append_mode or delete_mode):
             path, force_cast = detect_force_cast(path, target)
             if force_cast == "json":
@@ -1796,7 +1676,7 @@ def _collect_loop_typed_specs(
         if name in existing_names or widest == _resolve_field_type(target, name.split(".")):
             continue
         with contextlib.suppress(Exception):
-            specs.append(_build_leaf_spec(name, widest, _resolve_type(widest), HelpParts(), None, ""))
+            specs.append(_build_leaf_spec(name, widest, _resolve_type(widest), HelpParts(), _TOP))
             existing_names.add(name)
     return specs
 
@@ -1938,7 +1818,7 @@ def _collect_unentered_argv_specs(
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-already-on-the-path-is-not-entered.md#a-node-already-on-the-path-is-not-entered
     """
-    typed = frozenset(tok[2:] for tok in _normalize_eq_args(list(argv)) if _looks_like_flag(tok))
+    typed = frozenset(key for key, *_ in argv_flags(argv))
     if not typed:
         return []
     static = {spec.name for spec in _collect_struct_specs(target, "")}
