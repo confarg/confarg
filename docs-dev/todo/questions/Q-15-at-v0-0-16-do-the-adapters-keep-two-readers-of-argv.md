@@ -44,6 +44,8 @@ The change it needed:
 - click and typer: the parser's `parse_args` wrapped from `make_parser`, as `_install_bare_filter` does today;
 - cyclopts: the rest handed to `app.parse_args`.
 
+Dropping the second reader would cut about 110 code lines, as [`footprint.py`](../footprint.py) counts them.
+
 What it gave, the same on argparse, click and typer:
 
 | argv | host | confarg |
