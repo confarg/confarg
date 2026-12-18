@@ -46,8 +46,8 @@ features/FEAT-22-environment-namespace-in-expressions.md
 
 ```console
 $ uv run python docs-dev/todo/index.py --next 1
- 1. BUG-367 — A union undecided once settled hides its refusal behind a miss
-    minor, exotic · S · bugs/BUG-367-a-union-undecided-once-settled-hides-its-refusal-behind-a-miss.md
+ 1. FEAT-7 — Lazy resolution between `merge` and `build`
+    minor · M · features/FEAT-7-lazy-resolution-merge-to-build.md
 ```
 
 `--exotic` lists the tickets only an [exotic](#reach) configuration reaches, the list a reach review goes through.

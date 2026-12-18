@@ -22,10 +22,10 @@ from __future__ import annotations
 
 import dataclasses
 import enum
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from confarg import _defaults
-from confarg._dictexpr._expressions import _scan_path, contains_expression, escape_expressions
+from confarg._dictexpr._expressions import contains_expression, escape_expressions
 from confarg._listops import ListOp, _copied_if_changed, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
@@ -110,11 +110,15 @@ class Undecided(NamedTuple):
 
 
 class LaidDefaults(NamedTuple):
-    """The data with the defaults laid under it, where it holds a default nobody touched, and its undecided unions."""
+    """The data with the defaults laid under it, where it holds a default nobody touched, and its undecided unions.
+
+    *undecided* is the run's one record of them: :func:`settle_pending` keeps it up to date as
+    resolution settles nodes, and :func:`refusal_below` reads it.
+    """
 
     data: MergeDict
     untouched: tuple[DataPath, ...]
-    undecided: tuple[Undecided, ...] = ()
+    undecided: list[Undecided]
 
 
 @dataclasses.dataclass
@@ -169,7 +173,7 @@ def lay_defaults(target: Any, data: MergeDict, *, for_resolution: bool) -> LaidD
         laid = _with_namespaces_applied(laid, _locals_keys(target), ())
     else:
         laid = data
-    return LaidDefaults(laid, tuple(walk.untouched), tuple(walk.undecided))
+    return LaidDefaults(laid, tuple(walk.untouched), walk.undecided)
 
 
 def refusal_below(laid: LaidDefaults, miss: MissingReferenceError) -> ConfargError | None:
@@ -180,13 +184,14 @@ def refusal_below(laid: LaidDefaults, miss: MissingReferenceError) -> ConfargErr
     without the reference, is the cause to report. Construction's dry pass finds it, calling
     no constructor; a union it builds after all, by trying each struct, refuses nothing.
 
-    The path the reference reached is named as the data names it (:func:`_scan_path`), the
-    way a recorded union's path is, so ``items[-1]`` of a one-item list reaches ``items.0``.
+    The path the reference reached is named as the data names it where resolution missed
+    (``MissingReferenceError.parts``), the way a recorded union's path is, so ``items[-1]``
+    of a one-item list reaches ``items.0``, an expression's list once it resolved included.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-reference-below-an-undecided-union-reports-its-refusal
     """
-    reached = tuple(str(p) for p in _scan_path(laid.data, miss.parts))
+    reached = tuple(str(p) for p in miss.parts)
     below = [u for u in laid.undecided if reached[: len(spelled := _segments(u.path))] == spelled]
     if not below:
         return None
@@ -208,7 +213,7 @@ def _segments(path: DataPath) -> tuple[str, ...]:
     return tuple(str(s) for s in path if not isinstance(s, ListOp))
 
 
-def settle_pending(target: Any) -> Settler:
+def settle_pending(target: Any, undecided: list[Undecided]) -> Settler:
     """Return what resolution settles a node of pending ops into, for data of type *target*.
 
     A node carrying a base, most often an expression the merge kept below a patch over it,
@@ -217,14 +222,20 @@ def settle_pending(target: Any) -> Settler:
     What is left pending then, and a node of ops an expression stood in, is applied over
     nothing as before resolution. A node the type cannot read is left as it is.
 
+    Each settle replaces what *undecided* records below the node by what its own walk records
+    there, so the record holds the unions as the data finally does: an outer node settles after
+    the inner ones, over what they became.
+
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#a-patch-over-an-expression-patches-its-value
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-reference-below-an-undecided-union-reports-its-refusal
     """
     root = merge_root(target)
-    walk = _Walk(for_resolution=False)
+    walk = _Walk(for_resolution=False, undecided=undecided)
 
     def settle(data: MergeDict, path: Sequence[Hashable], node: MergeDict) -> Any:
         at = _at_path(root, data, path)
+        where = _data_path(data, path)
         spelled = _spelled(tuple(path))
         if ListOp.BASE in node and not contains_expression(node[ListOp.BASE]):
             rest = {k: v for k, v in node.items() if k is not ListOp.BASE}
@@ -232,10 +243,22 @@ def settle_pending(target: Any) -> Settler:
         else:
             settled = node
         tp = at.tp if isinstance(at, TypedAt) else Any
-        laid = _node(tp, settled, tuple(path), walk)
+        undecided[:] = [u for u in undecided if u.path[: len(where)] != where]
+        laid = _node(tp, settled, where, walk)
         return settled if laid is _PRUNED else laid
 
     return settle
+
+
+def _data_path(data: MergeDict, path: Sequence[Hashable]) -> DataPath:
+    """Return a position resolution names, a list element by its position's text, as the laying walk names it."""
+    where: list[Hashable] = []
+    node: Any = data
+    for part in path:
+        step = int(cast("str", part)) if isinstance(node, list) else part
+        where.append(step)
+        node = node[step] if isinstance(node, dict | list) else None
+    return tuple(where)
 
 
 def _at_path(root: MergeAt, data: MergeDict, path: Sequence[Hashable]) -> MergeAt:

@@ -733,7 +733,11 @@ def resolve_expressions(  # noqa: PLR0913  # each is one way the caller's types 
     unresolved = _pending_counts(data, expr_fields) if settle is not None else {}
     for path in order:
         raw_str = expr_fields[path]
-        result = _resolve_single(raw_str, data, path)
+        try:
+            result = _resolve_single(raw_str, data, path)
+        except MissingReferenceError as miss:
+            miss.parts = _scan_path(data, miss.parts)
+            raise
         _set_nested_by_path(data, path, result)
         if settle is not None:
             _settle_pending(data, path, unresolved, settle)
