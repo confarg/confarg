@@ -17,7 +17,6 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 |---|---|---|---|---|---|
 | [FEAT-7 — Lazy resolution between `merge` and `build`](FEAT-7-lazy-resolution-merge-to-build.md) | minor |  | M | high | behavior |
 | [FEAT-8 — Value provenance](FEAT-8-value-provenance.md) | minor |  | M | high | behavior |
-| [FEAT-15 — No way to inspect the flags of a class the tag has not named yet](FEAT-15-inspect-flags-of-unnamed-class.md) | minor |  | M | low | behavior |
 | [FEAT-16 — Let `__cast__` name a leaf type by dotted path](FEAT-16-dotted-cast-names.md) | minor |  | M | medium | behavior |
 | [FEAT-17 — An end-of-options separator (`--`)](FEAT-17-end-of-options-separator.md) | minor |  | M | medium | behavior |
 | [FEAT-24 — Writing a configuration back to a URL](FEAT-24-writing-a-configuration-to-a-url.md) | minor |  | M | low | behavior |
@@ -38,6 +37,7 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 | [FEAT-72 — A TypedDict's `extra_items` are read as its type](FEAT-72-a-typeddicts-extra-items-are-read-as-its-type.md) | minor |  | M | medium | behavior |
 | [FEAT-75 — The differential suite draws no Protocol field](FEAT-75-the-differential-suite-draws-no-protocol-field.md) | minor |  | M | low | none |
 | [FEAT-78 — The differential suite draws no struct union](FEAT-78-the-differential-suite-draws-no-struct-union.md) | minor |  | M | low | none |
+| [FEAT-79 — A Google-style `Attributes:` section gives its fields no flag help](FEAT-79-a-google-attributes-section-gives-no-flag-help.md) | minor |  | M | low | behavior |
 | [FEAT-1 — Uneven shell-completion coverage](FEAT-1-uneven-shell-completion-coverage.md) | minor |  | L | low | behavior |
 | [FEAT-6 — `Annotated` field metadata read by all three channels](FEAT-6-annotated-field-metadata.md) | minor |  | L | medium | behavior |
 | [FEAT-9 — A `confarg check` command to validate a configuration against a target](FEAT-9-confarg-check-command.md) | minor |  | L | low | behavior |

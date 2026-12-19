@@ -33,3 +33,6 @@ It imports exactly the one class the user named, which is what the tag is for.
 
 Precedent: jsonargparse resolves a `class_path` by importing it during `parse_args`, and its help reports `known subclasses:` from whatever is loaded — naming a class earlier on the same command line grows the list (verified, jsonargparse 4.52.0).
 It accepts the same import-dependent help this decision accepts, and answers discovery with a separate on-demand `--<field>.help CLASS_PATH` action instead of pre-registering anything.
+
+Rejected: a dedicated opener, `--<field>.class.help <path>`, printing one class's flags as jsonargparse's `--<field>.help` does.
+Naming the class before `--help` already imports it and lists its flags alone, on every adapter, so the opener would take the same path for the same listing, and add a spelling vanilla, which has no help, would have to refuse.
