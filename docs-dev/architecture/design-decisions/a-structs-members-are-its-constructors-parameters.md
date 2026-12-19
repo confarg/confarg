@@ -57,7 +57,7 @@ Rejected: making both a leaf, which would cost a field-less dataclass its use as
 ### A class taking nothing that holds C storage is no struct
 
 A class taking nothing whose instances hold storage beyond their `__dict__`, `__weakref__` and slots is an unsupported leaf, not a struct with no fields (`_types._holds_c_storage`, BUG-268, maintainer-chosen): `_thread.lock`, `re.Pattern`, a `random.Random`, `threading.local` or `Exception` subclass whose `__init__` takes nothing, and any subclass of a C extension's type that takes nothing.
-It is refused both ways, as `_thread.RLock` is on every version, its signature not reading ([an unsupported leaf is refused both ways](../types/serialization.md#an-unsupported-leaf-is-refused-both-ways)): `{}` and `{class: threading.Lock}` build nothing, a `lock` field is not dumped, and a lock an `Any` node holds is written untyped with a warning, which `dump_file()` then refuses.
+It is an unsupported leaf, as `_thread.RLock` is on every version, its signature not reading: `{}` and `{class: threading.Lock}` build nothing, and `dump()` writes a lock, in a `lock` field or an `Any` node, as `'<unwritten: _thread.lock>'` ([what nothing can write is a placeholder](../types/serialization.md#what-nothing-can-write-is-a-placeholder)).
 `{call: threading.Lock}` and a `default_factory` give a field a fresh lock, and `register_leaf_type` makes such a class a leaf.
 From 3.13 `_thread.lock` is built by a C `__new__`, so it reads no signature before this test is asked ([a class built by a C `__new__` reads no signature](#a-class-built-by-a-c-__new__-reads-no-signature)); a subclass with a Python `__init__` taking nothing meets it.
 

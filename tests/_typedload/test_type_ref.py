@@ -30,7 +30,7 @@ from confarg._serialize import _serialize_leaf
 from confarg._typedload._coerce import _coerce_type_ref
 from confarg._typedload._construct import construct
 from confarg._types import _StrToken
-from confarg.exceptions import ConfargError, ConfargWarning, SymbolImportError, TypeCoercionError
+from confarg.exceptions import ConfargWarning, SymbolImportError, TypeCoercionError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -302,18 +302,19 @@ class TestBuildRoundtrip:
         serialized = confarg.dump(instance)
         assert serialized == {"worker": _DERIVED_PATH}
 
-    def test_a_class_its_path_does_not_import_back_as_cannot_be_dumped(self) -> None:
-        """A class defined in a function, or a shadowed name, is refused at dump(), not on read-back.
+    def test_a_class_its_path_does_not_import_back_as_is_written_by_its_path(self) -> None:
+        """A class defined in a function, or a shadowed name, is written by its qualified path, with no warning.
 
-        Its dotted path holds ``<locals>``, or imports another class (BUG-193).
+        Its dotted path holds ``<locals>``, or imports another class: the dump records, and promises no read-back.
         """
 
         class Local(Base):
             pass
 
-        for cls in (Local, _Impostor):
-            with pytest.raises(ConfargError, match=r"does not import back as it"):
-                confarg.dump(ConfigWithTypeRef(worker=cls))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConfargWarning)
+            for cls in (Local, _Impostor):
+                assert confarg.dump(ConfigWithTypeRef(worker=cls)) == {"worker": f"{cls.__module__}.{cls.__qualname__}"}
 
     @pytest.mark.parametrize(
         ("cls", "path"),
@@ -337,18 +338,10 @@ class TestBuildRoundtrip:
             pytest.param(type[Box[int]], int, id="parameterized"),
         ],
     )
-    def test_a_class_its_bound_does_not_admit_dumps_with_a_warning(self, bound: Any, cls: type) -> None:
-        """It is written as an ``Any`` node holds it, with a warning naming the class, since reading it back refuses it.
-
-        The path is never written without the warning (BUG-294).
-        """
+    def test_a_class_its_bound_does_not_admit_is_written_as_an_any_node_holds_it(self, bound: Any, cls: type) -> None:
+        """It is written as an ``Any`` node holds it, with no warning: the dump promises no read-back."""
         holder: Any = make_dataclass("Holder", [("t", bound)])
-        with pytest.warns(
-            ConfargWarning,
-            match=r"Value at 't' will not read back: its class int is no value of type\[",
-        ):
-            dumped = confarg.dump(holder(t=cls))
-        assert dumped == {"t": {"bind": "builtins.int"}}
+        assert confarg.dump(holder(t=cls)) == {"t": {"bind": "builtins.int"}}
 
     @pytest.mark.parametrize(
         ("bound", "cls"),

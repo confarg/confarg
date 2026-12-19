@@ -49,8 +49,8 @@ It is asked wherever a value enters, before the first walker meets it:
   A self-holding value a field took as it is, a `list[Any]` given a list holding itself, is refused with it.
   Its copies are charged to a budget of its own, construction carrying none ([one budget per configuration](a-configuration-copies-at-most-100000-positions.md#one-budget-per-configuration)).
 - What `dump()` writes: the serializer is the one walk of an instance, so it counts its own descent, `len(path)` in `_serialize._opened`, rather than a second walk re-implementing how a dataclass, a namedtuple, a plain class and a partial are descended into.
-  A value a typed dump writes untyped is counted where it is written (`_serialize._untyped_at`), and a dict `dump_file()` writes is counted whole.
-  So `dump()` never writes a file `load()` refuses.
+  A value past the bound, or inside itself, is written as a placeholder there, with a warning, and the rest of the object is written ([what nothing can write is a placeholder](../types/serialization.md#what-nothing-can-write-is-a-placeholder)); `left_form` and a dict `dump_file()` writes, counted whole, refuse it.
+  So `dump()` never writes a file `load()` refuses as too deep.
 
 A refusal names the first position past the bound, its middle elided past eight segments, with its length: `Cannot read config.json: it nests deeper than 64 levels, at 'd.a.a ... a.a' (65 levels).` A flag, a variable or a mount point too deep is named as the user wrote it, its middle elided past 40 characters, beside the path elided by segments: `Cannot set '--n.n.n.n.n.n.n.n.n.n.n. ... .n.n.n.n.n.v': it nests deeper than 64 levels, at 'n.n.n ... n.v' (71 levels).` The spelling is cut by characters because it is its path wrapped in what its channel adds, the `--`, a variable's prefix and `__` separators, a cast or a `+` suffix, a mount's `--config.` head.
 

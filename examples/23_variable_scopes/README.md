@@ -195,9 +195,12 @@ values:
   value2: ${value + values.value1 * 1.5}
 ```
 
-Saving the constructed object instead writes the resolved values, with no expressions left at all:
+Saving the constructed object instead writes the resolved values, with no expressions left at all, under a comment saying the file records the object's state:
 
 ```yaml title="saved_config_interpolated.yaml"
+# The state of a __main__.Config object, written by confarg.dump_file() for inspection.
+# It may not load back, or may load back as other values, without warning.
+# confarg.dump_file(confarg.merge(...)) saves a configuration that loads back.
 value: 5.0
 values:
   value1: 3.0

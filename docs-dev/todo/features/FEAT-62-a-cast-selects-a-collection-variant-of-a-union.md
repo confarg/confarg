@@ -15,7 +15,7 @@ severity: minor  # a value is refused or warned about, and reordering the union 
 
 No spelling selects a collection variant of a union, so a value an earlier variant finds ambiguous cannot reach it: `list[Cat | Dog] | list[dict[str, str]]` refuses a list of dicts ([an ambiguity met inside a variant ends the walk](../../architecture/types/construction.md#an-ambiguity-met-inside-a-variant-ends-the-walk), [limitations](../../architecture/limitations.md#subclasses)).
 A cast is the escape hatch for the same problem on a leaf, and a cast naming the collection, `{__cast__: "list[dict[str, str]]", __value__: […]}`, would do it, on all three channels as a cast does today.
-The object dump does not write it: since [FEAT-77](FEAT-77-the-object-dump-is-forensic-with-no-read-back-promise.md) it writes a union leaf bare and promises no read-back.
+The object dump does not write it: it writes a union leaf bare and promises no read-back ([the object dump is forensic](../../architecture/design-decisions/the-object-dump-writes-state.md#a-union-tags-its-struct-variant-and-writes-its-leaf-variant-bare)).
 
 What the design pass has to settle:
 

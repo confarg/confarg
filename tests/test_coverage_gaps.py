@@ -449,8 +449,8 @@ class TestCallableEdgeCases:
         obj = Uninspectable()
         _check_callable_signature(obj, Callable[[int], None], path="test")
 
-    def test_serialize_callable_no_module_qualname_raises(self) -> None:
-        """An object without __module__ or __qualname__ raises ConfargError on serialization."""
+    def test_serialize_callable_no_module_qualname_is_written_by_its_class(self) -> None:
+        """An object without __module__ or __qualname__ of its own is written as its class's spec."""
 
         class Proxy:
             pass
@@ -458,9 +458,12 @@ class TestCallableEdgeCases:
         obj = Proxy()
         obj.__module__ = None  # ty: ignore[invalid-assignment]  # deliberately clobber __module__ to trigger fallback path
         obj.__qualname__ = None  # ty: ignore[unresolved-attribute]  # deliberately clobber __qualname__ to trigger fallback path
-        nothing_held = _SpecWriter(fields=lambda *_: pytest.fail("no owner"), argument=lambda *_: pytest.fail("no arg"))
-        with pytest.raises(confarg.exceptions.ConfargError, match="has no dotted path"):
-            _serialize_callable(obj, (), nothing_held)
+        nothing_held = _SpecWriter(
+            fields=lambda *_: {},
+            argument=lambda *_: pytest.fail("no arg"),
+            unwritten=lambda *_: pytest.fail("no placeholder"),
+        )
+        assert _serialize_callable(obj, (), nothing_held) == {"class": f"{__name__}.{Proxy.__qualname__}"}
 
 
 # ---------------------------------------------------------------------------
@@ -844,17 +847,10 @@ class TestSerializeBranches:
         assert result["name"] == "world"
         assert type(result["name"]) is str
 
-    def test_serialize_needs_tag_single_struct_variant(self) -> None:
-        """Single struct union variant serializes without a class tag by default."""
+    def test_serialize_class_key_beside_a_leaf_variant(self) -> None:
+        """A struct variant beside an int is written with its fields and its class key."""
         instance = _WithIntOrDC(val=_StructUnionVariantA(x=5))
-        result = confarg.dump(instance)
-        assert result["val"]["x"] == 5
-
-    def test_serialize_class_key_always_policy(self) -> None:
-        """tag_policy='always' includes the class tag even for unambiguous union variants."""
-        instance = _WithIntOrDC(val=_StructUnionVariantA(x=5))
-        result = confarg.dump(instance, tag_policy="always")
-        assert "class" in result["val"]
+        assert confarg.dump(instance)["val"] == {"x": 5, "class": f"{__name__}._StructUnionVariantA"}
 
 
 # ---------------------------------------------------------------------------
@@ -1205,12 +1201,12 @@ class TestSerializeUnionVariantNotFound:
     """Serialization when the value does not match any union variant."""
 
     def test_serialize_no_matching_union_variant(self) -> None:
-        """A float value in an int | DC union field is written as an Any field holds it, with a warning (BUG-267)."""
+        """A float value in an int | DC union field is written as an Any field holds it, with no warning (BUG-267)."""
         instance = _WithIntOrDC.__new__(_WithIntOrDC)
         object.__setattr__(instance, "val", math.pi)
-        with pytest.warns(ConfargWarning, match=r"Value at 'val' will not read back: its float is no value of"):
-            result = confarg.dump(instance)
-        assert result["val"] == math.pi
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConfargWarning)
+            assert confarg.dump(instance)["val"] == math.pi
 
 
 # ---------------------------------------------------------------------------

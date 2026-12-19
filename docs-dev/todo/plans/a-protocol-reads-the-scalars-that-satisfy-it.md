@@ -13,7 +13,7 @@ class C:
     ratio: SupportsFloat = 1.0
 ```
 
-`--ratio 3.5`, a file's `ratio: 3.5` and `from_dict(C, {"ratio": 3.5})` are refused, asking for `--ratio.class`, and `dump(C())` writes `ratio: 1.0` with the warning that it will not read back, so a file dumped from the defaults does not load.
+`--ratio 3.5`, a file's `ratio: 3.5` and `from_dict(C, {"ratio": 3.5})` are refused, asking for `--ratio.class`, and `dump(C())` writes `ratio: 1.0`, so a file dumped from the defaults does not load.
 
 The design was settled in one grilling session; each decision below names what it rejected and what the precedents do.
 The examples use these Protocols beside the standard library's `SupportsFloat`, `SupportsInt` and `SupportsIndex`:

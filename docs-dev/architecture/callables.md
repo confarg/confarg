@@ -139,7 +139,7 @@ On the command line a keyed `Any` is a `dict[Any, Any]` as well: `_parse_cli._ad
 A key below an `Any` that names a class is typed by it, as below a Callable ([a node types its keys by the class it names](design-decisions/a-node-types-its-keys-by-the-class-it-names.md#a-node-types-its-keys-by-the-class-it-names)): `--x.class pkg.J --x.parts a b` takes the run `J`'s `list[str]` takes, `APP_X__PARTS='["a","b"]'` decodes, and a key `J` does not declare is refused.
 Below an `Any` that names nothing, every flag is an `Any` node, registered when argv types it, as a dict's keys are (`_parse_cli._COLLECTION_KINDS`), one token each.
 
-`dump()` writes what an `Any` holds back as the spec that rebuilds it ([serialization](types/serialization.md#an-any-node-dumps-the-spec-that-rebuilds-it)).
+`dump()` writes what an `Any` holds as the spec of what it holds ([serialization](types/serialization.md#an-any-node-dumps-the-spec-of-what-it-holds)).
 The decision and its rejected alternatives are in [an `Any` node reads every opener](design-decisions/an-any-node-reads-every-opener.md).
 
 ## A Callable beside another variant
@@ -163,8 +163,7 @@ Three of them reach past the Callable:
   The merge asks the same `spec_reading_variant`, so a later `{bind: y}` refines the `Hook` rather than replacing it ([the type decides](design-decisions/the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines)).
 - A module that fails while importing stops the union, while a path naming nothing lets the next variant read the string ([dotted imports](types/dotted-imports.md#a-path-names-nothing-or-a-module-fails)).
 
-`dump()` writes the Callable variant's value as a lone Callable's, and checks that it reads back by re-dumping what it reads, since an instance or a partial compares equal to nothing but itself ([casting a stolen leaf](types/stealing-rule.md#casting-a-stolen-leaf)).
-A string the Callable variant would read, `pkg.double` held as text in `Callable | str`, dumps as `{__cast__: str, __value__: pkg.double}`.
+`dump()` writes the Callable variant's value as a lone Callable's, and a string as the text it is: `pkg.double` held as text in `Callable | str` dumps as `pkg.double`, which reads back as the function ([a union's leaf variant dumps bare](types/stealing-rule.md#a-unions-leaf-variant-dumps-bare)).
 
 The CLI and the environment merge every spelling, the walk following the Callable member below the field.
 Below a spec, the walk follows the variant the spec selects (`_naming.named_variant`), so a key is typed by the class its opener names.
@@ -290,64 +289,64 @@ A callable therefore dumps as what it is, opener by opener:
 
 | Built from | Dumps as |
 |---|---|
-| a function, a class, a static or class method | its dotted path through the module that publishes it ([dotted imports](types/dotted-imports.md#a-path-names-the-module-that-publishes-the-object)), when it reads back as the callable |
+| a function, a class, a static or class method | its dotted path through the module that publishes it ([dotted imports](types/dotted-imports.md#a-path-names-the-module-that-publishes-the-object)), whether or not it imports back ([below](#a-path-is-written-as-the-code-it-names)) |
 | an instance method, whoever built its owner | the path through its owner's class beside the fields the owner holds, as a `classfn:` spec; the bare path when the owner's constructor takes no argument ([an object dumps the state it holds](#an-object-dumps-the-state-it-holds)) |
-| `bind:` | `{bind: <target>, args: {<arguments>}}`, whatever the keywords spell, each positional argument named by the parameter it fills (`_named_partial_args`), those past them gathered under `*args`, each keyword no parameter takes gathered under `**kwargs`, each argument written as its member is typed ([below](#an-argument-dumps-as-its-parameter-is-typed)); a bare path when nothing is bound. The target is serialized by these same rules. A positional argument no member holds, one past the parameters of a target taking no `*args` or one of a target whose signature cannot be read, cannot be dumped, nor can a keyword a target taking no `**kwargs` has no parameter for |
+| `bind:` | `{bind: <target>, args: {<arguments>}}`, whatever the keywords spell, each positional argument named by the parameter it fills (`_named_partial_args`), those past them gathered under `*args`, each keyword no parameter takes gathered under `**kwargs`, each argument written as its member is typed ([below](#an-argument-dumps-as-its-parameter-is-typed)); a bare path when nothing is bound. The target is serialized by these same rules. The positional arguments no member holds are written under a placeholder key, and a keyword no parameter takes by its name ([below](#an-argument-no-parameter-names-is-written-under-a-placeholder-key)) |
 | a callable instance, `class:` or whoever built it | its class's path beside the fields it holds, as a `class:` spec ([an object dumps the state it holds](#an-object-dumps-the-state-it-holds)) |
 | `classfn:` | the instance method it yields, by the row above |
 | `call:` | the callable it returned, by the rows above |
 
 A partial over a callable instance dumps the instance's `class:` spec as its nested target, its fields written at `<path>.bind`, where the spec holds them.
 
-A callable that no configuration spells, such as a closure, a lambda, or an instance whose fields cannot be read, cannot be dumped.
+A closure and a lambda are written by their paths, which do not import back.
+A callable no path names, a builtin bound to an instance such as `'abc'.upper`, is a placeholder, and so is a callable instance that is no struct and takes constructor arguments, such as `operator.itemgetter(1)` ([serialization](types/serialization.md#what-nothing-can-write-is-a-placeholder)).
 The merged dict keeps the spec that produced it, and `dump_file(merge(...))` writes it as written.
 
-An object an `Any` field holds is written by the same rules, a bare path opened into its `bind:` form, which an `Any` node reads where it reads a bare string as text ([serialization](types/serialization.md#an-any-node-dumps-the-spec-that-rebuilds-it)).
+An object an `Any` field holds is written by the same rules, a bare path opened into its `bind:` form, which an `Any` node reads where it reads a bare string as text ([serialization](types/serialization.md#an-any-node-dumps-the-spec-of-what-it-holds)).
 
 ### An argument dumps as its parameter is typed
 
 A partial's arguments are written by the type each one was built by: `_callable.argument_types`, the annotation of the parameter it fills, read from the object `_hints_source` names, a `*args` or `**kwargs` as its member type, is what `_coerce_kwargs` constructs an argument by and what `_serialize_callable` hands the serializer to write it by, at `<path>.args.<name>`.
-An argument is therefore written as a field of that type is: a struct as its fields, a union's variant tagged where reading back needs it or where the tag policy asks, a Callable as its spec, an `int` under `float` widened, a value its annotation does not hold written as an `Any` node holds it with a `ConfargWarning` ([serialization](types/serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)).
+An argument is therefore written as a field of that type is: a struct as its fields, a union's struct variant with its class key, a Callable as its spec, an `int` under `float` widened, a value its annotation does not hold written as an `Any` node holds it ([serialization](types/serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)).
 
-An argument no annotation types — an unannotated parameter, a value of an unannotated `*args` or `**kwargs`, any argument of a target whose signature or annotations cannot be read — is `Any` both ways: construction builds it as an `Any` field holds it, a class spec built into its object and an argv token handed over as a `str`, and the dump writes it as an `Any` node does, an object as the spec that rebuilds it.
+An argument no annotation types — an unannotated parameter, a value of an unannotated `*args` or `**kwargs`, any argument of a target whose signature or annotations cannot be read — is `Any` both ways: construction builds it as an `Any` field holds it, a class spec built into its object and an argv token handed over as a `str`, and the dump writes it as an `Any` node does, an object as the spec of what it holds.
 The argv walk lands on `Any` below such an argument too (`_parse_cli._step`), so `--f.args.x.int 5` is a cast there as `--a.int 5` is on an `Any` field and `__cast__` is in a file, and so does the typed merge (`_typed_merge._ArgsAt`), so an opener a higher layer writes there replaces the dict below, as it does on an `Any` field.
 This is how a struct reads an unannotated constructor parameter, and how Hydra's `instantiate` reads a nested `_target_` dict whatever the parameter's annotation, with its default `_recursive_=True`.
 
-A keyword the target takes no parameter for, where it takes no `**kwargs`, is refused at `dump()`: construction would refuse the spec on read-back, as it refuses a positional argument no member holds.
-
 Rejected:
 
-- A struct rule in `_serialize_untyped`, writing any struct it meets as its class spec: the untyped path does not know the parameter's type, so it could not widen an `int`, tag a union's variant only where needed, follow the tag policy, or write a Callable argument, and the same value would be written by two rules depending on whether it sits in a field or under `args`.
+- A struct rule in `_serialize_untyped`, writing any struct it meets as its class spec: the untyped path does not know the parameter's type, so it could not widen an `int`, tag a union's struct variant, or write a Callable argument, and the same value would be written by two rules depending on whether it sits in a field or under `args`.
 - Keeping an unannotated argument raw on construction: an object there has no spelling a file holds that reads back as it, and the argv token would reach the callee.
-- Writing an unknown keyword with a warning, as a value its type does not hold is: such a value loads, but the spec is refused outright on load.
 
-### A path is written only when it reads back
+### An argument no parameter names is written under a placeholder key
+
+A partial's positional arguments past the parameters of a target taking no `*args`, or any of a target whose signature cannot be read, are named by no parameter, and `args` holds arguments by name.
+They are written as a list under `'<unwritten key: positional>'`, with one `ConfargWarning` naming the path (`_callable._unwritten_arguments_key`): `functools.partial(max, 1, 2)` dumps `{bind: builtins.max, args: {'<unwritten key: positional>': [1, 2]}}`.
+A keyword the target takes no parameter for, where it takes no `**kwargs`, is written by its name, which construction refuses on read-back.
+
+### A path is written as the code it names
 
 Having a module and a qualified name does not make a callable importable by them: a closure's qualified name holds `<locals>`, a lambda's `<lambda>`, and a module may hold another object under the name, or none.
-So `_serialize_callable` imports the path it is about to write and checks that it names the callable (`_reads_back_from`), refusing at `dump()` what would otherwise fail only on read-back.
-A class tag and a `type[X]` leaf are checked the same way, through the `imports_back` they share ([dotted imports](types/dotted-imports.md#a-dotted-path-is-written-only-when-it-imports-back)).
-The check imports rather than resolves, so nothing is built: an instance method reads back by [auto-binding](#auto-binding), and stands only when the value is that method bound to an instance of exactly the class the path names.
-That is also why a bare instance method function, `C.m` unbound, is refused: its path reads back bound.
-A class method is a new bound method on each access, so it is compared with `==`, which holds for the same function bound to the same class.
+`_serialize_callable` writes the path all the same, as a class tag and a `type[X]` leaf are written: naming the code a field holds is what the dump records ([the object dump is forensic](design-decisions/the-object-dump-writes-state.md#the-object-dump-is-forensic)).
+A method bound to an instance is written beside its owner's state, whether or not its path imports back as [auto-binding](#auto-binding) reads it: a method of a class defined in a function keeps its owner's fields too.
 
 `dotted_name` spells a bound method through the class it is bound to: a method a base defines has the base in its qualified name, and `"pkg.Sub.m"` loaded through auto-binding would dump as `pkg.Base.m`, bound to a base on read-back.
 A C type's method, which has no `__module__`, is spelled through the class that owns it, `str.upper` as `builtins.str.upper` ([dotted imports](types/dotted-imports.md#a-c-types-method-is-named-through-its-class)).
-The check does not see an owner's state, which is written beside the path ([an object dumps the state it holds](#an-object-dumps-the-state-it-holds)).
-
-Precedent: `pickle` writes a function by reference the same way, which catches every unimportable or shadowed name, not only the two markers ([dotted imports](types/dotted-imports.md#a-dotted-path-is-written-only-when-it-imports-back)).
+An owner's state is written beside the path ([an object dumps the state it holds](#an-object-dumps-the-state-it-holds)).
 
 ### An object dumps the state it holds
 
 The two object openers build an object and dump it back by the state it holds: a `class:` instance is the callable, and a `classfn:` owner is the object its method is bound to.
-Each is read as a struct field is, each constructor parameter off the same-named attribute (`_serialize._serialize_struct`, handed to `_serialize_callable` by the serializer, which knows the path and the tag policy), and written beside its opener: `{class: <its class>, <fields>}`, `{classfn: <the method's path>, <the owner's fields>}`.
-Whoever built the object — a spec, auto-binding, a `call:` factory or the program — and whatever changed in it after `build()`, the dump holds what the object holds, and reads back as an equal object ([the object dump writes state](design-decisions/the-object-dump-writes-state.md#the-object-dump-writes-state)).
+Each is read as a struct field is, each constructor parameter off the same-named attribute (`_serialize._serialize_struct`, handed to `_serialize_callable` by the serializer, which knows the path), and written beside its opener: `{class: <its class>, <fields>}`, `{classfn: <the method's path>, <the owner's fields>}`.
+Whoever built the object — a spec, auto-binding, a `call:` factory or the program — and whatever changed in it after `build()`, the dump holds what the object holds ([the object dump writes state](design-decisions/the-object-dump-writes-state.md#the-object-dump-writes-state)).
 `_callable._object_spec` is the one place that decides it for both openers.
 
 An object whose constructor takes no argument holds nothing a no-argument build lacks, so its opener stands alone: `{class: pkg.C}`, and for a method the bare path, which reads back bound to such an owner by [auto-binding](#auto-binding).
 A `class:` instance never dumps as its bare path, which reads back as the class used as a factory.
 That the constructor takes no argument is asked of `inspect.signature(cls)`, not of the struct introspection, which reads an inherited `object.__init__` as `*args` and `**kwargs` fields.
-Three objects are refused, since no spec builds them: one whose class is no struct, such as an `Enum` member; one with a field named `classfn`, which a spec cannot hold beside its opener ([an opener's word is never an argument](#an-openers-word-is-never-an-argument)); and one that keeps a constructor argument under another name, refused as a plain class field is.
-A `class:` instance's class is also checked to import back from its path, as a class tag is ([dotted imports](types/dotted-imports.md#a-dotted-path-is-written-only-when-it-imports-back)).
+An object whose class is no struct and takes constructor arguments, such as an `operator.itemgetter`, is a placeholder, since no spec names its arguments.
+A field named like an object opener, `class` or `classfn`, is written beside the opener under a placeholder key, since a spec would read it as a second opener ([an opener's word is never an argument](#an-openers-word-is-never-an-argument)), and a constructor argument kept under another name is a placeholder at its parameter, as a plain class field's is ([serialization](types/serialization.md#what-nothing-can-write-is-a-placeholder)).
+A `class:` instance's class is written by its path, whether or not it imports back.
 
 Stamping each object with the spec that built it, and dumping the stamp, looks right at first, since it reads back as exactly what the configuration asked for, but it records the build, not the object, so it misses every change the program makes:
 
@@ -367,17 +366,17 @@ confarg.dump(Config(f=Hidden(3)))  # case 7: no stamp, though the class is the s
 
 A stamp is stale as soon as the program changes the object after `build()` (case 6), and absent from every object the program or a factory built (case 7), so the same class would dump or fail depending on who built it.
 A frozen dataclass or a `__slots__` class also refuses a stamp, and then has nothing to dump from.
-Reading state has none of those holes: case 6 and case 7 are refused alike, at `dump()`, naming the field it cannot read, and a class that stores its arguments dumps whatever its instance holds.
+Reading state has none of those holes: case 6 and case 7 dump alike, `{class: pkg.Hidden, factor: '<unwritten: not held>'}`, with a warning naming the parameter it cannot read, and a class that stores its arguments dumps whatever its instance holds.
 
 Rejected:
 
 - Keeping the stamp as a fallback for an object whose fields cannot be read.
-  It is the class that hides its argument that needs the fallback, and that is exactly the class whose later changes the stamp cannot see (case 6); its instances the program built would still be refused (case 7).
+  It is the class that hides its argument that needs the fallback, and that is exactly the class whose later changes the stamp cannot see (case 6); its instances the program built would still have none (case 7).
   Two dump paths for one opener would also disagree for the same class.
 - Reading state only for an object a spec built, marked as it is built, and refusing any other.
   An object `{class: …}` spells perfectly well would be refused because the program built it, and the mark needs an attribute that a frozen or a slotted object refuses, as a stamp does.
 - Writing the bare path when a method's owner equals a no-argument build.
-  `dump()` would build an object to compare with, and the path check builds nothing.
+  `dump()` would build an object to compare with, and a dump builds nothing.
 
 Precedent: `pickle` reduces an object to its class and the state it holds, and a bound method to `getattr(owner, name)` over the owner pickled that way, never by replaying a constructor; pydantic's `model_dump` and cattrs' `unstructure` read attributes the same way.
 Hydra and jsonargparse keep the `_target_` / `class_path` configuration and never serialize the instance back, which is the merged dict's job here ([the object dump writes state](design-decisions/the-object-dump-writes-state.md#the-object-dump-writes-state)).

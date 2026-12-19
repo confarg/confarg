@@ -31,8 +31,10 @@ from confarg._callable import (
     _SpecContext,
     _SpecWriter,
 )
+from confarg._import import dotted_name
 from confarg._typedload._construct import construct
-from confarg._types import TagPolicy, _expected_call_signature, _is_callable, _StrToken
+from confarg._types import _expected_call_signature, _is_callable, _StrToken
+from confarg._unwritten import unwritten_text
 from confarg.exceptions import (
     ConfargError,
     ConfargErrorGroup,
@@ -373,7 +375,11 @@ def _no_owner(owner: Any, at: FieldPath) -> dict[str, Any]:
 
 
 # Writes no owner, and each argument as the partial holds it.
-_ARGUMENTS_AS_HELD = _SpecWriter(fields=_no_owner, argument=lambda _tp, value, _at: value)
+_ARGUMENTS_AS_HELD = _SpecWriter(
+    fields=_no_owner,
+    argument=lambda _tp, value, _at: value,
+    unwritten=lambda _at, held, _reason: unwritten_text(held),
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1159,10 +1165,9 @@ class TestTheClassKeyIsTheClassOpener:
         assert back.c(1) == 4
         assert back.data.factor == 5
 
-    def test_an_any_dict_spelling_the_class_key_warns(self) -> None:
-        """A dict an Any holds spelling the class key reads back as a spec, so dump warns."""
-        with pytest.warns(ConfargWarning, match="opener key"):
-            confarg.dump(_WithTagReaders(data={"class": "x"}))
+    def test_an_any_dict_spelling_the_class_key_is_written_as_it_stands(self) -> None:
+        """A dict an Any holds is written as it is, though a reload reads it as the spec it spells."""
+        assert confarg.dump(_WithTagReaders(data={"class": "x"}))["data"] == {"class": "x"}
 
 
 def _kwargs_fn(**kwargs: int) -> int:
@@ -1419,18 +1424,18 @@ class TestSerialization:
         assert confarg.build(WithBareCallable, {"fn": dumped}).fn == cfg.fn
 
     def test_a_c_static_method_dumps_once_python_gives_it_a_module(self) -> None:
-        """A C static method names no class before 3.15, which gives it ``__module__``; it has no path until then."""
+        """A C static method names no class before 3.15, which gives it ``__module__``; a placeholder until then."""
         cfg = confarg.build(WithBareCallable, {"fn": "str.maketrans"})
         if sys.version_info >= (3, 15):
             assert confarg.dump(cfg)["fn"] == "builtins.str.maketrans"
         else:
-            with pytest.raises(ConfargError, match=r"it has no dotted path"):
-                confarg.dump(cfg)
+            with pytest.warns(ConfargWarning, match=r"Value at 'fn' is written as .*: it has no dotted path"):
+                assert confarg.dump(cfg)["fn"] == "<unwritten: builtin_function_or_method>"
 
-    def test_a_c_method_bound_to_an_instance_cannot_be_dumped(self) -> None:
-        """No spec builds a C method bound to an instance: ``classfn:`` opens no C method."""
-        with pytest.raises(ConfargError, match=r"it has no dotted path"):
-            confarg.dump(WithBareCallable(fn="abc".upper))
+    def test_a_c_method_bound_to_an_instance_is_a_placeholder(self) -> None:
+        """No path names a C method bound to an instance, so the dump writes a placeholder and warns."""
+        with pytest.warns(ConfargWarning, match=r"it has no dotted path"):
+            assert confarg.dump(WithBareCallable(fn="abc".upper))["fn"] == "<unwritten: builtin_function_or_method>"
 
     def test_an_inherited_method_dumps_through_the_class_it_is_bound_to(self) -> None:
         """A method a base defines is named through its owner's class, not by its qualified name.
@@ -1449,14 +1454,14 @@ class TestSerialization:
             pytest.param(_NoArgProcessor.transform, id="unbound-method"),
         ],
     )
-    def test_a_callable_whose_path_does_not_read_back_cannot_be_dumped(self, fn: Callable[[int], int]) -> None:
-        """A callable its dotted path does not import back as is refused at dump(), not on read-back.
+    def test_a_callable_whose_path_does_not_import_back_dumps_as_its_path(self, fn: Callable[[int], int]) -> None:
+        """A callable is written by its dotted path, whether that imports back or not, and with no warning.
 
-        A closure's path holds ``<locals>`` and a lambda's ``<lambda>``; a shadowed name imports
-        another object; an instance method's function reads back bound to a new owner (BUG-193).
+        A closure's path holds ``<locals>`` and a lambda's ``<lambda>``, which name the function that
+        made it; a shadowed name imports another object; an instance method's function reads back
+        bound to a new owner.
         """
-        with pytest.raises(ConfargError, match=r"no configuration spells it"):
-            confarg.dump(WithBareCallable(fn=fn))
+        assert confarg.dump(WithBareCallable(fn=fn))["fn"] == dotted_name(fn)
 
     def test_round_trip_partial(self, tmp_json: Any) -> None:
         """A partial round-trips through load and dump."""
@@ -1629,37 +1634,26 @@ class TestDumpOfABoundArgument:
         assert dumped == {"x": {"bind": f"{_MOD}._connect", "args": {"db": {"host": "h"}}}}
         assert confarg.build(WithAnyHolder, dumped).x() == "h"
 
-    @pytest.mark.parametrize(
-        ("tag_policy", "written"),
-        [
-            pytest.param("auto", {"host": "h"}, id="auto"),
-            pytest.param("always", {"class": f"{_MOD}._Db", "host": "h"}, id="always"),
-        ],
-    )
-    def test_the_tag_policy_reaches_an_argument(self, tag_policy: TagPolicy, written: dict[str, Any]) -> None:
-        """A union argument is tagged as a union field is: where needed, or always."""
+    def test_a_union_argument_is_tagged_as_a_union_field_is(self) -> None:
+        """A struct variant of a union parameter carries its class key, as a union field's does."""
         cfg = WithBareCallable(fn=functools.partial(_place, where=_Db("h")))
-        assert confarg.dump(cfg, tag_policy=tag_policy)["fn"]["args"] == {"where": written}
+        assert confarg.dump(cfg)["fn"]["args"] == {"where": {"class": f"{_MOD}._Db", "host": "h"}}
 
-    def test_an_argument_its_parameter_does_not_hold_warns_at_its_position(self) -> None:
+    def test_an_argument_its_parameter_does_not_hold_is_written_as_an_any_node_holds_it(self) -> None:
         """An argument the annotation does not hold is written as an ``Any`` node holds it, as a field is."""
         bound = functools.partial(_connect, db="h")  # ty: ignore[invalid-argument-type]  # binds what db refuses
-        with pytest.warns(ConfargWarning, match=r"Value at 'fn\.args\.db' will not read back: its str is no value"):
-            dumped = confarg.dump(WithBareCallable(fn=bound))
-        assert dumped["fn"]["args"] == {"db": "h"}
+        assert confarg.dump(WithBareCallable(fn=bound))["fn"]["args"] == {"db": "h"}
 
-    def test_a_field_of_the_target_is_named_at_its_position_under_bind(self) -> None:
-        """A field of the instance a partial binds is written under ``bind``, and a warning names it there."""
+    def test_a_field_of_the_target_is_written_under_bind(self) -> None:
+        """A field of the instance a partial binds is written under ``bind``, as the instance holds it."""
         router = _Router("2")  # ty: ignore[invalid-argument-type]  # a field holding what its type refuses
-        with pytest.warns(ConfargWarning, match=r"Value at 'fn\.bind\.retries' will not read back"):
-            dumped = confarg.dump(WithBareCallable(fn=functools.partial(router, db=_Db("h"))))
+        dumped = confarg.dump(WithBareCallable(fn=functools.partial(router, db=_Db("h"))))
         assert dumped["fn"]["bind"] == {"class": f"{_MOD}._Router", "retries": "2"}
 
-    def test_a_keyword_the_target_takes_no_parameter_for_is_refused(self) -> None:
-        """A keyword no parameter takes would be refused on read-back, so the dump refuses it."""
+    def test_a_keyword_the_target_takes_no_parameter_for_is_written_by_its_name(self) -> None:
+        """A keyword no parameter takes is written by its name, though a reload refuses it."""
         bound = functools.partial(_connect, nope=1)  # ty: ignore[unknown-argument]  # binds what no parameter takes
-        with pytest.raises(ConfargError, match=r"it binds 'nope', which _connect takes no parameter for"):
-            confarg.dump(WithBareCallable(fn=bound))
+        assert confarg.dump(WithBareCallable(fn=bound))["fn"] == {"bind": f"{_MOD}._connect", "args": {"nope": 1}}
 
 
 class TestAnUnannotatedArgumentReadsAsAny:
@@ -1707,11 +1701,10 @@ class TestDumpOfACallResult:
         assert dumped == {"bind": f"{_MOD}._greet", "args": {"name": "bob"}}
         assert type(dumped["args"]["name"]) is str
 
-    def test_a_returned_closure_cannot_be_dumped(self, tmp_path: pathlib.Path) -> None:
-        """A closure has no configuration spelling: the object refuses it, the merged dict keeps the call."""
+    def test_a_returned_closure_dumps_as_its_path(self, tmp_path: pathlib.Path) -> None:
+        """A closure is written by the path naming the function that made it; the merged dict keeps the call."""
         raw = {"fn": {"call": f"{_MOD}._make_adder", "args": {"offset": 2}}}
-        with pytest.raises(ConfargError, match=r"no configuration spells it"):
-            confarg.dump(confarg.build(WithCallable, raw))
+        assert confarg.dump(confarg.build(WithCallable, raw))["fn"] == f"{_MOD}._make_adder.<locals>.<lambda>"
         out = tmp_path / "out.json"
         confarg.dump_file(raw, out)
         assert json.loads(out.read_text())["fn"] == raw["fn"]
@@ -1770,20 +1763,22 @@ class TestDumpOfABoundMethod:
         assert dumped == {"bind": {"classfn": f"{_MOD}._Processor.process", "offset": 4}, "args": {"x": 1}}
         assert confarg.build(Target, {"fn": dumped}).fn() == 5
 
-    def test_an_owner_whose_state_cannot_be_read_is_refused(self) -> None:
-        """An owner that keeps an argument under another name is refused, as a plain class field is."""
-        with pytest.raises(ConfargError, match=r"_HiddenProcessor at 'fn': field 'offset' is declared"):
-            confarg.dump(WithCallable(fn=_HiddenProcessor(3).process))
+    def test_an_owner_whose_state_cannot_be_read_holds_a_placeholder(self) -> None:
+        """An owner that keeps an argument under another name writes a placeholder there, as a plain class does."""
+        with pytest.warns(ConfargWarning, match=r"Value at 'fn\.offset' .*field 'offset' is declared"):
+            dumped = confarg.dump(WithCallable(fn=_HiddenProcessor(3).process))
+        assert dumped["fn"] == {"classfn": f"{_MOD}._HiddenProcessor.process", "offset": "<unwritten: not held>"}
 
-    def test_an_owner_that_is_no_struct_is_refused(self) -> None:
-        """An enum member's method names no owner a spec could build, nor one a bare path reads back as."""
-        with pytest.raises(ConfargError, match=r"no configuration spells it.*no fields a 'classfn:' spec could set"):
-            confarg.dump(WithCallable(fn=_Tone.LOW.shift))
+    def test_an_owner_that_is_no_struct_is_a_placeholder(self) -> None:
+        """An enum member's method names no owner a spec could build: the method is a placeholder."""
+        with pytest.warns(ConfargWarning, match=r"no fields a 'classfn:' spec could set"):
+            assert confarg.dump(WithCallable(fn=_Tone.LOW.shift))["fn"] == "<unwritten: method>"
 
-    def test_an_owner_field_named_classfn_is_refused(self) -> None:
-        """A field named like the opener cannot sit beside it, so no spec spells the owner."""
-        with pytest.raises(ConfargError, match=r"no configuration spells it.*'classfn'"):
-            confarg.dump(WithCallable(fn=_OwnerWithClassfn(1).method))
+    def test_an_owner_field_named_classfn_is_written_under_a_placeholder_key(self) -> None:
+        """A field named like the opener cannot sit beside it, so it keeps its value under a placeholder key."""
+        with pytest.warns(ConfargWarning, match=r"Field 'classfn' at 'fn' is written as"):
+            dumped = confarg.dump(WithCallable(fn=_OwnerWithClassfn(1).method))
+        assert dumped["fn"] == {"classfn": f"{_MOD}._OwnerWithClassfn.method", "<unwritten key: 'classfn'>": 1}
 
 
 class _Gain(enum.Enum):
@@ -1843,21 +1838,23 @@ class TestDumpOfAClassInstance:
         assert dumped == {"bind": {"class": f"{_MOD}._Multiplier", "factor": 6}, "args": {"x": 2}}
         assert confarg.build(Target, {"fn": dumped}).fn() == 12
 
-    def test_an_instance_whose_state_cannot_be_read_is_refused(self) -> None:
-        """An instance that keeps an argument under another name is refused, as a plain class field is."""
+    def test_an_instance_whose_state_cannot_be_read_holds_a_placeholder(self) -> None:
+        """An instance that keeps an argument under another name writes a placeholder there."""
         cfg = confarg.build(WithCallable, {"fn": {"class": f"{_MOD}._HiddenMultiplier", "factor": 3}})
-        with pytest.raises(ConfargError, match=r"_HiddenMultiplier at 'fn': field 'factor' is declared"):
-            confarg.dump(cfg)
+        with pytest.warns(ConfargWarning, match=r"field 'factor' is declared"):
+            dumped = confarg.dump(cfg)
+        assert dumped["fn"] == {"class": f"{_MOD}._HiddenMultiplier", "factor": "<unwritten: not held>"}
 
-    def test_an_instance_that_is_no_struct_is_refused(self) -> None:
+    def test_an_instance_that_is_no_struct_is_a_placeholder(self) -> None:
         """An enum member names no class a ``class:`` spec could build it from."""
-        with pytest.raises(ConfargError, match=r"no configuration spells it.*no fields a 'class:' spec could set"):
-            confarg.dump(WithCallable(fn=_Gain.UNIT))
+        with pytest.warns(ConfargWarning, match=r"no fields a 'class:' spec could set"):
+            assert confarg.dump(WithCallable(fn=_Gain.UNIT))["fn"] == f"<unwritten: {_MOD}._Gain>"
 
-    def test_a_field_named_classfn_is_refused(self) -> None:
-        """A field named like the other object opener would read back as a second opener."""
-        with pytest.raises(ConfargError, match=r"no configuration spells it.*'classfn'"):
-            confarg.dump(WithCallable(fn=_CallableWithClassfn(1)))
+    def test_a_field_named_classfn_is_written_under_a_placeholder_key(self) -> None:
+        """A field named like the other object opener would read as a second opener, so it is moved aside."""
+        with pytest.warns(ConfargWarning, match="as an object opener beside 'class'"):
+            dumped = confarg.dump(WithCallable(fn=_CallableWithClassfn(1)))
+        assert dumped["fn"] == {"class": f"{_MOD}._CallableWithClassfn", "<unwritten key: 'classfn'>": 1}
 
 
 class _CountedMultiplier:
@@ -2612,11 +2609,12 @@ class TestDumpOfPositionalArguments:
         dumped = confarg.dump(WithBareCallable(fn=functools.partial(_scale, 3, factor=2)))["fn"]
         assert dumped == {"bind": f"{_MOD}._scale", "args": {"v": 3, "factor": 2}}
 
-    def test_a_positional_argument_past_the_named_ones_cannot_be_dumped(self) -> None:
+    def test_a_positional_argument_past_the_named_ones_is_written_under_a_placeholder_key(self) -> None:
         """An argument that fills no named parameter has no name for ``args`` to hold."""
         spilled = functools.partial(_add, 1, 2, 3)  # ty: ignore[too-many-positional-arguments]  # the spill is the case
-        with pytest.raises(ConfargError, match=r"no configuration spells it"):
-            confarg.dump(WithBareCallable(fn=spilled))
+        with pytest.warns(ConfargWarning, match=r"Positional arguments at 'fn\.args' are written under"):
+            dumped = confarg.dump(WithBareCallable(fn=spilled))
+        assert dumped["fn"] == {"bind": f"{_MOD}._add", "args": {"x": 1, "y": 2, "<unwritten key: positional>": [3]}}
 
     @pytest.mark.parametrize(
         ("partial", "name", "args"),
@@ -2643,10 +2641,11 @@ class TestDumpOfPositionalArguments:
         assert isinstance(back, functools.partial)
         assert (back.func, back.args, back.keywords) == (partial.func, partial.args, partial.keywords)
 
-    def test_a_positional_argument_of_an_unreadable_signature_cannot_be_dumped(self) -> None:
+    def test_a_positional_argument_of_an_unreadable_signature_is_written_under_a_placeholder_key(self) -> None:
         """With no signature to read, a positional argument has no name."""
-        with pytest.raises(ConfargError, match=r"no configuration spells it"):
-            confarg.dump(WithBareCallable(fn=functools.partial(dict, [(1, 2)])))
+        with pytest.warns(ConfargWarning, match=r"no parameter of its target names them"):
+            dumped = confarg.dump(WithBareCallable(fn=functools.partial(dict, [(1, 2)])))
+        assert dumped["fn"] == {"bind": "builtins.dict", "args": {"<unwritten key: positional>": [[[1, 2]]]}}
 
 
 # ---------------------------------------------------------------------------
@@ -2819,13 +2818,9 @@ class TestDumpOfACallableBesideAnotherVariant:
         assert not isinstance(back, _Level)
         assert back(4) == value(4)
 
-    def test_a_str_naming_a_callable_dumps_with_its_cast(self) -> None:
-        """The text `pkg._double` in `Callable | str` would read back as the function, so it is cast."""
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            dumped = confarg.dump(_CallableOrStr(f=_DOUBLE))
-        assert dumped == {"f": {"__cast__": "str", "__value__": _DOUBLE}}
-        assert confarg.from_dict(_CallableOrStr, dumped).f == _DOUBLE
+    def test_a_str_naming_a_callable_dumps_bare(self) -> None:
+        """A union's leaf variant is written bare: the text `pkg._double` reads back as the function."""
+        assert confarg.dump(_CallableOrStr(f=_DOUBLE)) == {"f": _DOUBLE}
 
 
 @dataclass

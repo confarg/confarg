@@ -35,6 +35,17 @@ _PUBLIC_FACES = {
 }
 
 
+def qualified_name(cls: type) -> str:
+    """Return how a record names the class *cls*: its module and qualified name, a builtin's module left out.
+
+    No import is asked, so a class defined in a function reads ``pkg.make.<locals>.Local``: the
+    name says what the class was, not where to import it from (:func:`dotted_name`).
+    """
+    module = getattr(cls, "__module__", None)
+    qualname = getattr(cls, "__qualname__", None) or cls.__name__
+    return qualname if module in {None, "builtins"} else f"{module}.{qualname}"
+
+
 def dotted_name(obj: Any) -> str:
     """Return the dotted path that :func:`_import_dotted` resolves back to *obj*.
 

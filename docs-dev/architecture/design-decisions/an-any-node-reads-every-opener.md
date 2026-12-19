@@ -4,7 +4,7 @@ An `Any` field reads a dict holding `class`, `classfn`, `bind` or `call` as the 
 A dict an `Any` holds is a `dict[Any, Any]` and a list a `list[Any]`, so a spec at any depth below it is read too.
 A bare dotted string stays a string.
 In a union, a tag naming no variant is the `Any` variant's spec, and a tag that does not import is refused.
-`dump()` writes an object an `Any` holds as the spec that rebuilds it, and keeps that form only when an `Any` node reads it back as the value it came from; anything else is written untyped, with a `ConfargWarning` ([serialization](../types/serialization.md#an-any-node-dumps-the-spec-that-rebuilds-it)).
+`dump()` writes an object an `Any` holds as the spec of what it holds, a struct as its class key beside its fields and a callable as its spec, whatever an `Any` node would read it back as; what no spec spells is a placeholder ([serialization](../types/serialization.md#an-any-node-dumps-the-spec-of-what-it-holds)).
 
 Why: files, the environment and the command line are confarg's primary channels, and with the openers read as data an object could reach an `Any` field only from Python code: a field default, a dict passed to `from_dict()`, or an object built by hand.
 `dump()` would then write such an object untouched, so `dump_file()` would fail on it with the writer's own error, even after a plain `load()` with nothing supplied (FEAT-42).

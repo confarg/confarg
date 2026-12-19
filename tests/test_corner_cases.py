@@ -911,11 +911,10 @@ class TestSerializationCornerCases:
         result = confarg.dump(obj)
         assert result["shape"]["class"] == "tests.conftest.CircleShape"
 
-    def test_dump_union_auto_tag_not_needed(self) -> None:
-        """Unambiguous union skips class tag."""
+    def test_dump_union_writes_the_class_key(self) -> None:
+        """A union's struct variant is written with its class key, even where its fields tell it apart."""
         obj = WithUnionDisjointDefaults(backend=PgConfig(host="h", port=5432, sslmode="require"))
-        result = confarg.dump(obj)
-        assert "class" not in result["backend"]
+        assert confarg.dump(obj)["backend"]["class"] == "tests.conftest.PgConfig"
 
 
 # ===========================================================================

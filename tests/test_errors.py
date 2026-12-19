@@ -911,12 +911,11 @@ class TestUnreadablePlainClassField:
         ],
     )
     def test_the_message_names_the_path(self, value: _HoldsHidden, where: str) -> None:
-        """The refusal says where the instance sits, not only which class it is."""
-        with pytest.raises(confarg.exceptions.ConfargError) as exc_info:
+        """The warning says where the unheld field sits, not only which class it is."""
+        with pytest.warns(ConfargWarning) as record:
             confarg.dump(value)
-        assert str(exc_info.value).startswith(
-            f"Cannot serialize _Hidden at '{where}': field 'offset' is declared in _Hidden.__init__",
-        )
+        said = f"Value at '{where}.offset' is written as '<unwritten: not held>': field 'offset' is declared in"
+        assert str(record[0].message).startswith(f"{said} _Hidden.__init__")
 
 
 class TestRemoteSourceErrors:
@@ -1108,12 +1107,6 @@ class TestAMessageNamesATypeByWhatConfargReads:
         """The environment's warning names a non-struct root by its spelling, never ``Union`` or ``Literal``."""
         with pytest.warns(ConfargWarning, match=re.escape(f"is below the {spelled} root")):
             confarg.load(root, argv=[], env={"P_X": "1", "P_": "a"}, env_prefix="P_")
-
-    def test_an_unpinnable_variant_is_named_as_it_reads(self, leaf_registry: None) -> None:
-        """The dump's warning names an aliased enum variant by the enum, unquoted, as every message names a class."""
-        confarg.register_leaf_type(_Word, _Word, serialize=lambda w: w.text)
-        with pytest.warns(ConfargWarning, match=re.escape("will not read back as _Colorish: another union variant")):
-            confarg.dump(_ColorishOrWord())
 
     @pytest.mark.parametrize(
         ("tp", "read", "written"),

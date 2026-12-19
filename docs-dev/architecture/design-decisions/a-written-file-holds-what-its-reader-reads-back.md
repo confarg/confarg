@@ -1,6 +1,6 @@
 # A written file holds what its reader reads back
 
-`dump_file()` writes what the file's format holds and nothing else: `_files._writable` walks the dict `dump()` (or `_serialize_untyped`) returned against the format's `_Format`, and refuses a value or a key the format's reader would not read back as itself, with a `ConfargError` naming its path (BUG-251).
+`dump_file()` writes what the file's format holds and nothing else: `_files._writable` walks the dict `dump()` (or `_serialize_untyped`) returned against the format's `_Format`, and refuses a value or a key the format's reader would not read back as itself, with a `ConfargError` naming its path (BUG-251); for an object it writes a placeholder there instead, the object dump promising no read-back ([the object dump is forensic](the-object-dump-writes-state.md#what-nothing-can-write-is-a-placeholder)).
 A format holds what confarg's own reader of it reads back: a scalar, a list (a tuple is written as one), a dict, `None` everywhere but in TOML, and the dates its writer holds natively — a YAML or a TOML `date` and `datetime`, a TOML local `time`.
 
 That is the round-trip promise and nothing stricter.
@@ -11,7 +11,7 @@ The text is rendered in memory and the file opened only once it is (`_files._dum
 Streamed into a file opened for writing, a refusal would come after the truncation: a YAML file left empty, a JSON one cut mid-value, a TOML one valid but short of the value it refused.
 OmegaConf's `save` likewise renders `to_yaml` before it opens the file; `json.dump` streams.
 
-An object no configuration spells is written untyped by `dump()`, with a warning ([serialization](../types/serialization.md#an-any-node-dumps-the-spec-that-rebuilds-it)): `dump()` returns a dict to Python code that may never write it.
+`dump_file()` of an object writes a placeholder where its format holds no value the dump returned, a TOML `None` or a key with no text, and heads the file with a notice that it may not load back ([what nothing can write is a placeholder](../types/serialization.md#what-nothing-can-write-is-a-placeholder)); `dump_file()` of a dict, a configuration, refuses each of them.
 `dump_file()` is where it is refused.
 Rejected: wrapping the writers' own exceptions, none of which names a path, and each writer refuses with its own type (PyYAML's `RepresenterError`, `json`'s and `tomli_w`'s `TypeError`, `tomli_w`'s `ValueError` for a time with an offset).
 The rules belong to `dump_file()` alone: `dump()` takes no parameter applying them to a dict a caller hands their own writer.
@@ -31,4 +31,4 @@ Precedents: `json`, pydantic's `model_dump_json`, serde_json and msgspec write a
 
 Two keys of one dict spelled alike, `1` and `'1'` under an `Any`, are refused, naming both: JSON would write the two and its reader keep the second, TOML would write a file `tomllib` refuses, and YAML two keys its reader reads as one.
 A key with no text at all, a tuple, is refused by every format, YAML's included: PyYAML would write it as a complex key, which its safe loader refuses.
-A typed dict whose key type construction reads no key as, `dict[tuple[int, int], V]`, is refused earlier, by `dump()` ([an unsupported leaf is refused both ways](../types/serialization.md#an-unsupported-leaf-is-refused-both-ways)).
+A typed dict whose key type construction reads no key as, `dict[tuple[int, int], V]`, is written by `dump()` with its tuple keys, which the file writer meets as keys with no text ([what nothing can write is a placeholder](../types/serialization.md#what-nothing-can-write-is-a-placeholder)).

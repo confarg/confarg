@@ -58,8 +58,6 @@ from confarg._listops import _list_index
 from confarg._registry import LEAF_COERCIONS
 from confarg.exceptions import ConfargError
 
-type TagPolicy = Literal["auto", "always"]
-
 _MISSING = object()
 
 

@@ -10,6 +10,7 @@ import collections.abc
 import enum
 import math
 import re
+import warnings
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Optional, TypedDict, Union
@@ -1022,11 +1023,9 @@ class TestUnionClassTag:
         assert isinstance(result.shape, CircleShape)
 
     def test_serialize_duplicate_names_emits_fqn(self) -> None:
-        """dump() emits fully-qualified class tag when two union variants share a short name."""
+        """dump() writes the fully-qualified class key when two union variants share a short name."""
         instance = WithDuplicateNameUnion(shape=CircleShape(x=1.0, y=2.0, radius=5.0))
-        data = confarg.dump(instance, tag_policy="always")
-        tag = data["shape"]["class"]
-        assert "." in tag, f"Expected fully-qualified name, got {tag!r}"
+        tag = confarg.dump(instance)["shape"]["class"]
         assert tag == f"{CircleShape.__module__}.{CircleShape.__name__}"
 
 
@@ -1548,9 +1547,10 @@ class TestABuiltinSubclassIsThatBuiltin:
 
     @pytest.mark.parametrize("suffix", [".json", ".toml", ".yaml"])
     def test_an_any_field_writes_a_subclass_as_its_builtin(self, tmp_path: Any, suffix: str) -> None:
-        """An ``Any`` field reads the builtin back, not the subclass, and its dump says so."""
+        """An ``Any`` field writes the builtin, with no warning, and reads the builtin back."""
         Target = make_target("x", Any, default=None)
-        with pytest.warns(ConfargWarning, match=re.escape("will not read back as the _Words it holds")):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConfargWarning)
             confarg.dump_file(Target(x=_Words("hi")), tmp_path / f"c{suffix}")
         assert confarg.load(Target, argv=[], env={}, files=[tmp_path / f"c{suffix}"]).x == "hi"
 

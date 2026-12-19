@@ -477,22 +477,6 @@ class ConfargError(Exception):
         held = f"'{_spell_long_path(holder)}'" if holder else "the configuration root"
         return cls(f"Cannot {action}: '{_spell_long_path(path)}' holds {held}, a value that contains itself.")
 
-    @classmethod
-    def callable_not_spelled(cls, value: Any, reason: str) -> ConfargError:
-        """Return the error for a callable ``dump()`` refuses, since no configuration spells it.
-
-        The one spelling for a callable whose dotted path does not read back and for one with
-        no path at all, which differ only in *reason*. *value* is the callable itself, never a
-        channel token.
-
-        Dev Notes:
-            docs-dev/architecture/callables.md#round-trip
-        """
-        return cls(
-            f"Cannot serialize callable {value!r}: no configuration spells it, since {reason}."
-            " Dump the merged configuration instead, which keeps the spec that produced it.",
-        )
-
 
 class MissingFieldError(ConfargError):
     """Raised when a required field is not provided by any source.
@@ -796,7 +780,7 @@ class TypeCoercionError(ConfargError):
         """Return the error for a value at a leaf of the type *tp* spells, which construction builds none of.
 
         Dev Notes:
-            docs-dev/architecture/types/serialization.md#an-unsupported-leaf-is-refused-both-ways
+            docs-dev/architecture/types/serialization.md#what-nothing-can-write-is-a-placeholder
         """
         message = f"Unsupported leaf type {tp} at {_spelled_where(path)}"
         return cls._refusal(message, reason=(path, "no leaf type confarg reads"))

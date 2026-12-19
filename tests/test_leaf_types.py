@@ -1079,12 +1079,10 @@ class TestDateAndDatetimeUnion:
         V = make_target("v", date | datetime, default=None)
         assert loader.load(V, argv=["--v", "2021-02-03T10:00"], env={}).v == datetime(2021, 2, 3, 10)
 
-    def test_a_date_dumps_as_a_cast_where_datetime_comes_first(self) -> None:
-        """Its bare text would read back as a midnight datetime, so the dump pins it."""
+    def test_a_date_dumps_as_its_text_where_datetime_comes_first(self) -> None:
+        """The dump writes the date's text, though it would read back as a midnight datetime."""
         V = make_target("v", datetime | date, default=None)
-        dumped = confarg.dump(V(v=_DAY))
-        assert dumped == {"v": {"__cast__": "date", "__value__": "2021-02-03"}}
-        assert confarg.build(V, dumped).v == _DAY
+        assert confarg.dump(V(v=_DAY)) == {"v": "2021-02-03"}
 
     def test_text_no_date_reads_is_a_string(self, loader: ConfargLoader) -> None:
         """``str | date`` reads a date's text as a date, and any other as the string."""

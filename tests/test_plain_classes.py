@@ -283,11 +283,11 @@ class TestPlainClassSerialization:
         assert dumped == {"height": 64, "width": 64, "p": 1.0}
         assert vars(confarg.build(RandomCrop, dumped)) == {"p": 1.0, "height": 64, "width": 64}
 
-    def test_dump_plain_class_missing_attribute_raises(self) -> None:
-        """_serialize_struct must raise ConfargError when an __init__ param is not stored."""
+    def test_dump_plain_class_missing_attribute_is_a_placeholder(self) -> None:
+        """An __init__ parameter the instance does not store is written as a placeholder, with a warning."""
         w = _MissingAttrWrapper(inner=_MissingAttrClass(x=1, y=2))
-        with pytest.raises(confarg.exceptions.ConfargError, match="y"):
-            confarg.dump(w)
+        with pytest.warns(confarg.exceptions.ConfargWarning, match="'y'"):
+            assert confarg.dump(w)["inner"] == {"x": 1, "y": "<unwritten: not held>"}
 
     def test_dict_centric_roundtrip(self) -> None:
         """The dict-centric workflow: merge → resolve → from_dict; dump_dict_file the dict."""

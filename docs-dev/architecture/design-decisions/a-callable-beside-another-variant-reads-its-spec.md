@@ -33,7 +33,7 @@ Owning the key settles the order the variants are tried in, as it does wherever 
 A partial needs this: `dump()` writes it as `{bind: …, args: …}`, which reads back through the fall-through.
 
 Rejected: the owned key being the struct's whatever lies beside it.
-A `Hook` missing a field would then be refused rather than read as a spec, but the partial would lose its spelling, so `dump()` would warn that its value will not read back, and this union alone would stop at a variant's refusal.
+A `Hook` missing a field would then be refused rather than read as a spec, but the partial would lose its spelling, so its dump would not read back, and this union alone would stop at a variant's refusal.
 
 Rejected: an opener beside an `args` the struct does not own being the spec's, for construction and the merge alike.
 The two would then agree on the whole dict, but a second rule would decide who owns a key, a dict variant would lose `{bind: …, args: …}` to the Callable, and a later layer's `{bind: pkg.double}` alone would read as `Hook`'s data all the same.

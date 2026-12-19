@@ -13,7 +13,7 @@ import pytest
 import confarg
 from confarg._types import _struct_fields, _struct_state_fields
 from confarg.cli import build_static_flags
-from confarg.exceptions import ConfargError, MissingFieldError, TypeCoercionError
+from confarg.exceptions import ConfargWarning, MissingFieldError, TypeCoercionError
 from tests import _descriptors as _d
 from tests import _generics_postponed as _postponed
 
@@ -143,8 +143,8 @@ class TestReadingAndDumping:
         with pytest.raises(TypeCoercionError):
             confarg.from_dict(_d.Step, dumped)
 
-    def test_a_descriptor_with_no_getter_refuses_the_dump_and_says_why(self) -> None:
-        """A ``__set__`` with no ``__get__`` leaves nothing to read: the refusal names the missing getter."""
+    def test_a_descriptor_with_no_getter_dumps_a_placeholder_and_says_why(self) -> None:
+        """A ``__set__`` with no ``__get__`` leaves nothing to read: the warning names the missing getter."""
         built = confarg.from_dict(_d.Unreadable, {"x": 3})
-        with pytest.raises(ConfargError, match=re.escape("its descriptor WriteOnly, which has no __get__ to read")):
-            confarg.dump(built)
+        with pytest.warns(ConfargWarning, match=re.escape("its descriptor WriteOnly, which has no __get__ to read")):
+            assert confarg.dump(built) == {"x": "<unwritten: not held>"}

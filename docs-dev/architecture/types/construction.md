@@ -44,7 +44,7 @@ Precedents: pydantic's discriminated unions and msgspec's tagged ones refuse a d
 ### A variant that demands its tag takes no untagged value
 
 A struct with subclasses, and a Protocol whoever implements it ([a class conforms to a Protocol by its members](../design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-protocol-is-an-abstract-base-its-implementers-are-named-into)), is built only through the class a tag names ([inheritance](#inheritance)), so structural matching never offers it a value carrying no tag: `{}` under `Base | AllDefaults`, where `Base` has a subclass, builds `AllDefaults`, and a value no other variant takes gets the union's refusal, whose line for `Base` says it wants the tag ([below](#a-union-refusal-names-each-variants-reason)).
-One predicate, `_types._demands_tag`, answers whether a struct requires its tag, for construction, flag registration, the default layer and the structural match alike; the dump's `_needs_tag` asks the structural match, so an `AllDefaults` beside `Base` is written untagged, and a `Base` is tagged, its untagged `{}` matching `AllDefaults` alone ([serialization](serialization.md#serialization)).
+One predicate, `_types._demands_tag`, answers whether a struct requires its tag, for construction, flag registration, the default layer and the structural match alike; the dump asks it of a struct field's type, and tags every union's struct variant beside another variant than `None` ([serialization](serialization.md#a-union-writes-its-struct-variant-with-its-class-key)).
 The match asks it at every depth it reaches, a field's value included, so `{inner: {}}` tells `Holds(inner: Base)` from `Holds(inner: AllDefaults)`.
 
 Read by its own fields, a base declaring none would be ambiguous with every all-defaults variant over `{}`, and the remedy the ambiguity offers, `'class': 'Base'`, names the base exactly ([class names the type it builds](../design-decisions/class-names-the-type-it-builds.md#class-names-the-type-it-builds)), which is refused.
@@ -147,7 +147,7 @@ A dict holding another opener (`bind`, `classfn`) is read by that variant before
 
 `_holding._holds_anything` is the one test of the variant.
 `dump()` asks it too, looking for the variant that holds an instance among the others first ([serialization](serialization.md#serialization)).
-Because `Any` holds every type, `_cast.holds_the_cast` admits every cast on a union holding it, as on a bare `Any`, so the `{__cast__, __value__}` escape hatch reaches the text a `Path` variant would steal ([stealing rule](stealing-rule.md#casting-a-stolen-leaf)).
+Because `Any` holds every type, `_cast.holds_the_cast` admits every cast on a union holding it, as on a bare `Any`, so the `{__cast__, __value__}` escape hatch reaches the text a `Path` variant would steal ([stealing rule](stealing-rule.md#cast-pinning-in-files)).
 
 Rejected: refusing a union with an `Any` variant on both sides: `Any | None` is the only way to null an `Any` field from a token, `X | Any` reads "typed when it fits, raw otherwise", and such unions also arise unwritten, from aliases composed with `Any`.
 
@@ -157,7 +157,7 @@ Rejected: refusing a union with an `Any` variant on both sides: `Any | None` is 
 Any other `None` (a file's `null`, a YAML key left empty, a `from_dict()` value) meets a union's variants as any value does, and the union refuses it as a lone variant does: `int | str` refuses `null` as `str` does, `Cannot coerce NoneType None to int | str at 'a'`.
 A variant that holds `None` takes it: an `Any`, on the leaf walk's last rung ([above](#an-any-variant-is-tried-last)), and a `Literal` listing `None`.
 A token never meets this: a none word selects `None` only in a union counting it ([an optional field fails as its variant](#an-optional-field-fails-as-its-variant)), and `int | str` reads it as the text `'none'`.
-A field default of `None` its annotation does not hold is no value read, so it builds, and `dump()` writes it with the warning that it will not read back ([serialization](serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)).
+A field default of `None` its annotation does not hold is no value read, so it builds, and `dump()` writes it as `null`, which does not load back ([serialization](serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)).
 
 ## Inheritance
 
@@ -223,7 +223,7 @@ A node takes a value that is already what it names, as it is, in a caller's `bui
 - A struct node (`_construct_struct_dispatch`) takes a value that is no dict when `_typedload._holding._holds` holds it, before the tag or the subclass dispatch is asked: an instance of the class or of a subclass, and for a generic struct one whose members hold their bound types, a subclass's read by the binding a tag naming its class builds there (`_typedload._holding.read_as`).
   It refuses any other naming the value's class and the struct, a file's `'abc'` included, or, for an instance of a generic struct, the first member in declaration order whose value does not hold (`_typedload._holding.unheld_member`).
   The instance is the field: not copied, and a non-generic class's members not read again, its constructor being its own contract.
-- An unsupported leaf (`_coerce._unsupported_leaf_instance`) takes an instance of its class, by the same `_holds`, and refuses every other value as `Unsupported leaf type`: no text reads as one, and `dump()` refuses to write one ([an unsupported leaf is refused both ways](serialization.md#an-unsupported-leaf-is-refused-both-ways)).
+- An unsupported leaf (`_coerce._unsupported_leaf_instance`) takes an instance of its class, by the same `_holds`, and refuses every other value as `Unsupported leaf type`: no text reads as one, and `dump()` writes one as a placeholder ([what nothing can write is a placeholder](serialization.md#what-nothing-can-write-is-a-placeholder)).
 - A union (`_instance_variant`, asked before any rung of `_construct_union`) hands a value that is no dict, list or tuple to the variant the dump would write it by (`_typedload._holding.first_holding_variant`), when that variant is a struct or an unsupported leaf; a leaf with a coercion takes what its coercion takes, in the leaf walk.
   A built instance takes no part in structural matching, which reads dicts: its class answers what a tag would.
 - A leaf with a coercion, a namedtuple, a tuple, a set, a Callable and a `type[X]` read a built value as they read any other.

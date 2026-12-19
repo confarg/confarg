@@ -56,13 +56,13 @@ So `_holds` answers "is this value one of that type?" for both directions, const
 A reference cannot read inside an instance a caller's data holds: it refuses with `cannot traverse into Model` rather than reading a wrong value, so `${a.b}` == built `a.b` is never broken silently ([limitations](../limitations.md#callables-and-serialization)).
 
 An unsupported leaf takes an instance because a recorded decision says it does: `{call: threading.Lock}` and a `default_factory` give a field a fresh lock ([a class taking nothing that holds C storage is no struct](a-structs-members-are-its-constructors-parameters.md#a-class-taking-nothing-that-holds-c-storage-is-no-struct), BUG-268).
-The type stays refused both ways for anything read from text or written by `dump()` ([an unsupported leaf is refused both ways](../types/serialization.md#an-unsupported-leaf-is-refused-both-ways)); a value that builds and does not dump exists in the default factory's lock, and `{call: threading.Lock}` is its configuration-side twin.
+The type stays refused for anything read from text, and `dump()` writes such a value as a placeholder ([what nothing can write is a placeholder](../types/serialization.md#what-nothing-can-write-is-a-placeholder)); a value that builds and does not dump exists in the default factory's lock, and `{call: threading.Lock}` is its configuration-side twin.
 
 Rejected:
 
 - Gating the rule to a call's value, a flag threaded through every `_construct_*` function or a `ContextVar` set by `resolve_typed_call`: state construction has nowhere else, and the same `Model(1)` would build or not depending on whether a function or the caller's dict carried it.
 - `isinstance` alone at a struct node: `Box('s')` under `Box[int]` would stay unchecked.
-- Revalidating every field of an instance (pydantic's `revalidate_instances='always'`, off by default): it reads state off arbitrary objects, and refuses every class whose state does not mirror its constructor, the plain classes `dump()` refuses.
+- Revalidating every field of an instance (pydantic's `revalidate_instances='always'`, off by default): it reads state off arbitrary objects, and refuses every class whose state does not mirror its constructor, the plain classes `dump()` writes with placeholders.
 - `isinstance` at every node, leaves included: `True` under `int`, a `datetime` under `date` and a `StrEnum` member under `str` would be kept as they are, against the recorded rules that refuse or read them.
 - An unsupported leaf refused both ways, the `call:` route closed: it removes the route, for an asymmetry its default factory has.
 - Reading an unrelated instance by its attributes (pydantic's `from_attributes=True`, off by default in pydantic and msgspec): `Other(3)` would silently become `Model(3)`, and a `Model` field would take any object with an `x`, against [class names the type it builds](class-names-the-type-it-builds.md) and [no implicit subclass inference](no-implicit-subclass-inference.md).

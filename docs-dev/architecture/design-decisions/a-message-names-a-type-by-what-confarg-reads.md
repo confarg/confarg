@@ -48,7 +48,7 @@ A metavar names a class only.
 It is the class's name upper-cased, or the generic word (`ITEM`, `VALUE`) for anything that is no class, so `list[int | str]` reads `[ITEM ...]`.
 A registered leaf's parameterized form is named by the class whose registration reads it, `--s PATTERN` for `re.Pattern[str]` as for `re.Pattern` (`cli._build._class_name`).
 
-A class is never quoted: the dump's warning for a value no cast can pin reads `will not read back as Colorish`, as every other message names a class.
+A class is never quoted: `Cannot cast to Colorish at 'c'` names it as every other message names a class.
 
 ## Rejected
 
