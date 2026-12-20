@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 confarg contributors
+# SPDX-License-Identifier: MPL-2.0
+
 [project]
 authors = [
     { name = "confarg", email = "280620574+confarg@users.noreply.github.com" },

@@ -160,6 +160,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | Decision | In one line |
 |---|---|
 | [Line endings are pinned in `.gitattributes`](line-endings-pinned-in-gitattributes.md) | LF for text, `-text` for the PNGs — and the pre-commit hook stays the enforcement, because jj ignores attributes |
+| [Code carries an SPDX header, everything else is annotated in `REUSE.toml`](license-header-on-code-only.md) | MPL is per-file and the wheel ships `src/` alone; docs and examples keep their bytes, and `reuse lint` gates both |
 | [A lint rule is enabled, not hand-fixed](lint-holds-the-line.md) | banning a pattern is a config edit; `FURB118` and `PLW0717` stay selected, a deliberate deviation carries a `noqa` |
 | [Quoted code keeps the formatter's spacing](quoted-code-keeps-formatter-spacing.md) | one blank line between blocks in prose, the formatter's spacing inside a fenced code block |
 | [Some quoted blocks stay hand-copied](quoted-blocks-stay-hand-copied.md) | a bare expression, a staged variant, a run-time-written file: no honest source to quote, so the drift risk is accepted |

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 confarg contributors
+# SPDX-License-Identifier: MPL-2.0
+
 """The ``populate_*`` functions take the ``MergeOptions`` set, so ``cli_prefix`` defaults to ``None`` (REF-9).
 
 What registration reads its sources by is the merge's too, so ``populate_*`` spells them as
