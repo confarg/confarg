@@ -22,7 +22,7 @@ import confarg
 from confarg._api import _merge_known
 from confarg._defaults import _resolve_options
 from confarg._files import Reads
-from confarg.exceptions import InvalidConfigFileError, TypeCoercionError, UnknownArgumentError
+from confarg.exceptions import ConfargError, InvalidConfigFileError, TypeCoercionError, UnknownArgumentError
 
 
 @dataclass
@@ -37,6 +37,16 @@ class _Cfg:
     tags: list[str] = field(default_factory=list)
     pair: tuple[int, int] = (0, 0)
     verbose: bool = False
+
+
+@dataclass
+class _Named:
+    name: str = ""
+
+
+@dataclass
+class _Either:
+    u: str | list[str] = ""
 
 
 def _known(argv: list[str], **opts: Any) -> tuple[_Cfg, list[str]]:
@@ -81,6 +91,45 @@ class TestHandedBack:
         assert cfg.tags == ["a", "b", "a.txt"]
         assert rest == []
 
+    @pytest.mark.parametrize("spelling", [["--cfg.tags", "x"], ["--cfg.tags=x"], ["--cfg.tags+", "x"]])
+    def test_a_short_option_ends_a_list_run(self, spelling: list[str]) -> None:
+        """A ``-`` then a letter is the application's short option, never a list item (BUG-368)."""
+        cfg, rest = _known(["build", *spelling, "-v", "y"])
+        assert cfg.tags == ["x"]
+        assert rest == ["build", "-v", "y"]
+
+    def test_a_short_option_first_leaves_a_bare_occurrence(self) -> None:
+        """``--cfg.tags -O2`` clears the list, as argparse's ``nargs="*"`` does, and ``-O2`` comes back (BUG-368)."""
+        cfg, rest = _known(["--cfg.tags", "-O2"])
+        assert cfg.tags == []
+        assert rest == ["-O2"]
+
+    @pytest.mark.parametrize("item", ["-1", "-.5", "-1e3", "-inf", "-Infinity", "-nan", "-", "-_x"])
+    def test_a_dash_led_token_of_no_letter_stays_in_the_run(self, item: str) -> None:
+        """A negative number, a lone ``-`` or ``-_x`` is no short option: the run takes it, as on ``load()``."""
+        cfg, rest = _known(["--cfg.tags", "a", item])
+        assert cfg.tags == ["a", item]
+        assert rest == []
+
+    def test_the_equals_form_carries_a_dash_led_item(self) -> None:
+        """``=`` is the escape, as for any dashed value: ``-O2`` is the flag's by construction."""
+        cfg, rest = _known(["--cfg.tags=-O2", "--cfg.tags+=-Wall", "-v"])
+        assert cfg.tags == ["-O2", "-Wall"]
+        assert rest == ["-v"]
+
+    def test_a_union_with_a_sequence_variant_reads_a_run(self) -> None:
+        """``str | list[str]`` reads a run, as on ``load()``: a short option first leaves it bare (BUG-368)."""
+        cfg, rest = confarg.load_known(_Either, argv=["--cfg.u", "-v"], cli_prefix="cfg", env={})
+        assert (cfg.u, rest) == ([], ["-v"])
+        cfg, rest = confarg.load_known(_Either, argv=["--cfg.u", "a", "-v"], cli_prefix="cfg", env={})
+        assert (cfg.u, rest) == ("a", ["-v"])
+
+    def test_a_one_value_flag_still_takes_a_short_option_shaped_value(self) -> None:
+        """Only a run ends at it: a flag that needs one value takes the token, as on ``load()`` (BUG-368)."""
+        cfg, rest = confarg.load_known(_Named, argv=["--cfg.name", "-v", "build"], cli_prefix="cfg", env={})
+        assert cfg.name == "-v"
+        assert rest == ["build"]
+
     def test_nothing_comes_back_from_an_argv_of_confargs_alone(self) -> None:
         """An argv holding confarg's flags alone leaves the application nothing."""
         _, rest = _known(["--cfg.tags", "a", "--cfg.verbose", "true"])
@@ -119,6 +168,13 @@ class TestPrefix:
             confarg.load_known(_Cfg, argv=[], cli_prefix="")
         with pytest.raises(ValueError, match=re.escape("merge_known() needs a non-empty cli_prefix")):
             confarg.merge_known(_Cfg, argv=[], cli_prefix="")
+
+    def test_a_malformed_prefix_is_refused_before_any_flag_is_handed_back(self) -> None:
+        """Under ``cfg.`` no flag of the user's is confarg's: each would come back, its override lost (BUG-368)."""
+        with pytest.raises(ValueError, match=re.escape("load_known() got cli_prefix='cfg.'")):
+            confarg.load_known(_Cfg, argv=["--cfg.db.port", "2"], cli_prefix="cfg.", env={})
+        with pytest.raises(ValueError, match=re.escape("merge_known() got cli_prefix='--cfg'")):
+            confarg.merge_known(_Cfg, argv=["--cfg.db.port", "2"], cli_prefix="--cfg", env={})
 
     def test_a_missing_prefix_is_refused(self) -> None:
         """The keyword is required: Python refuses the call."""
@@ -181,6 +237,18 @@ class TestSources:
             _known(["--cfg.config", str(path), "build"])
         cfg, rest = _known(["--cfg.config", str(path), "--", "build"])
         assert (cfg.db.port, rest) == (9, ["--", "build"])
+
+    def test_a_short_option_ends_a_config_run(self, tmp_path) -> None:
+        """``--cfg.config prod.yaml -v`` loads one file, and ``-v`` is the application's (BUG-368)."""
+        path = tmp_path / "c.yaml"
+        path.write_text("db: {port: 9}\n", encoding="utf-8")
+        cfg, rest = _known(["build", "--cfg.config", str(path), "-v"])
+        assert (cfg.db.port, rest) == (9, ["build", "-v"])
+
+    def test_a_config_flag_before_a_short_option_has_no_path(self) -> None:
+        """``--cfg.config -v`` names no file: refused as the bare flag is (BUG-368)."""
+        with pytest.raises(ConfargError, match=re.escape("Missing file path after --cfg.config")):
+            _known(["--cfg.config", "-v"])
 
     def test_argv_defaults_to_sys_argv(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """As on ``load()``, read at call time."""

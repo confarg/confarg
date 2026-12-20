@@ -56,11 +56,13 @@ For a *foreground* one, tweaked run by run, use an [adapter](https://confarg.git
 
 - Every flag of confarg's lives under the prefix, `--cfg.<field>`, and the prefix is required.
   Nothing tells your parser about confarg's flags, so nothing else would stop a field named `verbose` from reading your own `--verbose`.
+  A prefix is one or more identifiers joined by dots, `cfg` or `app.db`; any other raises a `ValueError`.
 - A flag under the prefix is read by `confarg.load()`'s rules, and refused in its words: `--cfg.db.prot 1` is an unknown field, not a token handed back.
 - Everything else comes back, as typed: your positionals, your options and their values, a `--name=value` token unsplit.
-- A list takes every token up to the next `--flag`, and so does `--cfg.config`.
+- A list takes every token up to the next `--flag` or short option (`-v`, a `-` then a letter, that is no number like `-inf`), and so does `--cfg.config`.
   `--cfg.tags a b build` gives `build` to `tags`, and `--cfg.config prod.yaml build` loads `build` as a second configuration file.
-  Write such a flag after your positionals (`myapp build --cfg.config prod.yaml`), or end it with `--`.
+  Write such a flag after your positionals (`myapp build --cfg.config prod.yaml -v`), or end it with `--`.
+  An item that starts with a `-` and a letter needs the `=` form, one item per flag: `--cfg.tags=-O2 --cfg.tags+=-Wall`.
 - A bare `--` ends the reading.
   It comes back with everything after it, so that your parser still sees it: `--cfg.tags a -- -x.txt` hands back `['--', '-x.txt']`.
 - An option of yours whose value looks like a confarg flag needs the `=` form.

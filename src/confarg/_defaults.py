@@ -221,8 +221,10 @@ class MergeOptions(_SourceOptions, total=False):
     cli_prefix: str | None
     """Namespace that all CLI flags live under, addressed as ``--<prefix>.<field>``.
 
-    With one set, a flag that lacks it is rejected. It is also the only way to address a
-    non-struct (scalar) target from the CLI, as ``--<prefix> VALUE``.
+    One or more identifiers joined by dots, as a field's path is (``"cfg"``, ``"app.db"``);
+    any other prefix raises :class:`ValueError`. With one set, a flag that lacks it is
+    rejected. It is also the only way to address a non-struct (scalar) target from the CLI,
+    as ``--<prefix> VALUE``.
 
     Defaults to the prefix the flags were registered under: none for :func:`confarg.merge`
     and :func:`confarg.load`, and the one passed to ``populate_*`` for a CLI adapter, which
@@ -277,12 +279,40 @@ def _is_merge_option(key: str) -> bool:
     return key in MergeOptions.__optional_keys__
 
 
+def _check_cli_prefix(caller: str, cli_prefix: str | None) -> None:
+    """Refuse a *cli_prefix* a dotted segment of which is no identifier led by a letter or ``_``; ``""`` is none.
+
+    A flag is ``--`` then a letter or ``_`` (:func:`~confarg._parse_cli._looks_like_flag`), and
+    its path segments are identifiers, so under any other prefix no flag a user writes is
+    confarg's: vanilla would refuse each one, and an entry reading beside a host would hand
+    each one back. ``str.isidentifier`` alone admits a non-letter start, ``℘``.
+
+    Raises:
+        ValueError: If *cli_prefix* is malformed.
+
+    Dev Notes:
+        docs-dev/architecture/cli-parsing/cli-prefix.md#a-prefix-is-dotted-identifiers
+    """
+    if cli_prefix and not all(_prefix_segment(segment) for segment in cli_prefix.split(".")):
+        msg = (
+            f"{caller}() got cli_prefix={cli_prefix!r}: a prefix is one or more identifiers joined by dots,"
+            f" as a field's path is (cli_prefix='cfg' gives --cfg.<field>)"
+        )
+        raise ValueError(msg)
+
+
+def _prefix_segment(segment: str) -> bool:
+    """Return whether *segment* can be one dotted segment of a prefix: an identifier led by a letter or ``_``."""
+    return segment.isidentifier() and (segment[0].isalpha() or segment[0] == "_")
+
+
 def _resolve_options(caller: str, opts: Mapping[str, Any]) -> _Options:
     """Return the *opts* a public function *caller* received, with every default applied.
 
     ``argv`` and ``env`` are read from :mod:`sys` and :mod:`os` here, at call time. A key
     :class:`MergeOptions` does not declare raises the :class:`TypeError` Python raises for
-    an unexpected keyword argument, which a ``**opts`` signature does not raise itself.
+    an unexpected keyword argument, which a ``**opts`` signature does not raise itself, and
+    a malformed ``cli_prefix`` a :class:`ValueError` (:func:`_check_cli_prefix`).
 
     Dev Notes:
         docs-dev/architecture/pipeline/api-seams.md#one-option-set
@@ -291,6 +321,7 @@ def _resolve_options(caller: str, opts: Mapping[str, Any]) -> _Options:
         if not _is_merge_option(key):
             msg = f"{caller}() got an unexpected keyword argument {key!r}"
             raise TypeError(msg)
+    _check_cli_prefix(caller, opts.get("cli_prefix"))
     argv = opts.get("argv")
     env = opts.get("env")
     given: dict[str, Any] = {

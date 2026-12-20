@@ -20,6 +20,16 @@ A struct root (dataclass, plain class, a registered leaf included), or a union o
 Nothing about `--<prefix> VALUE` names a field, and a value consumed for the empty path would be silently dropped; vanilla's `UnknownArgumentError` is the refusal the five front-ends share.
 A registered leaf as the root keeps its flat tagged spelling (`--<prefix>.class uuid.UUID --<prefix>.hex …`), the one [a registered leaf is opted back in with](../design-decisions/an-explicit-tag-opts-a-leaf-back-in.md#an-explicit-tag-opts-a-leaf-back-in).
 
+## A prefix is dotted identifiers
+
+A prefix is one or more identifiers joined by dots, as a field's path is: `cfg` and `app.db` are prefixes, `cfg.`, `a..b`, `-cfg`, `1x`, `my-app` and `app*` are not, and every entry refuses one with a `ValueError` naming it, at the call, whatever argv holds (`_defaults._check_cli_prefix`, asked by `_resolve_options`, which `load`, `merge`, `load_known`, `merge_known` and every adapter's `populate_*` and `merge_*` resolve their options through).
+Under any other prefix no flag a user writes is confarg's, or only one spelled oddly (`--cfg..port`): vanilla refuses `--1x.port` as a positional, an adapter's host binds a flag vanilla's loop then cannot find, and `load_known()` hands every flag back, the override lost without a word.
+`""` and `None` stay "no prefix" on the entries that allow none.
+argparse refuses a malformed option string at `add_argument`, before any argv, and pydantic-settings' `cli_prefix` must be a valid identifier with dots: the same rule, for the same reason.
+
+Rejected: identifier words joined by inner hyphens, so that `my-app` stays a prefix.
+No field is spelled with a hyphen, the prefix would be the one place a flag carries one, and a trailing hyphen would make the bare `--cfg-` read as the delete suffix on the root.
+
 ## The bare prefix names the root
 
 The bare `--<prefix>` and the bare `<PREFIX>` variable both name the root, and every mistake made with them is told that it is about the root, in one text per cause that both channels share (`exceptions._bare_value_on_a_struct_root`, `exceptions._merge_suffix_on_the_root`): the CLI refuses with it, and the environment warns with it, as it warns wherever the CLI refuses.
