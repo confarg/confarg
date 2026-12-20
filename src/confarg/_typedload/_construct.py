@@ -32,6 +32,7 @@ from confarg._cast import cast_name_for_type, holds_the_cast, type_for_cast_name
 from confarg._conformance import class_conforms, instance_conforms, is_protocol, stub_constructor
 from confarg._dictexpr._expressions import contains_expression
 from confarg._import import dotted_name, script_twin
+from confarg._listops import _copied_if_changed
 from confarg._merge import (
     MERGE_OP_KEYS,
     ListOp,
@@ -487,7 +488,7 @@ def _construct_any(data: Any, path: FieldPath) -> Any:
         return data if unchanged else held
     if isinstance(data, list):
         items = [construct(Any, v, path=(*path, i)) for i, v in enumerate(data)]
-        return data if all(h is v for h, v in zip(items, data, strict=True)) else items
+        return _copied_if_changed(data, items)
     return _held_by_any(data)
 
 

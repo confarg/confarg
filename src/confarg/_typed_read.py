@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from confarg import _defaults
 from confarg._callable import _COMPUTATION_OPENERS
+from confarg._listops import _copied_if_changed
 from confarg._merge import ListOp, _is_pin_dict
 from confarg._naming import class_named
 from confarg._typed_merge import TypedAt, merge_root
@@ -84,10 +85,10 @@ def _walk(
         if (replaced := whole(at, value)) is not _ENTER:
             return replaced
         items = {k: _walk(at.child(k, value, None), v, (*path, str(k)), leaf, whole) for k, v in value.items()}
-        return value if all(items[k] is v for k, v in value.items()) else items
+        return _copied_if_changed(value, items)
     if isinstance(value, list):
         elements = [_walk(at.child(str(i), value, None), v, (*path, i), leaf, whole) for i, v in enumerate(value)]
-        return value if all(a is b for a, b in zip(elements, value, strict=True)) else elements
+        return _copied_if_changed(value, elements)
     return leaf(at.tp, value, path) if isinstance(at, TypedAt) else value
 
 

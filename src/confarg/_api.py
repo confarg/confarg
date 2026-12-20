@@ -20,6 +20,7 @@ from confarg._defaults import KnownOptions, MergeOptions, _Options, _resolve_opt
 from confarg._depth import Copies, refuse_overflow
 from confarg._dictexpr._expressions import escape_data, resolve_expressions, unescape_data
 from confarg._files import Reads, _dump_file, _native_types_of
+from confarg._listops import _copied_if_changed
 from confarg._merge import ListOp, MergeDict
 from confarg._parse_cli import (
     _config_pairs_in,
@@ -258,7 +259,7 @@ def _strip_locals_node(node: Any, target: Any, states: list[_WalkState], depth: 
             _strip_locals_node(v, target, _step_states(states, str(i), depth, None), depth + 1)
             for i, v in enumerate(node)
         ]
-        return node if all(a is b for a, b in zip(stripped, node, strict=True)) else stripped
+        return _copied_if_changed(node, stripped)
     if not isinstance(node, dict):
         return node
     drop = {key for key in _locals_keys_reached(states, target, depth=depth) if key in node}
@@ -270,9 +271,7 @@ def _strip_locals_node(node: Any, target: Any, states: list[_WalkState], depth: 
         for k, v in node.items()
         if k not in drop
     }
-    if not drop and all(kept[k] is v for k, v in node.items()):
-        return node
-    return kept
+    return _copied_if_changed(node, kept)
 
 
 @overload

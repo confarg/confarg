@@ -73,15 +73,16 @@ The suite, the differential suite and the console blocks stay green after it, an
 8. REF-157 and REF-158: the file walk carries what passes between documents in one value, with a node's position in its document passed beside it, and one mapper over a configuration's strings serves every reference rewrite.
    The position stays an argument: [a value built per node doubles the work an include bomb costs](../../architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#rejected).
    116 lines.
-9. REF-159 and REF-98: one function says which struct a tag binds, the walks that copy only on change collapse, and a decorator replaces the cached introspection triples.
-   32 to 47 lines.
+9. REF-159 and REF-98: one function says which struct a tag builds where a type is expected, the walks that copy only on change share one test, and a decorator replaces the cached introspection triples.
+   The walks keep their own descent: [they differ in what each child is handed](../../architecture/design-decisions/look-alike-code-that-behaves-differently-stays-apart.md#look-alike-code-that-behaves-differently-stays-apart).
+   6 lines.
 10. REF-10: a sweep driven by coverage, once the restructuring has landed.
     Up to a few hundred lines.
 
 Steps 1 and 2 come first because they set the shape the later walks follow.
 Step 7 needs step 6.
 The sweep comes last because every earlier step moves its input.
-Before the sweep, the steps add up to 721 to 736 lines.
+Before the sweep, the steps add up to 695 lines.
 
 ## Rejected
 

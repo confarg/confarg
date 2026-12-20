@@ -133,7 +133,7 @@ Every name of the code the table spells is checked against `src/confarg` by `uv 
 | "how many positional tokens, of which types?" | `_types._fixed_seq_types` |
 | "is this variant sequence-shaped?" | `_types._is_seq_variant` |
 | "which class does a class tag name?" | `_callable._import_class_by_path` — for every class tag and a `type` / `type[X]` field's text; text only, a path naming nothing a `TypeCoercionError`, a module that fails a `SymbolImportError` ([types](types/dotted-imports.md#a-tag-is-a-dotted-path)) |
-| "which struct does a class tag name, if any?" | `_naming._tag_named_struct` — the default layer choosing whose defaults lie below a tagged node |
+| "which struct does a class tag build where a type is expected, if any?" | `_naming._tag_bindings` — the default layer choosing whose defaults lie below a tagged node, and the typing of a tagged node's keys; a union's key typing (`named_variant`) asks `class_named` itself, as a class no variant takes falls to the variant that reads specs |
 | "which flat tagged-leaf flags (`--<leaf>.class`, `--<leaf>.<param>`) does argv spell?" | `cli._build._collect_leaf_tag_argv_specs`, accepting exactly what `_parse_cli._resolve_field_type` accepts |
 | "is this segment the class key, reached by the walk's fallback?" | `_parse_cli._names_class_key_by_fallback` — the walk asked with and without its tag rule |
 | "does the walk answer this struct member from the subclasses?" | `_types._answered_by_subclasses` — only a name the struct does not declare; a declared field keeps its own annotation however a subclass overrides it. `_types._struct_member_type` composes it with the subclasses' answer, and `_types._base_declares_path` is its form for a flag's path |

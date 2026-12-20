@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 from confarg import _defaults
 from confarg._depth import Copies, positions_below
-from confarg._listops import ListOp, MergeDict, _holds_list_ops, _list_index
+from confarg._listops import ListOp, MergeDict, _copied_if_changed, _holds_list_ops, _list_index
 from confarg.exceptions import (
     CircularReferenceError,
     ConfargError,
@@ -172,10 +172,10 @@ def _map_text(data: Any, rewrite: Callable[[str, _Path], str], path: _Path = ())
     """
     if isinstance(data, dict):
         mapped = {k: _map_text(v, rewrite, (*path, k)) for k, v in data.items()}
-        return data if all(mapped[k] is v for k, v in data.items()) else mapped
+        return _copied_if_changed(data, mapped)
     if isinstance(data, list):
         items = [_map_text(v, rewrite, (*path, i)) for i, v in enumerate(data)]
-        return data if all(a is b for a, b in zip(items, data, strict=True)) else items
+        return _copied_if_changed(data, items)
     return rewrite(data, path) if isinstance(data, str) else data
 
 

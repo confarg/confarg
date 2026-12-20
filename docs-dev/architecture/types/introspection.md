@@ -145,6 +145,7 @@ What is never cached, and why:
 - An annotation that does not resolve.
   A plain class's or a namedtuple's annotation that `get_type_hints` cannot resolve reads as `Any`, but that answer is not cached: a forward reference to a name the module defines later resolves on a later call.
   A dataclass's unresolvable annotation raises, and an exception is never cached.
+  `_types._cached_once_resolved` caches a reader of annotations per class and answers its fallback, uncached, where one does not resolve.
   pydantic does the same with a model whose forward references are not yet defined: it stays incomplete, and is rebuilt on use rather than frozen with the missing type.
 - Nothing that reads `__subclasses__()`.
   `_struct_subclasses`, and everything that answers through it, reads the subclass tree on every call.

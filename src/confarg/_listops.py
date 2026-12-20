@@ -76,6 +76,19 @@ MERGE_OP_KEYS: dict[str, ListOp] = {op.value: op for op in ListOp}
 _LIST_OPS: frozenset[ListOp] = frozenset(ListOp)
 
 
+def _copied_if_changed(original: Any, rebuilt: Any) -> Any:
+    """Return *original*, a dict or a list, when *rebuilt* holds the very same values, else *rebuilt*.
+
+    The one test of the walks that copy a node only where something below it changed, so an
+    untouched node stays shared.
+    """
+    if isinstance(original, dict):
+        same = original.keys() == rebuilt.keys() and all(rebuilt[k] is v for k, v in original.items())
+    else:
+        same = len(original) == len(rebuilt) and all(a is b for a, b in zip(original, rebuilt, strict=True))
+    return original if same else rebuilt
+
+
 def _holds_list_ops(node: Any) -> bool:
     """Return whether *node* is a dict holding a pending list op, which only the list it makes means anything as.
 
