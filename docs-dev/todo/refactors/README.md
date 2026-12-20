@@ -21,9 +21,8 @@ Working on refactoring should never modify tests, unless the ticket is about ref
 | [REF-27 — Tests of the neutral flag model still live under `tests/cli/argparse/`](REF-27-neutral-flag-tests-under-argparse.md) | trivial |  | M | low | none |
 | [REF-108 — The library steers by process-wide warning filters](REF-108-the-library-steers-by-process-wide-warning-filters.md) | trivial |  | M | medium | behavior |
 | [REF-155 — The argv lexing helpers move to a leaf module](REF-155-the-argv-lexing-helpers-move-to-a-leaf-module.md) | trivial |  | M | low | none |
-| [REF-152 — The other walks handle namedtuples and fixed tuples apart](REF-152-the-other-walks-pair-namedtuples-and-fixed-tuples.md) | trivial |  | L | medium | none |
 | [REF-153 — Message factories with a single call site](REF-153-single-call-site-message-factories.md) | trivial |  | L | low | none |
-| [REF-10 — Sweep for code obsoleted by past refactors](REF-10-sweep-obsoleted-code.md) | trivial | REF-98, REF-152, REF-153, REF-154, REF-156, REF-157, REF-158, REF-159 | M | high | none |
+| [REF-10 — Sweep for code obsoleted by past refactors](REF-10-sweep-obsoleted-code.md) | trivial | REF-98, REF-153, REF-154, REF-156, REF-157, REF-158, REF-159 | M | high | none |
 | [REF-156 — Argv scans, flag placement and env writers repeat themselves](REF-156-argv-scans-placement-and-shared-writers.md) | trivial | REF-155 | M | low | none |
 
 <!-- tickets:end -->

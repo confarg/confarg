@@ -58,7 +58,7 @@ The suite, the differential suite and the console blocks stay green after it, an
    The prototype's diff is this step.
    133 lines.
 3. REF-152: bring the same patterns to the other walks that handle namedtuples and fixed tuples apart.
-   An estimate of 150 to 300 lines, to be measured module by module.
+   Measured at none: the walks that read positions already share `_fixed_position`, and the two pairs left, serialization and the CLI's static flags, produce different output for each kind.
 4. REF-153: inline the message factories that have a single call site, then fold the family of construction refusals into a few builders.
    About 200 lines.
 5. REF-154: the three formats share one refusal of a key written twice.
@@ -77,7 +77,7 @@ The suite, the differential suite and the console blocks stay green after it, an
 Steps 1 and 2 come first because they set the shape the later walks follow.
 Step 7 needs step 6.
 The sweep comes last because every earlier step moves its input.
-Before the sweep, the steps add up to 775 to 995 lines.
+Before the sweep, the steps add up to 625 to 695 lines.
 
 ## Rejected
 
