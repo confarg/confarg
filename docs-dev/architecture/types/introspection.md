@@ -200,7 +200,7 @@ Under a Protocol the class must implement it rather than subclass it (`_conforma
 
 Every site deciding which struct a tag builds asks it: construction, the default layer, the type walk, the subclass scan and the dump of a subclass.
 
-A union holding one generic parameterized apiece (`Box[int] | Box[str]`) takes a tag naming the class once per binding: construction builds the first that takes the value, in declaration order (`_construct_bound_tag`), the type walk types the keys by the first, and the default layer lays nothing below, since no binding is certain.
+A union holding one generic parameterized apiece (`Box[int] | Box[str]`) takes a tag naming the class once per binding: construction builds the first that takes the value, in declaration order (`_build_tagged`), the type walk types the keys by the first, and the default layer lays nothing below, since no binding is certain.
 Untagged, the variants are told apart by the value as any two struct variants are, and a value both take is ambiguous ([limitations](../limitations.md#subclasses)).
 
 ## A descriptor-typed field takes what its `__set__` takes

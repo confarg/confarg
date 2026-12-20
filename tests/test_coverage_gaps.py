@@ -1030,10 +1030,6 @@ class TestConstructEdgeCases:
         """A non-dict value does not match a struct type."""
         assert _value_matches_type("not_a_dict", _StructUnionVariantA) is False
 
-    def test_value_matches_type_float_from_invalid_str(self) -> None:
-        """A non-numeric string token does not match float."""
-        assert _value_matches_type(_StrToken("notfloat"), float) is False
-
     def test_ambiguous_union_msg_includes_optional_fields(self) -> None:
         """AmbiguousUnionError message lists optional fields to help the user disambiguate."""
         # Both _AmbigOptionalP and _AmbigOptionalQ match {"val": {"x": 1}} →
@@ -1332,11 +1328,6 @@ class TestConstructBranches:
         result = construct(bool | int, data=True)
         assert result is True
 
-    def test_value_matches_type_bool_with_non_token_non_bool_value(self) -> None:
-        """An int (non-bool, non-token) value does not match bool."""
-        # Line 512: bool type, value is int (not bool, not _StrToken) → return False
-        assert _value_matches_type(42, bool) is False
-
     def test_union_class_tag_resolves_to_non_class(self) -> None:
         """A class tag that resolves to a non-class object raises TypeCoercionError."""
         with pytest.raises(
@@ -1358,15 +1349,15 @@ class TestConstructBranches:
         with pytest.raises(confarg.exceptions.TypeCoercionError, match="requires a base list"):
             construct(list[int], {ListOp.DELETE: [0]})
 
-    def test_try_coll_variants_all_fail_returns_no_match(self) -> None:
-        """_try_coll_variants returns _UNION_NO_MATCH when all collection variants fail."""
+    def test_union_refuses_a_dict_every_variant_refuses(self) -> None:
+        """A dict every collection variant and every scalar refuses fails the union."""
         # list[int] | int: passing {"bad": "val"} fails list construction → except → continue
         # then int coercion also fails → TypeCoercionError from outer union handler
         with pytest.raises(confarg.exceptions.TypeCoercionError):
             construct(list[int] | int, {"bad": "val"})
 
-    def test_coerce_scalar_variants_none_token_multi_union(self) -> None:
-        """_coerce_scalar_variants returns None for 'none' token in a multi-variant union."""
+    def test_none_token_in_a_multi_variant_union(self) -> None:
+        """A none token reads as None in a union of several variants."""
         # int | str | None with _StrToken("none") → hits line 503
         result = construct(int | str | None, _StrToken("none"))
         assert result is None

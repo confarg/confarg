@@ -100,13 +100,27 @@ class WithStrOrIntPair:
     v: str | tuple[int, int] = "unset"
 
 
+class PairAndInt(NamedTuple):
+    """A namedtuple holding a fixed tuple."""
+
+    x: tuple[int, int]
+    y: int
+
+
+@dataclass
+class WithNestedPair:
+    """A dataclass with a namedtuple holding a fixed tuple."""
+
+    pt: PairAndInt
+
+
 # ---------------------------------------------------------------------------
 # Construction tests
 # ---------------------------------------------------------------------------
 
 
 class TestConstruct:
-    """Unit tests for _construct_namedtuple."""
+    """Unit tests for building a namedtuple."""
 
     def test_from_list(self) -> None:
         """List input constructs namedtuple by position."""
@@ -572,6 +586,18 @@ class TestConfigFiles:
             confarg.load(WithPoint, argv=[], files=files, env={})
         with pytest.raises(TypeCoercionError, match="dict keys must be integer indices"):
             confarg.load(WithIntPair, argv=[], files=files, env={})
+
+    def test_a_patch_key_naming_no_field_is_refused_before_its_values_merge(self, tmp_path) -> None:
+        """A patch over an earlier file's list is refused at the namedtuple for a key naming no field (REF-151).
+
+        Its other position also holds a list delete the merge refuses at ``pt.x``: the keys
+        are read before any value is laid over the base, as a fixed tuple reads its indices.
+        """
+        (tmp_path / "a.yaml").write_text("pt: [[1, 2], 3]\n")
+        (tmp_path / "b.yaml").write_text("pt:\n  bogus: 5\n  x: {__delete__: [0]}\n")
+        files = [str(tmp_path / "a.yaml"), str(tmp_path / "b.yaml")]
+        with pytest.raises(TypeCoercionError, match=r"\['bogus'\].* at 'pt'\."):
+            confarg.load(WithNestedPair, argv=[], files=files, env={})
 
     def test_list_form_toml(self, tmp_path) -> None:
         """TOML: pair = [13, 42] constructs a namedtuple."""

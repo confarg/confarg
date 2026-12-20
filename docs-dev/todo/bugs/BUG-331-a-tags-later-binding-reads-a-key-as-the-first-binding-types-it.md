@@ -32,7 +32,7 @@ So neither A nor B makes a reference read the built value in every case: case 3 
 
 Precedent, run: jsonargparse 4.53 tries each member of `Union[Box2[bool], Box2[int]]` on the whole value, and builds `Box2(1, 7)` from `--x jmod.Box2 --x.item 1 --x.other 7` and from `{"class_path": "jmod.Box2", "init_args": {"item": "1", "other": "7"}}` alike.
 
-Origin: latent since FEAT-13, which let a tag pick among one generic class's bindings by the value (`_construct_bound_tag`) and had the naming walk type the keys by the first binding, "as construction tries it first"; the walk's eager coercion, a cast's admission by the branch the walk reaches (BUG-214) and the reader's typed step all read that one binding.
+Origin: latent since FEAT-13, which let a tag pick among one generic class's bindings by the value (`_build_tagged`) and had the naming walk type the keys by the first binding, "as construction tries it first"; the walk's eager coercion, a cast's admission by the branch the walk reaches (BUG-214) and the reader's typed step all read that one binding.
 [The limitations](../../architecture/limitations.md#subclasses) record the token half (`Box[str]` cannot be given the token `3` on argv) as a boundary, not the casts or the reference.
 
 ```python

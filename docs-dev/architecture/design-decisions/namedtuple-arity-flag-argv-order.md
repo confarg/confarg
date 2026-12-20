@@ -10,7 +10,8 @@ The adapters' CLI channel is the same sequential scan over the same argv ([CLI a
 
 ## build() reconciles the positions with the patch
 
-`_typedload._construct._lay_patch_over_positions` is the one place a namedtuple's positional base meets a patch, whichever channel wrote them: it keys the `__base__` list by field name and lays each patch key at the field whose position it names, a name and an index alike (`_types._fixed_position`), each value refining what the base holds at its position through `_merge._merge_existing_value`.
+`_typedload._construct._patched_positions` is the one place a fixed-length sequence's positional base meets a patch, a namedtuple's and a fixed tuple's alike, whichever channel wrote them: it lays each patch key at the position it names, a name and an index alike (`_types._fixed_position`), each value refining what the base holds at its position through `_merge._merge_existing_value`.
+Every key is read before any value is laid, so a key naming no field is refused before a value the merge refuses.
 That is `Pt(*base)._replace(**patch)`, the stdlib's own spelling of the same operation.
 A patch mixing names and indices builds, two spellings of one position resolving in the patch's order ([a position is one key](namedtuple-is-a-fixed-length-sequence.md#a-position-is-one-key-whatever-spells-it)).
 

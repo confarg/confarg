@@ -11,13 +11,11 @@ risk: medium
 impact: none
 severity: trivial
 needs_design: true  # the saving is estimated, not measured: each module is sized before it is changed
-blocked_by:
-  - REF-151
 ---
 
 # REF-152 — The other walks handle namedtuples and fixed tuples apart
 
-After REF-151, construction builds both fixed-length kinds with one walk and tries union variants as a table of rungs.
+Construction builds both fixed-length kinds with one walk (`_construct._construct_fixed`) and tries union variants as a table of rungs.
 Five other places also walk the two kinds with separate code: default layering, typed merge, serialization, the CLI's static flag walk and naming.
 Bring the same two patterns to each of them, one module per revision, and measure each one with `footprint.py` before changing it.
 The estimate for all five is 150 to 300 code lines.

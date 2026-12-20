@@ -8,7 +8,6 @@ impact: none
 severity: trivial
 blocked_by:  # the sweep runs last: every restructuring step moves its input
   - REF-98
-  - REF-151
   - REF-152
   - REF-153
   - REF-154
@@ -24,7 +23,7 @@ Helpers, branches and parameters kept alive by a single caller that a later refa
 Worth one deliberate pass with coverage data rather than opportunistic deletions.
 
 "One caller" is not the signal.
-202 of the 390 private functions in `src/` are referenced once, and sampling them — `_construct_namedtuple`, `_specs_for_field`, `_resolve_fn_spec` — shows deliberate decomposition of long functions and dispatch-table entries, not dead weight.
+202 of the 390 private functions in `src/` are referenced once, and sampling them — `_patched_positions`, `_specs_for_field`, `_resolve_fn_spec` — shows deliberate decomposition of long functions and dispatch-table entries, not dead weight.
 Inlining them would make the code worse.
 Score candidates by reachability instead, which is what the audit of 2026-09-24 did.
 Its zero-caller helpers (`_types._is_collection`, `_types._callable_return_type`) and its unreachable evaluator branches in `_dictexpr` went with REF-52, and the argparse adapter's ignored parameter and test-only path with its completion walk (BUG-359).

@@ -1,6 +1,6 @@
 # Look-alike code that behaves differently stays apart
 
-A collapse is worth making when the copies are the same code: one loop written three times (`_construct._first_constructible`), one filter spelled four ways (`_callable._fillable_params`).
+A collapse is worth making when the copies are the same code: one loop written three times (`_construct._first_that_builds`), one filter spelled four ways (`_callable._fillable_params`).
 It is declined when the copies only share a shape, and the one function replacing them would have to take every difference between them as a parameter.
 The differences are then still all there, but they move out of the code, where a reader sees them, into a table or a flag, where a reader has to work them out.
 Two collapses are declined on that ground (REF-52):

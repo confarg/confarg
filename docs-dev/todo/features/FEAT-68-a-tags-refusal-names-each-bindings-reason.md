@@ -1,7 +1,7 @@
 ---
 filed: 2026-11-12
 where:
-  - src/confarg/_typedload/_construct.py::_construct_bound_tag  # the last binding refuses as itself
+  - src/confarg/_typedload/_construct.py::_build_tagged  # the last binding refuses as itself
   - src/confarg/exceptions.py::_variant_reason  # the reasons a union's refusal gives, one per variant
 effort: M  # the format exists; the work is a refusal per binding and its tests
 risk: medium  # a message only, but the bindings' refusals mix paths and kinds
@@ -15,7 +15,7 @@ A tag naming a class that several variants bind apart, `Box[float] | Box[int]` w
 `Box[float]`'s refusal is dropped, so the message names a type the user may not have meant the field to have, and says nothing of the binding tried first.
 BUG-300, once it lands, extends the walk to bindings of two classes (`Both` under `Src[float] | Snk[int]`), where the class the message names is not one the field declares.
 
-A union's own refusal already names each variant's reason on a line of its own ([a union refusal names each variant's reason](../../architecture/types/construction.md#a-union-refusal-names-each-variants-reason), FEAT-46, read by `exceptions._variant_reason`); the bindings' walk (`_construct._construct_bound_tag`, through `_first_that_builds`) collects the refusals and drops all but the last.
+A union's own refusal already names each variant's reason on a line of its own ([a union refusal names each variant's reason](../../architecture/types/construction.md#a-union-refusal-names-each-variants-reason), FEAT-46, read by `exceptions._variant_reason`); the bindings' walk (`_construct._build_tagged`, through `_first_that_builds`) collects the refusals and drops all but the last.
 The refusal could keep that format, naming each binding by `_types._spell_type`:
 
 ```text
