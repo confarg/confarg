@@ -1510,8 +1510,8 @@ class _ParseCtx:
     #: Where the merge stands at the root of the real target, whose whole value the bare flag writes.
     root_at: MergeAt = field(default_factory=MergeAt)
     data: MergeDict = field(default_factory=dict)
-    multi_tokens: dict[tuple[str, ...], list[str]] = field(default_factory=dict)
-    """Tokens every plain multi-token occurrence contributed, keyed by field path.
+    multi_tokens: dict[tuple[Any, ...], list[str]] = field(default_factory=dict)
+    """Tokens every plain multi-token occurrence contributed, keyed by the node they are written to (:meth:`place`).
 
     Repeating such a flag is a second spelling of listing its tokens in one go, so the
     accumulated list — not the newest occurrence alone — is what gets shaped into the
@@ -1520,8 +1520,8 @@ class _ParseCtx:
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
-    refused_runs: dict[tuple[str, ...], ConfargError] = field(default_factory=dict)
-    """The refusal of each run whose one token was refused as a whole value, keyed by field path.
+    refused_runs: dict[tuple[Any, ...], ConfargError] = field(default_factory=dict)
+    """The refusal of each run whose one token was refused as a whole value, keyed by the node (:meth:`place`).
 
     A later occurrence of its flag makes that token an item, so the refusal waits for the
     end of argv, where it is raised if the run never grew (:meth:`write_run`).
@@ -1565,15 +1565,23 @@ class _ParseCtx:
         Dev Notes:
             docs-dev/architecture/cli-parsing/token-consumption.md#a-json-led-value-is-read-by-its-type
         """
-        self.refused_runs.pop(tuple(path), None)
+        place = self.place(path)
+        self.refused_runs.pop(place, None)
         try:
             value = shape()
         except ConfargError as e:
             if len(tokens) != 1:
                 raise
-            self.refused_runs[tuple(path)] = e
+            self.refused_runs[place] = e
             return
         self.write(path, value)
+
+    def place(self, path: list[str]) -> tuple[Any, ...]:
+        """Return the node a write at *path* reaches, the same for every spelling of it (:func:`~confarg._merge._peek`).
+
+        The empty path is the root's own value.
+        """
+        return _peek(self.data, path, self.at).place if path else ()
 
     def naming(self, prefix: tuple[str, ...]) -> Any:
         """Return what the node at *prefix* names for the flag being typed (:data:`NamingView`).
@@ -1609,7 +1617,7 @@ def _handle_delete_token(ctx: _ParseCtx, token: str, path: list[str]) -> None:
         # A whole-field delete ends the value at this path, so a later multi-token occurrence
         # starts a new list rather than extending the one the delete just discarded. An index
         # delete is a patch within the list and leaves the accumulation alone.
-        _forget_tokens_below(ctx, path)
+        _forget_tokens_below(ctx, ctx.place(path))
         ctx.write(path, DICT_DELETE)
 
 
@@ -1909,7 +1917,7 @@ def _handle_force_cast(  # noqa: PLR0913, PLR0917  # cast_name is a necessary di
     the value at *path*, so it ends the runs multi-token flags accumulated at or below it.
     """
     _require_value(args, i, token, _json_usage if cast_name == JSON_CAST_NAME else _value_usage)
-    _forget_tokens_below(ctx, path)
+    _forget_tokens_below(ctx, ctx.place(path))
     ctx.write(path, resolve_forced_value(cast_name, args[i], flag=token, at=path))
     return i + 1
 
@@ -1992,7 +2000,7 @@ def _consume_multi_tokens(ctx: _ParseCtx, i: int, path: list[str]) -> tuple[list
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
     """
-    tokens = ctx.multi_tokens.setdefault(tuple(path), [])
+    tokens = ctx.multi_tokens.setdefault(ctx.place(path), [])
     run, i = _value_run(ctx.argv, i, ctx.ends_run)
     tokens.extend(run)
     return tokens, i
@@ -2133,7 +2141,7 @@ def _open_callable_shorthand(
             _set_nested(data, path[:n], promote_bare_spec(existing))
 
 
-def _restart_restated_node(data: MergeDict, path: list[str], target: Any) -> bool:
+def _restart_restated_node(data: MergeDict, path: list[str], target: Any) -> tuple[Any, ...] | None:
     """Empty the node whose opener or tag the value about to be stored at *path* restates.
 
     A node that already names what it builds (an opener's target, the class key's class:
@@ -2143,8 +2151,8 @@ def _restart_restated_node(data: MergeDict, path: list[str], target: Any) -> boo
     does an object opener (``class``, ``classfn``) written beside a computation word, which it
     reads as a field, as one dict holding both would. A whole-field delete the node carries
     stays, as it cuts the layers below off either way. The CLI and the environment loop both
-    ask it before they store a value. Returns whether it emptied the node, so the CLI loop
-    drops the tokens it accumulated below it too.
+    ask it before they store a value. Returns the node it emptied (:func:`~confarg._merge._peek`),
+    so the CLI loop drops the tokens it accumulated below it too, else None.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines
@@ -2152,29 +2160,29 @@ def _restart_restated_node(data: MergeDict, path: list[str], target: Any) -> boo
     from confarg._typed_merge import merge_root  # noqa: PLC0415  # import cycle: it walks types with this module
 
     if not path:
-        return False
-    node, at = _peek(data, path[:-1], merge_root(target))
+        return None
+    node, at, place = _peek(data, path[:-1], merge_root(target))
     # A key naming a target ("" stands for whatever is written) restates a node naming one.
     key = path[-1]
     if not isinstance(node, dict) or not at.replaces({key: ""}) or not at.replaces(node):
-        return False
+        return None
     # Among the openers, it restates one that still competes beside it: an object opener
     # takes a computation word as a field, whichever was written first.
     after = _competing_openers({**node, key: ""})
     if names_an_opener(key) and (key not in after or not set(_competing_openers(node)) & set(after)):
-        return False
+        return None
     kept: MergeDict = {ListOp.BASE: DICT_DELETE} if node.get(ListOp.BASE) is DICT_DELETE else {}
     node.clear()
     node.update(kept)
-    return True
+    return place
 
 
-def _forget_tokens_below(ctx: _ParseCtx, node: list[str]) -> None:
-    """Drop the tokens multi-token flags accumulated at or below *node*, which a restart emptied.
+def _forget_tokens_below(ctx: _ParseCtx, node: tuple[Any, ...]) -> None:
+    """Drop the tokens multi-token flags accumulated at or below *node* (:meth:`_ParseCtx.place`), whose value ends.
 
     A later occurrence then starts afresh, as one in a higher layer would.
     """
-    for key in [k for k in ctx.multi_tokens if list(k[: len(node)]) == node]:
+    for key in [k for k in ctx.multi_tokens if k[: len(node)] == node]:
         del ctx.multi_tokens[key]
 
 
@@ -2279,7 +2287,7 @@ def _consume_typed_arg(
     # JSON object → dataclass / dict / callable / union-with-dc; a namedtuple's not where the
     # host bound its positions.
     if i < len(args) and not ctx.positions and _takes_whole_value(ft, args[i]):
-        _forget_tokens_below(ctx, path)
+        _forget_tokens_below(ctx, ctx.place(path))
         ctx.write(path, _read_json(args[i], ft, token, path))
         return i + 1
 
@@ -2560,8 +2568,8 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
 
         # A second opener or tag at a node names a new target, which the first one's keys
         # are not written for.
-        if _restart_restated_node(ctx.data, path, walk_target):
-            _forget_tokens_below(ctx, path[:-1])
+        if (emptied := _restart_restated_node(ctx.data, path, walk_target)) is not None:
+            _forget_tokens_below(ctx, emptied)
 
         if force_cast is not None and not path:  # root-level `--json`: inject the whole config
             bound = fence(i + 1, key, str)
