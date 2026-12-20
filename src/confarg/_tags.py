@@ -20,9 +20,8 @@ if TYPE_CHECKING:
 
 from confarg import _defaults
 from confarg._cast import decode_json
-from confarg._files import Reads, _load_file
 from confarg._import import _import_dotted, ignoring_failures
-from confarg._merge import MergeDict, _deep_merge, _set_nested
+from confarg._merge import MergeDict, _set_nested
 from confarg._naming import argv_naming, names_something, node_at
 from confarg._parse_cli import (
     _argv_named_nodes,
@@ -34,7 +33,6 @@ from confarg._parse_cli import (
     _restart_restated_node,
     _step_states,
     _takes_whole_value,
-    _value_run,
     _walk_path,
     _walk_start,
     strip_argv_prefix,
@@ -42,37 +40,6 @@ from confarg._parse_cli import (
 from confarg._typed_merge import merge_root
 from confarg._typedload._construct import tag_selects_a_class
 from confarg.exceptions import ConfargError
-
-
-def _partial_config_from_argv(argv: Sequence[str], config_flag: str) -> MergeDict:
-    """Return the merged contents of the root ``--<config_flag>`` files named in argv.
-
-    Only the root flag, not its ``--<config_flag>.<subpath>`` variants, each flag's paths the
-    run vanilla's loop reads (:func:`~confarg._parse_cli._value_run`). Missing files and
-    parse failures are ignored: callers run before the pipeline has had its say, and the real
-    error belongs to the pipeline. The scan reads with a :class:`~confarg._files.Reads` of its own, as the
-    pipeline reads the files again.
-
-    The fallback of registration and completion called with nothing below argv: a merge, and
-    an adapter's ``populate_*``, read the layers below argv through the pipeline instead
-    (:func:`~confarg._pipeline.below_argv`).
-    """
-    reads = Reads()
-    merged: MergeDict = {}
-    flag = f"--{config_flag}"
-    args = _normalize_eq_args(argv)
-    i = 0
-    while i < len(args):
-        # Both tests: the value half of `--name=--config` is an _EqValue, which equals "--config" as a
-        # str does, and only _looks_like_flag tells it is no flag.
-        if not (_looks_like_flag(args[i]) and args[i] == flag):
-            i += 1
-            continue
-        paths, i = _value_run(args, i + 1)
-        for path in paths:
-            with ignoring_failures():
-                merged = _deep_merge(merged, _load_file(path, reads=reads))
-    return merged
 
 
 def _tag_prefix(flag: str) -> str | None:
@@ -322,13 +289,12 @@ def collect_tags(
 
     argv wins over a config file for the same field path, as everywhere else, and lists every
     class it names there, by a ``--<path>.class`` or inside a whole value: any may type a flag. *below*, what
-    the layers below argv hold, stands for its ``--config`` files when given: it holds them.
+    the layers below argv hold, holds its ``--config`` files; ``None`` holds nothing.
     argv's flags are read below *cli_prefix*, which is stripped first; a flag outside it is
     the host's, and names nothing.
     """
     argv = strip_argv_prefix(argv, cli_prefix)
-    if below is None:
-        below = _partial_config_from_argv(argv, config_flag) if config_flag else {}
+    below = below or {}
     config_tags = _tags_from_config(below, target)
     argv_tags = {
         field_path: class_paths

@@ -12,6 +12,7 @@ Dev Notes:
 
 from __future__ import annotations
 
+import argparse
 import dataclasses
 import inspect
 from typing import TYPE_CHECKING
@@ -62,6 +63,14 @@ def test_registered_flags_is_the_static_then_the_dynamic_specs() -> None:
     assert flags == widened + rest
     assert [spec.name for spec in flags][: len(static)] == [spec.name for spec in static]
     assert {"tags.0", "tags+"} <= {spec.name for spec in flags}
+
+
+def test_registration_reads_each_config_file_once(tmp_path, location_reads: collections.Counter[str]) -> None:
+    """Registration reads each ``--config`` file argv names once, for the import and the walks (REF-26)."""
+    cfg = tmp_path / "cfg.toml"
+    cfg.write_text("tags = [1]\n")
+    populate_parser(_Tagged, argparse.ArgumentParser(), argv=["--config", str(cfg)])
+    assert location_reads == {str(cfg): 1}
 
 
 def test_build_dynamic_flags_reads_each_config_file_once(tmp_path, location_reads: collections.Counter[str]) -> None:

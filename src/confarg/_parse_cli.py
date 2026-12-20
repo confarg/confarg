@@ -514,8 +514,8 @@ def _names_class_key_by_fallback(target: Any, parts: list[str], named: NamingVie
     )
 
 
-def _addresses_callable_key(target: Any, parts: list[str], named: NamingView | None = None) -> bool:
-    """Return True if the dotted path names a key inside a callable spec.
+def _walk_addresses_callable_key(walk: _Walk, parts: list[str]) -> bool:
+    """Return True if *walk*, the walk of the dotted path *parts*, names a key inside a callable spec.
 
     Below a ``Callable`` field, everything is one answer, because everything below it is
     one dict the parser writes verbatim: an opener, a key of a nested target spec, an
@@ -531,11 +531,6 @@ def _addresses_callable_key(target: Any, parts: list[str], named: NamingView | N
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
     """
-    return _walk_addresses_callable_key(_walk_path(target, parts, named=named), parts)
-
-
-def _walk_addresses_callable_key(walk: _Walk, parts: list[str]) -> bool:
-    """Return :func:`_addresses_callable_key`'s answer from *walk*, the walk of *parts*."""
     return any(_is_callable(e.stone.node) or _opens_spec_subtree(e.stone, parts[k], k) for k, e in walk.edges())
 
 

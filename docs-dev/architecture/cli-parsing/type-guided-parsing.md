@@ -12,7 +12,7 @@ What the node holds is not the scan's question: a path is accepted at any depth 
 
 ## One walk, many questions
 
-Every question the parsers ask about a dotted path is a question about one walk over the target type: which type the path reaches (`_field_types`, folded by `_resolve_field_type`), whether it keys into a callable's spec (`_addresses_callable_key`), whether it is a collection patch (`_is_collection_patch_path`), whether a dict lies above it (`_is_dict_at_path`).
+Every question the parsers ask about a dotted path is a question about one walk over the target type: which type the path reaches (`_field_types`, folded by `_resolve_field_type`), whether it keys into a callable's spec (`_walk_addresses_callable_key`), whether it is a collection patch (`_is_collection_patch_path`), whether a dict lies above it (`_is_dict_at_path`).
 The walk is `_parse_cli._walk_path`, and the questions are short loops over what it returns.
 Its step is `_parse_cli._step`, taken from every state of a segment once (`_step_edges`), which a walker over data takes too, from each node to its child, carrying each state it lands on once ([locals](../locals.md#per-node-namespaces)).
 
@@ -31,7 +31,7 @@ A node naming nothing is stepped by its declared type, and below a Callable that
 Each question reads the part of the walk it needs, and states its own difference in its own lines:
 
 - `_field_types` reads the states the walk ends on, each type once, in variant order.
-- `_addresses_callable_key`: does any edge stand on a callable, or step into a typed call, before the path ends.
+- `_walk_addresses_callable_key`: does any edge stand on a callable, or step into a typed call, before the path ends.
 - `_is_collection_patch_path`: does any edge stand on a list, tuple, set or dict, or enter a namespace.
   A namedtuple stops nothing: the static walk lists its own fields and indices, so a path ending on one is no patch, but a list, a dict or a namespace below its fields is as open-ended as one below a struct's.
   Nor does a callable: past one the walk stands on nothing but `str`, every key of a spec being one and a bind key opening a `str` subtree, and a callable holds no namespace, so a stop there would change no answer.

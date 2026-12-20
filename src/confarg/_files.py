@@ -746,38 +746,6 @@ def _require_layer(value: Any, loc: str) -> MergeDict:
     return value
 
 
-def _load_raw(loc: str, seen: frozenset[str], root: MergeAt = _SHAPE, *, reads: Reads) -> MergeDict:
-    """Load a config source whose content is a document root, so a configuration layer.
-
-    A data file contributes a value rather than a layer, so it is rejected here even though
-    :func:`_load_any` can read it.
-
-    Dev Notes:
-        docs-dev/architecture/config-files/formats.md#data-files-versus-configuration-layers
-    """
-    _loader_for(loc, _LOADERS)  # a root is a layer: .csv/.tsv is unsupported here, not data
-    return _require_layer(_load_any(loc, _Walk(reads, seen=seen, root=root)), loc)
-
-
-def _load_file(loc: str | Path, root: MergeAt = _SHAPE, *, reads: Reads) -> MergeDict:
-    """Return the configuration layer at *loc*, a local path, a ``Path`` or a URL, its includes resolved.
-
-    A .toml, .yaml, .yml or .json document; a data file is a value, not a layer. *root* is
-    where the merge stands at the configuration root, so the parts of the document merge by
-    the type where they land, as layers do; *reads* is what the configuration has read, and
-    its copy budget.
-
-    Raises:
-        InvalidConfigFileError: If the format is unsupported, the source cannot be
-            read, its contents are invalid, or the value it resolves to is not a
-            dict (an empty document excepted).
-        ConfargError: If an include value is not a string or a circular include
-            is detected.
-    """
-    loc = _sources._location(loc)
-    return _load_raw(loc, frozenset({reads.identity(loc)}), root, reads=reads)
-
-
 def _nest(value: Any, subpath: str) -> Any:
     """Wrap *value* in the chain of dicts named by the dot-separated *subpath*."""
     for part in reversed(subpath.split(".")):
