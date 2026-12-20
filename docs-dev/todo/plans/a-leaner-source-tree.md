@@ -63,8 +63,10 @@ The suite, the differential suite and the console blocks stay green after it, an
    236 lines.
 5. REF-154: JSON and YAML share one refusal of a key written twice, tomllib refusing its own, and each detects the duplicate in one pass.
    12 lines.
-6. REF-155: the argv lexing and path-walk helpers move to a leaf module, which ends the import cycle through the CLI parser.
-   40 to 60 lines.
+6. REF-155: the CLI modules import the CLI parser at module level, which no cycle forbids.
+   The reader of the class a tag names moves to `_naming`, so `_tags` imports the parser at module level too, and the parser imports `_tags` inside `_parse_cli`, the one function that calls it.
+   No leaf module is made: [the argv lexing helpers stay in the CLI parser](../../architecture/design-decisions/the-argv-lexing-helpers-stay-in-the-cli-parser.md#the-argv-lexing-helpers-stay-in-the-cli-parser).
+   25 lines.
 7. REF-156: one iterator over argv flags, one placement value in the static flag walk, and writers shared between the env and CLI parsers.
    85 to 120 lines.
 8. REF-157 and REF-158: the file walk's state becomes one value, and one reference rewriter replaces five.
@@ -77,7 +79,7 @@ The suite, the differential suite and the console blocks stay green after it, an
 Steps 1 and 2 come first because they set the shape the later walks follow.
 Step 7 needs step 6.
 The sweep comes last because every earlier step moves its input.
-Before the sweep, the steps add up to 658 to 728 lines.
+Before the sweep, the steps add up to 643 to 693 lines.
 
 ## Rejected
 

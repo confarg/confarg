@@ -15,4 +15,5 @@ So a type has one shape wherever it is addressed; a site deciding apart would re
 
 `_spec.py` (the model) and `_build.py` (spec generation) live in `cli/`, beside the other modules every adapter shares; each `cli/<framework>/` holds only what speaks its framework.
 `confarg.cli` is the only export path for the four neutral names (`FlagSpec`, `FieldMeta`, `build_static_flags`, `build_dynamic_flags`), and `confarg.cli.argparse` does not alias them, so `import confarg.cli.click` leaves `confarg.cli.argparse` out of `sys.modules`.
-`_build.py` must not import argparse, and it imports `_parse_cli` inside functions: importing it at module level would create a load-time import cycle.
+`_build.py` must not import argparse.
+It imports `_parse_cli` at module level, which holds because no module outside `confarg.cli` imports `confarg.cli`.

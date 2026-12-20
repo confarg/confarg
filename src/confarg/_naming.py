@@ -39,7 +39,6 @@ from confarg._callable import (
 from confarg._dictexpr._expressions import _list_index, contains_expression
 from confarg._import import _import_dotted, ignoring_failures
 from confarg._merge import _deep_merge, _peek_nested
-from confarg._tags import class_named
 from confarg._typedload._coerce import _type_kind, _TypeKind
 from confarg._typedload._construct import (
     TagReading,
@@ -57,6 +56,32 @@ from confarg._types import (
     _union_branches,
 )
 from confarg.exceptions import ConfargError
+
+
+def class_named(path: Any) -> type | None:
+    """Return the class a dotted *path* names, or ``None`` when it names none.
+
+    The one reader of a class a configuration names by a tag or an opener before it is
+    built. ``None`` covers a value that is no string, an expression, a path naming no class,
+    and an import that fails, because every caller's response is the same: leave the value
+    where its channel put it and move on. Construction imports it again and raises the error
+    naming the path, so no caller reports the failure itself.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration
+    """
+    if not isinstance(path, str) or contains_expression(path):
+        return None
+    cls = None
+    with ignoring_failures():
+        cls = _import_dotted(path)
+    return cls if isinstance(cls, type) else None
+
+
+def _tag_named_struct(class_tag: Any) -> Any:
+    """Return the struct type a class tag names, or ``None`` when it names none (:func:`class_named`)."""
+    cls = class_named(class_tag)
+    return cls if cls is not None and _is_struct(_resolve_type(cls)) else None
 
 
 class Named(enum.Enum):
@@ -80,7 +105,7 @@ ARGUMENTS = "__confarg_arguments__"
 UNTYPED_ARGUMENTS = "__confarg_untyped_arguments__"
 
 #: What reading a class's members, a signature or its annotations may raise; the key is then untyped.
-#: An import, which runs a module's top level, is read by :func:`~confarg._tags.class_named` instead.
+#: An import, which runs a module's top level, is read by :func:`class_named` instead.
 UNREADABLE = (ConfargError, ImportError, ValueError, TypeError, NameError, AttributeError, KeyError)
 
 #: What :func:`arguments_of` holds for a target whose import fails.

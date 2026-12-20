@@ -34,10 +34,11 @@ from confarg._parse_cli import (
     _parse_cli,
     _path_unknown,
     before_separator,
+    strip_argv_prefix,
 )
 from confarg._pipeline import _merge_sources
 from confarg.cli._argv import spelled_flag_names
-from confarg.cli._prefix import in_prefix, strip_argv_prefix, strip_flat_prefix
+from confarg.cli._prefix import in_prefix, strip_flat_prefix
 from confarg.cli._sources import host_binds
 from confarg.exceptions import ConfargError
 

@@ -36,8 +36,8 @@ from confarg._merge import (
     _merge_existing_value,
     _replace_base,
 )
+from confarg._naming import _tag_named_struct
 from confarg._parse_cli import _locals_keys
-from confarg._tags import _tag_named_struct
 from confarg._typed_merge import TypedAt, merge_at, merge_root
 from confarg._typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
 from confarg._typedload._construct import _UNSET as _UNSET_POSITION

@@ -71,7 +71,6 @@ from confarg._naming import (
     node_at,
     takes_untyped_argument,
 )
-from confarg._tags import import_tagged_classes
 from confarg._typedload._coerce import _try_coerce, _type_kind, _TypeKind
 from confarg._typedload._construct import _is_typed_call, _reads_specs, _selects_none, _takes_typed_call, opener_reader
 from confarg._types import (
@@ -1259,11 +1258,13 @@ def _merge_suffix_on_root(key: str) -> str | None:
     return key if key in {APPEND_SUFFIX, DELETE_SUFFIX} else None
 
 
-def _strip_argv_prefix(argv: Sequence[str], cli_prefix: str) -> list[str]:
+def strip_argv_prefix(argv: Sequence[str], cli_prefix: str) -> list[str]:
     """Return *argv* with *cli_prefix* removed from its flags, dropping foreign tokens.
 
-    The implementation of :func:`~confarg.cli._prefix.strip_argv_prefix`, here so that
-    vanilla's loop can strip the argv its scans read without importing the adapters.
+    ``--k=v`` is normalized first, so both spellings strip alike. A flag outside the namespace
+    is dropped with its value tokens, so what remains keeps its order, which the argv scans of
+    registration and completion read. The bare ``--<prefix>`` is dropped too: a scalar root's
+    flag carries no config file and names no path below the root.
     """
     if not cli_prefix:
         return list(argv)
@@ -2406,6 +2407,8 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     """
     _check_config_flag_conflict(target, config_flag, cli_prefix)
     argv = _normalize_eq_args(argv)
+    from confarg._tags import import_tagged_classes  # noqa: PLC0415  # import cycle: its scans walk argv with this module
+
     # Before any path resolves: a subclass named by the tag is invisible to
     # _struct_member_type until its module has run.
     import_tagged_classes(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)

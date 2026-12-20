@@ -19,39 +19,29 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
 from confarg import _defaults
-from confarg._dictexpr._expressions import contains_expression
+from confarg._cast import decode_json
 from confarg._files import Reads, _load_file
 from confarg._import import _import_dotted, ignoring_failures
 from confarg._merge import MergeDict, _deep_merge, _set_nested
+from confarg._naming import argv_naming, names_something, node_at
+from confarg._parse_cli import (
+    _argv_named_nodes,
+    _common_type,
+    _looks_like_flag,
+    _names_at,
+    _normalize_eq_args,
+    _open_callable_shorthand,
+    _restart_restated_node,
+    _step_states,
+    _takes_whole_value,
+    _value_run,
+    _walk_path,
+    _walk_start,
+    strip_argv_prefix,
+)
+from confarg._typed_merge import merge_root
 from confarg._typedload._construct import tag_selects_a_class
-from confarg._types import _is_struct, _resolve_type
 from confarg.exceptions import ConfargError
-
-
-def class_named(path: Any) -> type | None:
-    """Return the class a dotted *path* names, or ``None`` when it names none.
-
-    The one reader of a class a configuration names by a tag or an opener before it is
-    built. ``None`` covers a value that is no string, an expression, a path naming no class,
-    and an import that fails, because every caller's response is the same: leave the value
-    where its channel put it and move on. Construction imports it again and raises the error
-    naming the path, so no caller reports the failure itself.
-
-    Dev Notes:
-        docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md#a-named-tag-is-imported-before-registration
-    """
-    if not isinstance(path, str) or contains_expression(path):
-        return None
-    cls = None
-    with ignoring_failures():
-        cls = _import_dotted(path)
-    return cls if isinstance(cls, type) else None
-
-
-def _tag_named_struct(class_tag: Any) -> Any:
-    """Return the struct type a class tag names, or ``None`` when it names none (:func:`class_named`)."""
-    cls = class_named(class_tag)
-    return cls if cls is not None and _is_struct(_resolve_type(cls)) else None
 
 
 def _partial_config_from_argv(argv: Sequence[str], config_flag: str) -> MergeDict:
@@ -67,9 +57,6 @@ def _partial_config_from_argv(argv: Sequence[str], config_flag: str) -> MergeDic
     an adapter's ``populate_*``, read the layers below argv through the pipeline instead
     (:func:`~confarg._pipeline.below_argv`).
     """
-    # Imported here: _parse_cli imports this module.
-    from confarg._parse_cli import _looks_like_flag, _normalize_eq_args, _value_run  # noqa: PLC0415  # import cycle
-
     reads = Reads()
     merged: MergeDict = {}
     flag = f"--{config_flag}"
@@ -108,9 +95,6 @@ def argv_key_values(argv: Sequence[str]) -> Iterator[tuple[str, str]]:
     one. A flag with no value after it (the last word of a partial command line, or one
     another flag follows) yields nothing; a flag's run yields its first value.
     """
-    # Imported here: _parse_cli imports this module.
-    from confarg._parse_cli import _looks_like_flag, _normalize_eq_args  # noqa: PLC0415  # import cycle
-
     args = _normalize_eq_args(argv)
     for flag, value in itertools.pairwise(args):
         if _looks_like_flag(flag) and not _looks_like_flag(value):
@@ -130,10 +114,6 @@ class _ArgvNaming:
     __slots__ = ("_argv_named", "_at", "_below", "_target", "doc")
 
     def __init__(self, argv: Sequence[str], target: Any, below: MergeDict, config_flag: str) -> None:
-        # Imported here: _parse_cli imports this module.
-        from confarg._parse_cli import _argv_named_nodes  # noqa: PLC0415  # import cycle
-        from confarg._typed_merge import merge_root  # noqa: PLC0415  # import cycle: it reaches _parse_cli
-
         self._target, self._below = target, below
         #: What argv wrote so far, nested as the loop nests it.
         self.doc: MergeDict = {}
@@ -142,15 +122,10 @@ class _ArgvNaming:
 
     def __call__(self, prefix: tuple[str, ...]) -> Any:
         """Return what the node at *prefix* names, None where it names nothing."""
-        from confarg._naming import argv_naming  # noqa: PLC0415  # import cycle: _naming imports this module
-
         return argv_naming(prefix, (self.doc,), self._below, self._argv_named)
 
     def write(self, parts: list[str], value: Any) -> None:
         """Write *value* at *parts*, as the loop stores a flag's value."""
-        # Imported here: _parse_cli imports this module.
-        from confarg._parse_cli import _open_callable_shorthand, _restart_restated_node  # noqa: PLC0415  # cycle
-
         _open_callable_shorthand(self.doc, parts, self._target, self)
         _restart_restated_node(self.doc, parts, self._target)
         _set_nested(self.doc, parts, value, self._at)
@@ -189,9 +164,6 @@ def argv_document_positions(
     The values :func:`_argv_writes` reads, nested as the loop nests them, so a spec its flags
     spell key by key (``--fn.bind.class X``) is read whole at its node, as a file holding it.
     """
-    # Imported here: _parse_cli imports this module.
-    from confarg._parse_cli import _walk_start  # noqa: PLC0415  # import cycle: _parse_cli imports this module
-
     naming = _ArgvNaming(argv, target, below, config_flag)
     for _ in _argv_writes(argv, target, naming):
         pass
@@ -210,10 +182,6 @@ def _argv_writes(argv: Sequence[str], target: Any, naming: _ArgvNaming) -> Itera
     other value is read as its text. A flag no way of the walk reaches is skipped, as the loop
     refuses it.
     """
-    # Imported here: _parse_cli imports this module.
-    from confarg._cast import decode_json  # noqa: PLC0415  # import cycle: _cast's imports reach this module
-    from confarg._parse_cli import _common_type, _takes_whole_value, _walk_path  # noqa: PLC0415  # import cycle
-
     for key, val in argv_key_values(argv):
         parts = key.split(".")
         walk = _walk_path(target, parts, named=naming)
@@ -273,9 +241,6 @@ def config_positions(data: MergeDict, target: Any) -> Iterator[tuple[tuple[str, 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#what-a-tag-names
     """
-    # Imported here: _parse_cli imports this module.
-    from confarg._naming import names_something, node_at  # noqa: PLC0415  # import cycle: _naming imports this module
-    from confarg._parse_cli import _walk_start  # noqa: PLC0415  # import cycle: _parse_cli imports this module
 
     def named(prefix: tuple[str, ...]) -> Any:
         node = node_at(data, prefix)
@@ -291,9 +256,6 @@ def _positions(
     named: Any,
 ) -> Iterator[tuple[tuple[str, ...], tuple[Any, ...], Any]]:
     """Yield the positions of *value*, reached at *parts* in *states*, typed by *named* (:func:`config_positions`)."""
-    # Imported here: _parse_cli imports this module.
-    from confarg._parse_cli import _names_at, _step_states  # noqa: PLC0415  # import cycle
-
     typed = [state for state in states if not (state.str_subtree or state.in_spec)]
     if not typed:
         return
@@ -364,10 +326,7 @@ def collect_tags(
     argv's flags are read below *cli_prefix*, which is stripped first; a flag outside it is
     the host's, and names nothing.
     """
-    # Imported here: _parse_cli imports this module.
-    from confarg._parse_cli import _strip_argv_prefix  # noqa: PLC0415  # import cycle: _parse_cli imports this module
-
-    argv = _strip_argv_prefix(argv, cli_prefix)
+    argv = strip_argv_prefix(argv, cli_prefix)
     if below is None:
         below = _partial_config_from_argv(argv, config_flag) if config_flag else {}
     config_tags = _tags_from_config(below, target)
@@ -394,9 +353,6 @@ def _argv_tag_may_select_a_class(target: Any, field_path: str) -> bool:
     picks, so a tag any of them reads as a class may select one. A way below an untyped spec,
     and a path no way reaches, which a subclass nobody imported yet may declare, keep the tag.
     """
-    # Imported here: _parse_cli imports this module.
-    from confarg._parse_cli import _walk_path  # noqa: PLC0415  # import cycle: _parse_cli imports this module
-
     parts = field_path.split(".") if field_path else []
     states = _walk_path(target, parts).end_states()
     return not states or any(state.str_subtree or tag_selects_a_class(state.reached) for state in states)

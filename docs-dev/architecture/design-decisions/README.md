@@ -154,6 +154,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [A user-facing message lives on the exception that raises it](messages-live-on-exceptions.md) | a message raised from more than one site is a classmethod factory |
 | [A message names a type by what confarg reads](a-message-names-a-type-by-what-confarg-reads.md) | `_spell_type`: wrappers unwrapped, a class by `__name__`, a union by its variants, the same on every Python; an echoed argument as written |
 | [Look-alike code that behaves differently stays apart](look-alike-code-that-behaves-differently-stays-apart.md) | a collapse that has to take every difference as a parameter is declined; the scalar coercions and the two anchor rewrites stay as written |
+| [The argv lexing helpers stay in the CLI parser](the-argv-lexing-helpers-stay-in-the-cli-parser.md) | no leaf module: no cycle is left for one to break; `_parse_cli` imports `_tags` inside the one function that calls it |
 
 ## Repository
 

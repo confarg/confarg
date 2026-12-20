@@ -3,8 +3,8 @@
 
 """Build the FlagSpecs of a type's flags, for every CLI adapter.
 
-Shared by the adapters, it imports no framework, and imports ``_parse_cli`` inside functions
-only, against an import cycle.
+Shared by the adapters, it imports no framework. It imports ``_parse_cli`` at module level,
+which no cycle forbids: nothing outside :mod:`confarg.cli` imports it.
 
 Dev Notes:
     docs-dev/architecture/cli-adapters/flag-model.md#framework-neutral-flag-model
@@ -42,6 +42,30 @@ from confarg._cast import SCALAR_CAST_TYPES, holds_the_cast
 from confarg._conformance import is_protocol
 from confarg._import import _import_dotted, dotted_name
 from confarg._naming import named_variant, tag_named_class
+from confarg._parse_cli import (
+    _accepts_object_value,
+    _addresses_key,
+    _config_subpath,
+    _field_types,
+    _locals_keys,
+    _looks_like_flag,
+    _member_names,
+    _names_class_key_by_fallback,
+    _normalize_eq_args,
+    _opener_at,
+    _parse_cli,
+    _parse_flag_mode,
+    _registered_when_typed,
+    _resolve_field_type,
+    _segment_names_real_field,
+    _usage_shapes,
+    _walk_addresses_callable_key,
+    _walk_opener_reader,
+    _walk_path,
+    _walk_target,
+    detect_force_cast,
+    strip_argv_prefix,
+)
 from confarg._tags import (
     _partial_config_from_argv,
     argv_document_positions,
@@ -98,7 +122,7 @@ from confarg._types import (
     _union_has_seq_variant,
     _unwrap_optional,
 )
-from confarg.cli._prefix import apply_prefix, in_prefix, strip_argv_prefix
+from confarg.cli._prefix import apply_prefix, in_prefix
 from confarg.cli._spec import FlagSpec, HelpParts, _build_help, _get_field_docstrings, _get_field_meta, _struct_doc
 from confarg.exceptions import ConfargWarning, SymbolImportError
 
@@ -119,8 +143,6 @@ def _scalar_cast_types_in_union(resolved: Any) -> list[type]:
         docs-dev/architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds
         docs-dev/architecture/cli-parsing/casts-and-reserved-words.md#real-field-wins
     """
-    from confarg._parse_cli import _segment_names_real_field  # noqa: PLC0415  # import cycle
-
     return [
         t
         for name, t in SCALAR_CAST_TYPES.items()
@@ -258,8 +280,6 @@ def _shaped(spec: FlagSpec, tp: Any) -> FlagSpec:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
     """
-    from confarg._parse_cli import _usage_shapes  # noqa: PLC0415  # import cycle
-
     arity = _arity(tp)
     if arity == _Arity.RUN:
         return dataclasses.replace(spec, nargs="*", whole_value=False, stands_bare=True)
@@ -669,9 +689,6 @@ def _class_field_specs(flag: str, cls: type, existing_names: set[str], outer: An
 
 def _ancestors(outer: Any, flag: str) -> list[Any]:
     """Return the nodes from *outer* down to the one holding *flag*, each type the walk reaches, or none."""
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import _field_types  # noqa: PLC0415
-
     if outer is None:
         return []
     parts = flag.split(".")
@@ -689,8 +706,6 @@ def _match_opener_suffix(key: str) -> tuple[str, str] | None:
 
 def _is_callable_field(target: object, field_flag: str) -> bool:
     """Return whether the dotted ``field_flag`` resolves to a callable-typed field."""
-    from confarg._parse_cli import _resolve_field_type  # noqa: PLC0415  # import cycle
-
     resolved = _resolve_field_type(target, field_flag.split("."))
     return resolved is not None and _is_callable(_unwrap_optional(_resolve_type(resolved)))
 
@@ -707,8 +722,6 @@ def _opens_spec_at(target: object, field_flag: str, opener: str) -> bool:
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
     """
-    from confarg._parse_cli import _opener_at  # noqa: PLC0415  # import cycle
-
     return _opener_at(target, [*field_flag.split("."), opener])
 
 
@@ -985,9 +998,6 @@ def _whole_value_spec(
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import _accepts_object_value  # noqa: PLC0415
-
     return FlagSpec(
         name=flag,
         metavar="JSON" if _accepts_object_value(resolved) else "VALUE",
@@ -1384,14 +1394,6 @@ def _collect_subconfig_specs(target: Any, config_flag: str) -> list[FlagSpec]:
         docs-dev/architecture/design-decisions/every-mount-point-has-a-help-entry.md#every-mount-point-has-a-help-entry
         docs-dev/architecture/design-decisions/a-node-already-on-the-path-is-not-entered.md#a-node-already-on-the-path-is-not-entered
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import (  # noqa: PLC0415
-        _field_types,
-        _locals_keys,
-        _member_names,
-        _walk_target,
-    )
-
     walk_target = _walk_target(target, _locals_keys(target))
     result: list[FlagSpec] = []
 
@@ -1471,9 +1473,6 @@ def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring con
         below: What the layers below argv hold, merged; the classes its tags name are
             imported, as argv's are. ``None`` reads argv's ``--config`` files for them.
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import _locals_keys  # noqa: PLC0415
-
     tags = import_tagged_classes(argv, target, config_flag=config_flag, below=below, cli_prefix=cli_prefix)
     flags = _collect_struct_specs(target, prefix="", descent=_Descent(named_tags=tags).entering([target]))
     if _root_kind(target).sets_whole:
@@ -1511,8 +1510,6 @@ def _collect_config_argv_specs(argv: Sequence[str], config_flag: str) -> list[Fl
 
     The deeper subpaths and ``+`` append flags static registration does not cover.
     """
-    from confarg._parse_cli import _config_subpath  # noqa: PLC0415  # import cycle
-
     specs: list[FlagSpec] = []
     seen: set[str] = set()
     prefix = f"--{config_flag}."
@@ -1558,16 +1555,6 @@ def _collect_callable_key_argv_specs(
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import (  # noqa: PLC0415
-        _looks_like_flag,
-        _normalize_eq_args,
-        _parse_flag_mode,
-        _walk_addresses_callable_key,
-        _walk_opener_reader,
-        _walk_path,
-    )
-
     specs: list[FlagSpec] = []
     for tok in _normalize_eq_args(list(argv)):
         if not _looks_like_flag(tok):
@@ -1613,14 +1600,6 @@ def _collect_leaf_tag_argv_specs(
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
         docs-dev/architecture/design-decisions/an-explicit-tag-opts-a-leaf-back-in.md#an-explicit-tag-opts-a-leaf-back-in
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import (  # noqa: PLC0415
-        _looks_like_flag,
-        _normalize_eq_args,
-        _parse_flag_mode,
-        _walk_path,
-    )
-
     specs: list[FlagSpec] = []
     for tok in _normalize_eq_args(list(argv)):
         if not _looks_like_flag(tok):
@@ -1690,20 +1669,6 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
         docs-dev/architecture/cli-adapters/collection-patch-parity.md#collection-patch-parity
         docs-dev/architecture/design-decisions/index-spellings-are-hidden-from-help.md#a-flag-argv-registers-is-hidden-from-help
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import (  # noqa: PLC0415
-        _addresses_key,
-        _locals_keys,
-        _looks_like_flag,
-        _names_class_key_by_fallback,
-        _normalize_eq_args,
-        _parse_flag_mode,
-        _registered_when_typed,
-        _resolve_field_type,
-        _walk_target,
-        detect_force_cast,
-    )
-
     # The graft vanilla uses, so `--<key>.<name>` registers as any other dict subkey.
     target = _walk_target(target, _locals_keys(target))
 
@@ -1817,9 +1782,6 @@ def _collect_loop_typed_specs(
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import _parse_cli, _resolve_field_type  # noqa: PLC0415
-
     typed: dict[str, list[Any]] = {}
 
     def observe(path: list[str], ft: Any) -> None:
@@ -1976,9 +1938,6 @@ def _collect_unentered_argv_specs(
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-already-on-the-path-is-not-entered.md#a-node-already-on-the-path-is-not-entered
     """
-    # Imported here: a module-level import would create an import cycle with _parse_cli.
-    from confarg._parse_cli import _looks_like_flag, _normalize_eq_args  # noqa: PLC0415
-
     typed = frozenset(tok[2:] for tok in _normalize_eq_args(list(argv)) if _looks_like_flag(tok))
     if not typed:
         return []
