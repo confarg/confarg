@@ -82,7 +82,7 @@ Construction asks the shape classes: the one-item fallback (`_construct_union`) 
 
 Rejected:
 
-- Rebuilding the result as the token's own class, as `_map_strings` keeps it across a rewrite: computed text would have been a token at these unions only, so `--q '8${d}'` would build `80` at `int | list[int]` while an `int` field refuses it.
+- Rebuilding the result as the token's own class, as `_map_references` keeps it across a rewrite: computed text would have been a token at these unions only, so `--q '8${d}'` would build `80` at `int | list[int]` while an `int` field refuses it.
 - Accepting it as a limitation, spelled `--p '["a-${name}"]'`: the fallback is a fact of the token's shape on the command line, which a `${...}` inside it does not change.
 
 ## Callable paths

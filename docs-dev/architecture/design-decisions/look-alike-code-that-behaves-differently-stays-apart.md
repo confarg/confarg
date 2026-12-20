@@ -11,7 +11,7 @@ Two collapses are declined on that ground (REF-52):
 - `_dictexpr`'s `_strip_anchor` and `_name_anchor` share their one common step, `_replace_spans`, run over `_anchor_markers`.
   What is left differs: one drops the root markers a name follows, the other names every marker and has to pick a stand-in spelling the body does not use.
   Folding them further saves two lines.
-  The other duplication in `_dictexpr`, between `_resolve_single` and `_map_expressions`, is a real one and is collapsed: their loops differ only in what a span becomes, so `_rewrite_spans` writes the accumulate loop and a `Callable[[_ExpressionSpan], str]` carries each caller's answer, escape handling included (REF-54).
+  The other duplication in `_dictexpr`, between `_resolve_single` and `_map_expressions` (since folded into `_map_references`, REF-158), is a real one and is collapsed: their loops differ only in what a span becomes, so `_rewrite_spans` writes the accumulate loop and a `Callable[[_ExpressionSpan], str]` carries each caller's answer, escape handling included (REF-54).
 
 Two pairs of walks over a namedtuple and a fixed tuple are kept apart on the same ground (REF-152).
 Construction builds both kinds with one walk (`_construct._construct_fixed`), and default layering and the typed merge read both kinds' positions through `_types._fixed_position`; the two pairs left differ in what they produce:

@@ -123,7 +123,7 @@ No plain path reads a root key that is no identifier — `${['web-1']}` is a lis
 
 ## Dots are clamped at the file root
 
-`check_anchor_depth` refuses a dot run that climbs past the root of the file that wrote it, while the file is being loaded and its own `path_in_file` is known.
+`check_anchor_depth` refuses a dot run that climbs past the root of the file that wrote it, while the file is being loaded and the position within it is known.
 It asks `_anchor_prefix`, the question resolution asks of the same run, with the position held as segments, so a key holding a dot is one level to both.
 Without it a fragment using `..` would mean different things at different mount depths, which is the property the file anchor exists to prevent; `::` is the marked way out.
 The check needs no mount prefix, which is why it holds for an appended fragment too.

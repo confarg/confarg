@@ -24,7 +24,7 @@ import io
 import json
 import tomllib
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from functools import cache
 from pathlib import Path
@@ -446,17 +446,7 @@ def _unwrap_root_key(value: Any) -> Any:
     return value
 
 
-def _load_includes(  # noqa: PLR0913  # the walk's state: entries, location, cycle guard, root, mount, anchor
-    entries: list[tuple[str, dict[str, Any]]],
-    base: str | None,
-    seen: frozenset[str],
-    root: MergeAt = _SHAPE,
-    mount: tuple[str, ...] = (),
-    *,
-    at_root: bool,
-    relative: bool = False,
-    reads: Reads,
-) -> Any:
+def _load_includes(entries: list[tuple[str, dict[str, Any]]], walk: _Walk, *, at_root: bool) -> Any:
     """Load every include entry and layer them left to right, later entries winning.
 
     The entries are parts of one source (``_merge._written_within_source``): two dicts merge
@@ -464,16 +454,14 @@ def _load_includes(  # noqa: PLR0913  # the walk's state: entries, location, cyc
     entry discards the earlier node as it does across ``--config`` files, and a key the type
     holds as data refines it. A dict over an entry that deletes its node keeps the delete as
     its base; anything else replaces the earlier entry, a CSV/TSV entry loading as a dict
-    included. ``seen`` grows per entry, not across the list: naming one document twice is
-    legal, a cycle raises.
+    included. The cycle guard grows per entry, not across the list: naming one document twice
+    is legal, a cycle raises.
 
-    *base* is the location of the including document, which each entry resolves against,
-    ``None`` for a channel route (:func:`~confarg._sources._join`). *mount* is where the result
-    lands in the configuration (see :func:`_load_any`), and *relative* says that a list op holds
-    it, so no absolute path reaches it yet. *at_root* says the entries land at the configuration
-    root, where an entry's lone ``__root__`` is kept for ``build()``; below it, they are
-    unwrapped (:func:`_unwrap_root_key`). The caller says so, since *mount* types the node and
-    leaves out an op key, so an include under a root-level ``__append__`` has an empty *mount*.
+    Each entry resolves against *walk*'s location, the including document's, and lands at its
+    mount (:class:`_Walk`). *at_root* says the entries land at the configuration root, where an
+    entry's lone ``__root__`` is kept for ``build()``; below it, they are unwrapped
+    (:func:`_unwrap_root_key`). The caller says so, since the mount types the node and leaves
+    out an op key, so an include under a root-level ``__append__`` has an empty mount.
 
     Dev Notes:
         docs-dev/architecture/config-files/include-semantics.md#include-semantics
@@ -482,24 +470,16 @@ def _load_includes(  # noqa: PLR0913  # the walk's state: entries, location, cyc
     """
     result: Any = None
     for i, (path_str, options) in enumerate(entries):
-        inc_loc = reads.join(base, path_str)
-        key = reads.identity(inc_loc)
-        if key in seen:
+        inc_loc = walk.reads.join(walk.base, path_str)
+        key = walk.reads.identity(inc_loc)
+        if key in walk.seen:
             msg = f"Circular include detected: {inc_loc}"
             raise ConfargError(msg)
-        loaded = _load_any(
-            inc_loc,
-            seen | {key},
-            options=options,
-            root=root,
-            mount=mount,
-            relative=relative,
-            reads=reads,
-        )
+        loaded = _load_any(inc_loc, replace(walk, seen=walk.seen | {key}), options=options)
         if not at_root:
             loaded = _unwrap_root_key(loaded)
-        is_data = _sources._suffix(inc_loc) in _DATA_SUFFIXES
-        result = loaded if i == 0 or is_data else _written_within_source(result, loaded, at=root.at_path(mount))
+        replaces = i == 0 or _sources._suffix(inc_loc) in _DATA_SUFFIXES
+        result = loaded if replaces else _written_within_source(result, loaded, at=walk.root.at_path(walk.mount))
     return result
 
 
@@ -519,31 +499,15 @@ def _include_with_siblings(included: Any, siblings: MergeDict, at: MergeAt) -> M
     return _written_within_source(included, siblings, at=at)
 
 
-def _resolve_node(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycle guard, position, root, mount
-    data: Any,
-    base: str,
-    seen: frozenset[str],
-    path_in_file: tuple[str, ...] = (),
-    root: MergeAt = _SHAPE,
-    mount: tuple[str, ...] = (),
-    *,
-    read_ops: bool = True,
-    relative: bool = False,
-    reads: Reads,
-) -> Any:
+def _resolve_node(data: Any, walk: _Walk, at: tuple[str, ...] = ()) -> Any:
     """Resolve the includes of one document's own nodes, and anchor its own references.
 
-    *path_in_file* is the position of *data* relative to the root of the document
-    currently being resolved, one segment per key or list index, and it resets to ``()`` on
-    entry to each document (see :func:`_load_any`). It is the depth a node-relative reference
-    is clamped to, so the check sits on this walk, not on the mounting pass.
-    *mount* is where that document's root lands in the configuration: each of its bare
-    references is prefixed by it, here and only here, since the walk visits the document's
-    own nodes and nothing an include brought in. *root* is where the merge stands at the
-    configuration root, which types the node an include and its siblings merge at. With
-    *relative*, a list op holds the document, so no absolute path reaches its root while it
-    loads: each bare reference is spelled instead as the dot run climbing to that root from
-    where it is written, and *mount*, an appended item's index in it a stand-in, only types the nodes.
+    *at* is the position of *data* in the document *walk* reads (:class:`_Walk`), one segment
+    per key or list index. Each of the document's bare references is prefixed by its mount,
+    here and only here, since the walk visits the document's own nodes and nothing an include
+    brought in, and is clamped to the depth of *at*, so the check sits on this walk, not on
+    the mounting pass. When a list op holds the document, each bare reference is spelled
+    instead as the dot run climbing to its root from where it is written.
 
     A dict holding INCLUDE_KEY may name one document or a list of them; a list is layered left
     to right by :func:`_load_includes` first. A pure include (no siblings) may yield any type,
@@ -552,7 +516,7 @@ def _resolve_node(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycl
     dict or a delete, and the siblings, resolved as this document's own nodes, merge on top. A
     present but unusable value (``__include__: null``) raises.
 
-    With *read_ops*, a configuration document's, each dict's op keys are read as the merge
+    In a configuration document, each dict's op keys are read as the merge
     ops they spell (``_merge._read_file_ops``) once its values are resolved, so an
     ``__append__`` appends the items an include under it brings, and ``__unset__`` beside an
     include deletes below it. A data file's are not: its header is data.
@@ -563,56 +527,24 @@ def _resolve_node(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycl
         docs-dev/architecture/design-decisions/plus-is-a-merge-operator.md#the--suffix-is-a-merge-operator-not-a-list-spelling
     """
     if isinstance(data, dict):
-        return _resolve_dict(
-            data,
-            base,
-            seen,
-            path_in_file,
-            root,
-            mount,
-            read_ops=read_ops,
-            relative=relative,
-            reads=reads,
-        )
+        return _resolve_dict(data, walk, at)
     if isinstance(data, list):
         # A list replaces the layers below whole: a delete an item kept for them ends here.
         items = []
         for index, item in enumerate(data):
-            at = (*path_in_file, str(index))
-            resolved = _resolve_node(
-                item,
-                base,
-                seen,
-                at,
-                root,
-                mount,
-                read_ops=read_ops,
-                relative=relative,
-                reads=reads,
-            )
-            items.append(_as_list_item(resolved, base, at))
+            item_at = (*at, str(index))
+            items.append(_as_list_item(_resolve_node(item, walk, item_at), walk.base, item_at))
         return items
     if contains_expression(data):
-        check_anchor_depth(data, path_in_file)
-        return relative_references(data, path_in_file) if relative else prefix_references(data, mount)
+        check_anchor_depth(data, at)
+        return relative_references(data, at) if walk.relative else prefix_references(data, walk.mount)
     return data
 
 
-def _resolve_dict(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycle guard, position, root, mount
-    data: dict[Any, Any],
-    base: str,
-    seen: frozenset[str],
-    path_in_file: tuple[str, ...],
-    root: MergeAt,
-    mount: tuple[str, ...],
-    *,
-    read_ops: bool,
-    relative: bool = False,
-    reads: Reads,
-) -> Any:
+def _resolve_dict(data: dict[Any, Any], walk: _Walk, at: tuple[str, ...]) -> Any:
     """Resolve a dict node, the one place INCLUDE_KEY and UNSET_KEY are read (see :func:`_resolve_node`).
 
-    The included documents land at ``mount + path_in_file``, which their own walk prefixes
+    The included documents land at the walk's mount followed by *at*, which their own walk prefixes
     them by; the siblings are resolved before they are merged on top, so that walk never
     visits what was included. A key that is no string (a YAML integer) is one segment. An
     include below one of the file's op keys (``__append__``, ``__base__``) lands at a position
@@ -631,67 +563,29 @@ def _resolve_dict(  # noqa: PLR0913, PLR0917  # the walk's state: document, cycl
     Dev Notes:
         docs-dev/architecture/design-decisions/a-file-spells-an-op-in-its-value.md#a-file-spells-an-op-in-its-value
     """
-    if read_ops and UNSET_KEY in data:
+    if walk.read_ops and UNSET_KEY in data:
         if data[UNSET_KEY] is not True:
             reason = f"it must be true, got {data[UNSET_KEY]!r}"
-            raise InvalidConfigFileError.misplaced_unset(UNSET_KEY, base, path_in_file, reason)
+            raise InvalidConfigFileError.misplaced_unset(UNSET_KEY, walk.base, at, reason)
         if _defaults.BASE_KEY in data:
             reason = f"{_defaults.BASE_KEY!r} beside it already replaces what lies below the node"
-            raise InvalidConfigFileError.misplaced_unset(UNSET_KEY, base, path_in_file, reason)
-        rest = {k: v for k, v in data.items() if k != UNSET_KEY}
-        if not rest:
+            raise InvalidConfigFileError.misplaced_unset(UNSET_KEY, walk.base, at, reason)
+        if not (rest := {k: v for k, v in data.items() if k != UNSET_KEY}):
             return DICT_DELETE
-        resolved_rest = _resolve_dict(
-            rest,
-            base,
-            seen,
-            path_in_file,
-            root,
-            mount,
-            read_ops=read_ops,
-            relative=relative,
-            reads=reads,
-        )
-        return _written_within_source(DICT_DELETE, resolved_rest, at=root.at_path(_typed_path((*mount, *path_in_file))))
+        at_path = walk.root.at_path(_typed_path((*walk.mount, *at)))
+        return _written_within_source(DICT_DELETE, _resolve_dict(rest, walk, at), at=at_path)
     if INCLUDE_KEY not in data:
-        resolved = {
-            k: _resolve_node(
-                v,
-                base,
-                seen,
-                (*path_in_file, str(k)),
-                root,
-                mount,
-                read_ops=read_ops,
-                relative=relative,
-                reads=reads,
-            )
-            for k, v in data.items()
-        }
-        return _read_file_ops(resolved, base, path_in_file) if read_ops else resolved
+        resolved = {k: _resolve_node(v, walk, (*at, str(k))) for k, v in data.items()}
+        return _read_file_ops(resolved, walk.base, at) if walk.read_ops else resolved
     entries = _parse_include_val(data[INCLUDE_KEY])
-    here = _typed_path((*mount, *path_in_file))
-    under_an_op = relative or (read_ops and any(segment in MERGE_OP_KEYS for segment in path_in_file))
-    at_root = not (*mount, *path_in_file)
-    included = _load_includes(entries, base, seen, root, here, at_root=at_root, relative=under_an_op, reads=reads)
+    here = _typed_path((*walk.mount, *at))
+    under_an_op = walk.relative or (walk.read_ops and any(segment in MERGE_OP_KEYS for segment in at))
+    at_root = not (*walk.mount, *at)
+    included = _load_includes(entries, replace(walk, mount=here, relative=under_an_op), at_root=at_root)
     siblings = {k: v for k, v in data.items() if k != INCLUDE_KEY}
     if not siblings:
         return included
-    return _include_with_siblings(
-        included,
-        _resolve_dict(
-            siblings,
-            base,
-            seen,
-            path_in_file,
-            root,
-            mount,
-            read_ops=read_ops,
-            relative=relative,
-            reads=reads,
-        ),
-        root.at_path(here),
-    )
+    return _include_with_siblings(included, _resolve_dict(siblings, walk, at), walk.root.at_path(here))
 
 
 def _typed_path(path: tuple[str, ...]) -> tuple[str, ...]:
@@ -703,16 +597,7 @@ def _typed_path(path: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(segment for segment in path if segment not in MERGE_OP_KEYS)
 
 
-def _load_any(  # noqa: PLR0913  # the walk's state: location, cycle guard, options, root, mount, anchor
-    loc: str,
-    seen: frozenset[str],
-    *,
-    options: dict[str, Any] | None = None,
-    root: MergeAt = _SHAPE,
-    mount: tuple[str, ...] = (),
-    relative: bool = False,
-    reads: Reads,
-) -> Any:
+def _load_any(loc: str, walk: _Walk, *, options: dict[str, Any] | None = None) -> Any:
     """Load one config source as any type (dict, list, or scalar), with its includes resolved.
 
     The single loader: every mount route reaches a document through here, so the accepted
@@ -720,20 +605,14 @@ def _load_any(  # noqa: PLR0913  # the walk's state: location, cycle guard, opti
     Whether the result may be a document root is the separate question :func:`_require_layer`
     asks.
 
-    For CSV/TSV, *options* may contain 'orient' and 'header'.
+    For CSV/TSV, *options* may contain 'orient' and 'header'. *walk* carries the document's
+    mount and what the configuration has read (:class:`_Walk`); the walk of the document starts
+    at its root, at *loc*.
 
-    *mount* is the path the document's root lands at, from the configuration root, one
-    segment per key or list index: an include's is the including document's own plus the
-    position it sits at, so each document's bare references are prefixed once, by the whole
-    path, and a first segment that only ``::`` can spell (``::['web-1'].p``) is never
-    prefixed again by an outer mount. With *relative*, a list op holds the document, and its
-    bare references are spelled as dot runs to its root instead (see :func:`_resolve_node`);
-    *mount* is still where it lands, an appended item's index included.
-
-    The document is counted from *mount* before anything walks it, so no walker meets a
+    The document is counted from its mount before anything walks it, so no walker meets a
     configuration nesting deeper than ``_depth.MAX_DEPTH`` levels or a value holding itself;
-    what its shared parts copy is charged to the budget *reads* carries, and so is every position it holds when
-    the configuration has read the location already.
+    what its shared parts copy is charged to the configuration's budget, and so is every
+    position it holds when the configuration has read the location already.
 
     Raises:
         InvalidConfigFileError: If the document cannot be read or parsed, nests too deeply
@@ -747,7 +626,7 @@ def _load_any(  # noqa: PLR0913  # the walk's state: location, cycle guard, opti
         docs-dev/architecture/design-decisions/a-configuration-nests-at-most-64-levels.md#a-configuration-nests-at-most-64-levels
         docs-dev/architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#what-copies
     """
-    read_ops = _sources._suffix(loc) not in _DATA_SUFFIXES  # a data file's header is data
+    reads, mount = walk.reads, walk.mount
     identity = reads.identity(loc)
     read_again = identity in reads.visited
     reads.visited.add(identity)
@@ -757,7 +636,8 @@ def _load_any(  # noqa: PLR0913  # the walk's state: location, cycle guard, opti
     shape = refuse_overflow(document, f"read {loc}", at=mount, error=InvalidConfigFileError, copies=reads.copies)
     if read_again:
         reads.copies.charge(shape.written, f"read {loc} again", error=InvalidConfigFileError, path=mount)
-    return _resolve_node(document, loc, seen, (), root, mount, read_ops=read_ops, relative=relative, reads=reads)
+    read_ops = _sources._suffix(loc) not in _DATA_SUFFIXES  # a data file's header is data
+    return _resolve_node(document, replace(walk, base=loc, read_ops=read_ops))
 
 
 #: A document the configuration has not read yet; ``None`` is an empty YAML document.
@@ -801,6 +681,43 @@ class Reads:
         return identity
 
 
+@dataclass(frozen=True, slots=True)
+class _Walk:
+    """What the walk that resolves includes carries through one document and into those it includes.
+
+    A node's position in its document is passed beside it, not held: a value built per node
+    would double the work the walk does before the copy budget refuses an include bomb.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#rejected
+        docs-dev/architecture/expressions/reference-anchoring.md#reference-anchoring
+        docs-dev/architecture/config-files/mounting.md#mounting
+    """
+
+    #: What the configuration has read, and its copy budget.
+    reads: Reads
+    #: The location of the document walked, which its includes resolve against; ``None`` for
+    #: a channel route, which resolves against the working directory (:func:`~confarg._sources._join`).
+    base: str | None = None
+    #: The identities of the documents that include this one, whose inclusion is a cycle.
+    seen: frozenset[str] = frozenset()
+    #: Where the merge stands at the configuration root, which types the node an include and
+    #: its siblings merge at.
+    root: MergeAt = _SHAPE
+    #: Where the document's root lands, from the configuration root, one segment per key or
+    #: list index: an include's is the including document's own plus the position it sits at,
+    #: so each document's bare references are prefixed once, by the whole path, and a first
+    #: segment that only ``::`` can spell (``::['web-1'].p``) is never prefixed again by an
+    #: outer mount. An appended item's index in it is a stand-in, which only types the nodes.
+    mount: tuple[str, ...] = ()
+    #: Whether each dict's op keys are read as the merge ops they spell: a configuration
+    #: document's are, a data file's header is data.
+    read_ops: bool = True
+    #: Whether a list op holds the document, so no absolute path reaches its root while it
+    #: loads and its bare references are spelled as dot runs to that root.
+    relative: bool = False
+
+
 def _require_layer(value: Any, loc: str) -> MergeDict:
     """Return *value* as a configuration layer, or raise.
 
@@ -839,7 +756,7 @@ def _load_raw(loc: str, seen: frozenset[str], root: MergeAt = _SHAPE, *, reads: 
         docs-dev/architecture/config-files/formats.md#data-files-versus-configuration-layers
     """
     _loader_for(loc, _LOADERS)  # a root is a layer: .csv/.tsv is unsupported here, not data
-    return _require_layer(_load_any(loc, seen, root=root, reads=reads), loc)
+    return _require_layer(_load_any(loc, _Walk(reads, seen=seen, root=root)), loc)
 
 
 def _load_file(loc: str | Path, root: MergeAt = _SHAPE, *, reads: Reads) -> MergeDict:
@@ -905,28 +822,17 @@ def _parse_mount_value(value: Any) -> list[tuple[str, dict[str, Any]]]:
     return _parse_include_val(_decode_mount_value(value))
 
 
-def _load_mount_value(  # noqa: PLR0913  # the walk's state: value, location, root, mount, anchor, reads
-    value: Any,
-    base: str | None = None,
-    root: MergeAt = _SHAPE,
-    mount: tuple[str, ...] = (),
-    *,
-    relative: bool = False,
-    reads: Reads,
-) -> Any:
+def _load_mount_value(value: Any, walk: _Walk) -> Any:
     """Resolve one channel-supplied mount value to the value it contributes.
 
     The shared half of every non-file mount route: read *value* as an ``__include__`` value and
-    layer its entries. Relative locations resolve against *base*, the default ``None`` naming
-    the process working directory (:func:`~confarg._sources._join`). *mount* is where the value
-    lands (see :func:`_load_any`), *relative* that a list op holds it.
+    layer its entries, which *walk* carries (:class:`_Walk`).
 
     Dev Notes:
         docs-dev/architecture/config-files/mounting.md#mounting
         docs-dev/architecture/design-decisions/mount-keyword-per-channel.md#the-mount-keyword-is-spelled-per-channel
     """
-    entries = _parse_mount_value(value)
-    return _load_includes(entries, base, frozenset(), root, mount, at_root=not mount, relative=relative, reads=reads)
+    return _load_includes(_parse_mount_value(value), walk, at_root=not walk.mount)
 
 
 def _load_mount(
@@ -959,18 +865,19 @@ def _load_mount(
         docs-dev/architecture/config-files/mounting.md#mounting
         docs-dev/architecture/expressions/reference-anchoring.md#reference-anchoring
     """
+    walk = _Walk(reads, base, root=root)
     if subpath.endswith(APPEND_SUFFIX):
         real_subpath = subpath.removesuffix(APPEND_SUFFIX)
-        loaded = _load_mount_value(value, base, root, (*real_subpath.split("."), "0"), relative=True, reads=reads)
+        loaded = _load_mount_value(value, replace(walk, mount=(*real_subpath.split("."), "0"), relative=True))
         if not isinstance(loaded, list):  # a list's items were read as items by its own walk
             loaded = _as_list_item(loaded, reads.join(base, _parse_mount_value(value)[-1][0]), ())
         return _nest({ListOp.APPEND: _to_append_list(loaded)}, real_subpath)
     if subpath:
-        return _nest(_load_mount_value(value, base, root, tuple(subpath.split(".")), reads=reads), subpath)
+        return _nest(_load_mount_value(value, replace(walk, mount=tuple(subpath.split(".")))), subpath)
     locations = [reads.join(base, path_str) for path_str, _ in _parse_mount_value(value)]
     for loc in locations:
         _loader_for(loc, _LOADERS)  # a root is a layer: .csv/.tsv is unsupported here, not data
-    return _require_layer(_load_mount_value(value, base, root, reads=reads), locations[-1])
+    return _require_layer(_load_mount_value(value, walk), locations[-1])
 
 
 def _load_subpath_files(entries: Sequence[tuple[str, Any]], root: MergeAt, *, reads: Reads) -> MergeDict:

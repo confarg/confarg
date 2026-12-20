@@ -2175,11 +2175,6 @@ class _DotRunPrefixer(_Prefixer):
         return ast.copy_location(ast.Attribute(value=stand_in, attr=node.id, ctx=ast.Load()), node)
 
 
-def _prefix_content(expr_content: str, prefix: _Path) -> str:
-    """Prefix every file-anchored reference in one ``${...}`` body by *prefix*."""
-    return _rewrite_content(expr_content, _Prefixer(prefix))
-
-
 def _rewrite_content(expr_content: str, prefixer: _Prefixer) -> str:
     """Rewrite every file-anchored reference in one ``${...}`` body with *prefixer*.
 
@@ -2199,29 +2194,23 @@ def _rewrite_content(expr_content: str, prefixer: _Prefixer) -> str:
     return _unparse(tree)
 
 
-def _map_expressions(value: str, fn: Callable[[str], str]) -> str:
-    """Apply *fn* to the body of each real ``${...}``, leaving ``$${...}`` escapes alone."""
+def _map_references(data: Any, rewrite: Callable[[str], str]) -> Any:
+    """Return *data* with the body of each ``${...}`` in its string values replaced by what *rewrite* answers for it.
 
-    def replace(span: _ExpressionSpan) -> str:
-        if span.body is None:  # an escape, kept as written
-            return value[span.start : span.end]
-        return "${" + fn(span.body) + "}"
+    A ``$${...}`` escape is kept as written, and so is a string's class, so a token stays one
+    (``_StrToken``). The walk is :func:`_map_text`'s, which never reads a key.
+    """
 
-    return _rewrite_spans(value, _find_expressions(value), replace)
+    def rewrite_text(text: str, _path: _Path) -> str:
+        if not contains_expression(text):
+            return text
 
+        def spelled(span: _ExpressionSpan) -> str:  # an escape is kept as written
+            return text[span.start : span.end] if span.body is None else "${" + rewrite(span.body) + "}"
 
-def _map_strings(data: Any, fn: Callable[[str], str]) -> Any:
-    """Rebuild *data*, applying *fn* to every expression-bearing string leaf."""
-    if isinstance(data, dict):
-        return {k: _map_strings(v, fn) for k, v in data.items()}
-    if isinstance(data, list):
-        return [_map_strings(v, fn) for v in data]
-    if isinstance(data, tuple):
-        return tuple(_map_strings(v, fn) for v in data)
-    if contains_expression(data):
-        # Preserve a str subclass (_StrToken) rather than flattening it to str.
-        return type(data)(_map_expressions(cast("str", data), fn))
-    return data
+        return type(text)(_rewrite_spans(text, _find_expressions(text), spelled))
+
+    return _map_text(data, rewrite_text)
 
 
 def prefix_references(data: Any, prefix: _Path) -> Any:
@@ -2239,7 +2228,7 @@ def prefix_references(data: Any, prefix: _Path) -> Any:
     """
     if not prefix:
         return data
-    return _map_strings(data, lambda content: _prefix_content(content, prefix))
+    return _map_references(data, lambda content: _rewrite_content(content, _Prefixer(prefix)))
 
 
 def relative_references(data: Any, node_path: _Path) -> Any:
@@ -2257,7 +2246,7 @@ def relative_references(data: Any, node_path: _Path) -> Any:
     Dev Notes:
         docs-dev/architecture/expressions/reference-anchoring.md#a-document-a-list-op-holds-is-anchored-by-dot-runs
     """
-    return _map_strings(data, lambda content: _rewrite_content(content, _DotRunPrefixer(len(node_path))))
+    return _map_references(data, lambda content: _rewrite_content(content, _DotRunPrefixer(len(node_path))))
 
 
 def canonicalize_references(data: Any) -> Any:
@@ -2274,4 +2263,4 @@ def canonicalize_references(data: Any) -> Any:
     Dev Notes:
         docs-dev/architecture/expressions/reference-anchoring.md#a-relative-reference-is-never-serialized-as-an-absolute-path
     """
-    return _map_strings(data, _strip_anchor)
+    return _map_references(data, _strip_anchor)

@@ -91,6 +91,8 @@ A merge key is named by its line: PyYAML merges while it builds the mapping, bef
   Ten sources each under the bound cost ten times it; one budget is what the configuration costs.
 - Trusting a caller's data.
   An application reading YAML itself and handing it to `build()` would meet the stall again; the count is the one every entry point asks, as the depth bound and the cycle check are.
+- Holding a node's position in the value the include walk carries between documents, a new value per node (REF-157).
+  The walk visits every position an include bomb copies before the budget refuses it, and that value doubled the work it costs; the position is passed beside the value instead.
 - Counting in `dump()`.
   Its output holds no copy and reads back without one; a shared part's cost there is the size of the file asked for.
 

@@ -36,7 +36,7 @@ Every name of the code the table spells is checked against `src/confarg` by `uv 
 | "which parser does this location name?" | `_files._loader_for` |
 | reading a channel value as an include value | `_files._parse_mount_value` |
 | mounting a channel value at a subpath | `_files._load_mount` — `--config.<path>` and the env pointers, a trailing `+` appending on both; `__include__` reaches the same outcome through `_files._resolve_dict` |
-| "which prefix anchors this document's bare references?" | `_files._load_any`'s *mount* — the whole path from the configuration root, as segments, applied once by `_files._resolve_node` to the document's own nodes, never to what an include brought in ([expressions](expressions/reference-anchoring.md#a-document-is-prefixed-once-by-its-whole-mount-path)) |
+| "which prefix anchors this document's bare references?" | the mount of `_files._Walk`, which `_files._load_any` carries into the document — the whole path from the configuration root, as segments, applied once by `_files._resolve_node` to the document's own nodes, never to what an include brought in ([expressions](expressions/reference-anchoring.md#a-document-is-prefixed-once-by-its-whole-mount-path)) |
 | "which scheme does this location name?" | `_sources._scheme_of` |
 | "what are this location's bytes?" | `_sources._read_bytes` |
 | "which format does this location name?" | `_sources._suffix` |
