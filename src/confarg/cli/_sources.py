@@ -30,9 +30,8 @@ if TYPE_CHECKING:
     from confarg.cli._spec import FlagSpec
 
 from confarg._defaults import _Options, _resolve_options
-from confarg._parse_cli import HostBound, _config_pairs_in, _EqValue, _looks_like_flag
+from confarg._parse_cli import HostBound, _config_pairs_in, _EqValue, _looks_like_flag, before_separator
 from confarg._pipeline import below_argv, reads_environment, reads_variables
-from confarg.cli._argv import before_separator
 from confarg.cli._build import build_static_flags, host_count, registered_flags
 from confarg.exceptions import ConfargError
 
@@ -143,7 +142,7 @@ def registration_inputs(
     """Return what ``populate_*`` registers by: its options resolved, what lies below argv, and the sources to record.
 
     The options' ``argv`` is the part of argv confarg reads, before the first bare ``--``
-    (:func:`~confarg.cli._argv.before_separator`): a flag spelled after it is the host's
+    (:func:`~confarg._parse_cli.before_separator`): a flag spelled after it is the host's
     positional, so it registers nothing, opens nothing and imports nothing.  The ``--config``
     paths are read by what the framework binds to that flag, *binds* (:func:`host_binds` with no
     count recorded yet, as the adapter's merge asks it), so a token the host binds to its own

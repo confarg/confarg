@@ -43,6 +43,7 @@ nav = [
     "how-to/index.md",
     { "Derived values" = "how-to/derived-values.md" },
     { "Configuration from a URL" = "how-to/remote-config.md" },
+    { "Configuration ahead of your parser" = "how-to/background-config.md" },
   ] },
   { "Reference" = "reference.md" },
 ]

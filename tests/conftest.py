@@ -727,13 +727,13 @@ def running_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(params=ALL_LOADERS, ids=[ldr.id for ldr in ALL_LOADERS])
 def loader(request: pytest.FixtureRequest) -> ConfargLoader:
-    """Parametrised loader fixture — runs each test against all five CLI integrations."""
+    """Parametrised loader fixture — runs each test against the five CLI integrations and ``load_known()``."""
     return request.param
 
 
 @pytest.fixture(params=SPACE_SEP_LOADERS, ids=[ldr.id for ldr in SPACE_SEP_LOADERS])
 def space_sep_loader(request: pytest.FixtureRequest) -> ConfargLoader:
-    """Loaders that accept space-separated list args: vanilla, argparse, cyclopts."""
+    """Loaders that accept space-separated list args: vanilla, known, argparse, cyclopts."""
     return request.param
 
 
@@ -748,7 +748,7 @@ def repeated_loader(request: pytest.FixtureRequest) -> ConfargLoader:
     ids=[ldr.id for ldr in WHOLE_VALUE_ARITY_LOADERS],
 )
 def whole_value_arity_loader(request: pytest.FixtureRequest) -> ConfargLoader:
-    """Loaders whose fixed-arity flags also take a whole-value token: vanilla, argparse, cyclopts."""
+    """Loaders whose fixed-arity flags also take a whole-value token: vanilla, known, argparse, cyclopts."""
     return request.param
 
 

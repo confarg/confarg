@@ -27,11 +27,12 @@ The alias bomb and the merge chain do no work that grows with the budget (their 
 ## Contract suite
 
 Parity is enforced by tests, not by review.
-`tests/_loaders.py` wraps the five front-ends behind a `confarg.load()`/`merge()`-compatible interface:
+`tests/_loaders.py` wraps the five front-ends, and vanilla's second entry, behind a `confarg.load()`/`merge()`-compatible interface:
 
 | Loader | Pipeline |
 |---|---|
 | vanilla | `confarg.load` |
+| known | `_api._merge_known` → a token handed back refused as a stray → `build` |
 | argparse | `make_parser` → `parse_args` → `from_namespace` |
 | click | `populate_command` → `CliRunner.invoke` → `from_context` |
 | typer | `populate_command` → `TyperCommand.main` → `from_context` |
@@ -44,7 +45,10 @@ Standalone mode exits on success too, so an empty result holder is what tells th
 Only framework-specific behavior (help text, registration idioms, completion) goes in the per-backend directories; what the click and typer adapters *share* is covered once by the contract suite, so `tests/cli/test_clicklike.py` holds only the shared helpers neither public surface exposes ([CLI adapters](cli-adapters/clicklike-seam.md#the-clicklike-seam)).
 Writing a shared behavior per backend would let the backends drift.
 
-Fixtures (`tests/conftest.py`): `loader` (all five), `space_sep_loader`, `repeated_loader`, `populating_loader` (front-ends with a `populate_*` step, exposing `registered_flags()`).
+The `known` loader reads argv as `load_known()` does, with no prefix where a contract test gives none, which only the public entry refuses: so the suite holds that a flag means on `load_known()` what it means on `load()`, and that what `load()` refuses as a stray is exactly what `load_known()` hands back ([reading beside a host](cli-parsing/reading-beside-a-host.md#one-loop-in-the-mode-an-adapters-argv-is-read-in)).
+The contract's messages name each flag as its argv spells it, so an unprefixed argv stays unprefixed there; the differential suite, which compares values and no message, reads its `known` channel under a prefix, each drawn flag spelled `--kn.<flag>` (`KnownLoader(prefix="kn")`), the mode the public entries require.
+
+Fixtures (`tests/conftest.py`): `loader` (all six), `space_sep_loader`, `repeated_loader`, `populating_loader` (front-ends with a `populate_*` step, exposing `registered_flags()`).
 
 Several contract classes document past divergences, one test each (`TestPipelineParity`, `TestCollectionPatchContract`, `TestExpressionOverCliContract`, `TestExpressionIntoRestrictedFieldContract`).
 Keep them as regression guards.

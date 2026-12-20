@@ -3306,7 +3306,8 @@ class TestCliPrefixContract:
     ) -> None:
         """No flag appends onto or deletes from the root, which is set whole or has fields (BUG-178).
 
-        Vanilla names the cause; an adapter's host refuses the flag it never registered.
+        Vanilla and ``load_known()`` name the cause; an adapter's host refuses the flag it never
+        registered, before confarg's loop reads argv.
         """
         with pytest.raises((ConfargError, SystemExit)):
             loader.merge(root, argv=argv, env={}, cli_prefix="app")

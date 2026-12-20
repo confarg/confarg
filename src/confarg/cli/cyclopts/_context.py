@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from confarg._merge import ListOp, MergeDict
 
 from confarg._files import Reads
-from confarg._parse_cli import _config_pairs_in
-from confarg.cli._argv import before_separator, drop_bare_occurrences, refuse_bare_occurrences
+from confarg._parse_cli import _config_pairs_in, before_separator
+from confarg.cli._argv import drop_bare_occurrences, refuse_bare_occurrences
 from confarg.cli._merge_tail import _construct_from_merged, _merge_from_argv
 from confarg.cli._prefix import PREFIX_ATTR, resolve_prefix
 from confarg.cli._sources import REGISTRATION_ATTR, Registration, options_for

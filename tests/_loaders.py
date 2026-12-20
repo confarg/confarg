@@ -18,7 +18,7 @@ the recovery of what registration read -- the prefix
 (docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters).
 
 List-field CLI syntax differs between loaders:
-- ``VanillaLoader``, ``ArgparseLoader``, ``CycloptsLoader``: space-separated
+- ``VanillaLoader``, ``KnownLoader``, ``ArgparseLoader``, ``CycloptsLoader``: space-separated
   (``--tags a b c``, nargs="*" style)
 - ``ClickLoader``, ``TyperLoader``: repeated flags (``--tags a --tags b --tags c``)
 - ``CycloptsLoader``: accepts both forms
@@ -62,13 +62,17 @@ import confarg.cli.click as confargclick
 import confarg.cli.cyclopts as confargcyclopts
 import confarg.cli.typer as confargtyper
 from confarg import _defaults
+from confarg._api import _build_for_cli, _merge_known
 from confarg._defaults import _resolve_options
+from confarg._files import Reads
+from confarg._parse_cli import _looks_like_flag
 from confarg.cli._sources import REGISTRATION_ATTR
 from confarg.cli.argparse import from_namespace, make_parser, merge_namespace
 from confarg.cli.click import populate_command
 from confarg.cli.cyclopts import populate_app
 from confarg.cli.cyclopts._register import _app_meta
 from confarg.cli.typer import populate_command as populate_typer_command
+from confarg.exceptions import UnknownArgumentError
 
 
 def _resolved(caller: str, opts: Mapping[str, Any]) -> dict[str, Any]:
@@ -147,6 +151,48 @@ class VanillaLoader(ConfargLoader):
     def _run(self, target: type | TypeAliasType | UnionType, *, construct: bool, **kw: Any) -> Any:
         fn = confarg.load if construct else confarg.merge
         return fn(target, **kw)
+
+
+class KnownLoader(ConfargLoader):
+    """Runs ``confarg.merge_known()``'s reading, then refuses what it hands back, as vanilla's loop refuses a stray.
+
+    The contract is written against vanilla's argv, mostly with no prefix, and its messages
+    name the flags as that argv spells them, so the loader reads it through ``_merge_known``,
+    which ``load_known()`` and ``merge_known()`` call once they have refused an empty prefix.
+    A token handed back is refused before anything is built, standing for the application's
+    own parser, which has no parameter for it: so every contract test checks that
+    ``load_known()`` reads confarg's flags as ``load()`` does, and hands back exactly the tokens
+    ``load()`` refuses as strays
+    (docs-dev/architecture/cli-parsing/reading-beside-a-host.md#reading-beside-a-host).
+
+    With a *prefix*, an argv given none is read under it, each of its flags spelled
+    ``--<prefix>.<flag>``: the mode the public entries require, which the differential suite
+    reads every drawn value in, since it compares values and no message.
+    """
+
+    id = "known"
+
+    def __init__(self, prefix: str | None = None) -> None:
+        self.prefix = prefix
+
+    def _run(self, target: type | TypeAliasType | UnionType, *, construct: bool, **kw: Any) -> Any:
+        if self.prefix and not kw["cli_prefix"]:
+            argv = kw["argv"] or []
+            kw = {**kw, "cli_prefix": self.prefix, "argv": [_under(t, self.prefix) for t in argv]}
+        options = _resolve_options("load_known", {**kw, "cli_prefix": kw["cli_prefix"] or None})
+        reads = Reads()
+        merged, rest = _merge_known(target, options, reads)
+        if rest:
+            if _looks_like_flag(rest[0]):
+                msg = f"Unknown argument: {rest[0]!r} (handed back to the application)"
+                raise UnknownArgumentError(msg)
+            raise UnknownArgumentError.unexpected_positional(rest[0])
+        return _build_for_cli(target, merged, kw["cli_prefix"], reads.copies) if construct else merged
+
+
+def _under(token: str, prefix: str) -> str:
+    """Return *token* spelled under *prefix* when it is a flag: ``--x`` as ``--<prefix>.x``."""
+    return f"--{prefix}.{token[2:]}" if _looks_like_flag(token) else token
 
 
 class ArgparseLoader(ConfargLoader):
@@ -409,6 +455,7 @@ class CycloptsLoader(ConfargLoader):
 
 ALL_LOADERS: list[ConfargLoader] = [
     VanillaLoader(),
+    KnownLoader(),
     ArgparseLoader(),
     ClickLoader(),
     TyperLoader(),
@@ -417,6 +464,7 @@ ALL_LOADERS: list[ConfargLoader] = [
 
 SPACE_SEP_LOADERS: list[ConfargLoader] = [
     VanillaLoader(),
+    KnownLoader(),
     ArgparseLoader(),
     CycloptsLoader(),
 ]
@@ -432,6 +480,7 @@ REPEATED_FLAG_LOADERS: list[ConfargLoader] = [
 # (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
 WHOLE_VALUE_ARITY_LOADERS: list[ConfargLoader] = [
     VanillaLoader(),
+    KnownLoader(),
     ArgparseLoader(),
     CycloptsLoader(),
 ]

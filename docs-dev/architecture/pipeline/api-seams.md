@@ -13,7 +13,7 @@ Shared keyword defaults and reserved key names live in `_defaults.py` so the fiv
 
 ## One option set
 
-The keywords that say which sources to read and how — `argv`, `env`, `env_prefix`, `env_separator`, `cli_prefix`, `config_flag`, `files`, `env_config` — are declared once, as the public `MergeOptions(TypedDict, total=False)` in `_defaults.py`, and every function that takes them is spelled `**opts: Unpack[MergeOptions]`: `merge`, `load`, the adapters' `merge_*` / `from_*` (REF-40), and their `populate_*` and `make_parser`, which type the flags by the sources they name, record them, and hand them to the merge (`cli._sources.reconcile`, [design decisions](../design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters)).
+The keywords that say which sources to read and how — `argv`, `env`, `env_prefix`, `env_separator`, `cli_prefix`, `config_flag`, `files`, `env_config` — are declared once, as the public `MergeOptions(TypedDict, total=False)` in `_defaults.py`, and every function that takes them is spelled `**opts: Unpack[MergeOptions]`, `load_known()` and `merge_known()` aside ([below](#the-entries-beside-a-host-require-the-prefix)): `merge`, `load`, the adapters' `merge_*` / `from_*` (REF-40), and their `populate_*` and `make_parser`, which type the flags by the sources they name, record them, and hand them to the merge (`cli._sources.reconcile`, [design decisions](../design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters)).
 Spelled out in each of those signatures, the set had been copied fourteen times, and its documentation had drifted — `env_prefix` read five different ways.
 
 - **Defaults have one home.**
@@ -23,7 +23,7 @@ Spelled out in each of those signatures, the set had been copied fourteen times,
   Static checking is the type checker's — mypy, pyright and Pylance reject a misspelled keyword against `Unpack`; ty 0.0.84 checks the value types but not the names.
 - **`cli_prefix` is `str | None` for everyone.**
   Omitted means "the prefix the flags were registered under": the one `populate_*` recorded for an adapter (`cli._prefix.resolve_prefix`), none for vanilla, which registers nothing.
-  Vanilla used to type it `str = ""`; accepting `None` there is the only widening, and it buys one option set instead of a base and two variants.
+  Vanilla used to type it `str = ""`; accepting `None` there is the only widening, and it buys one option set for every entry that registers or reads argv alone.
   The `populate_*` functions and `make_parser` take the same set, so they default it to `None` too (REF-9, [design decision](../design-decisions/adapter-argument-names-keep-the-framework-noun.md)): `None` and `""` both register no prefix.
 - **The documentation moved.**
   The reference page renders `**opts` on each function and the per-key table once, on `MergeOptions`, from the attribute docstrings.
@@ -33,6 +33,13 @@ Rejected: keeping the fourteen explicit signatures and sharing only their prose,
 It keeps `help()` and `inspect.signature` listing the names, but every signature is still a copy a new keyword has to be added to.
 The precedents for the chosen shape are pydantic's `ConfigDict` and pydantic-settings' `SettingsConfigDict` (options as a public TypedDict) and PEP 692's own motivating case.
 Also set aside: an options *object* passed as one argument, which would change every call site where this keeps every one of them as it was.
+
+### The entries beside a host require the prefix
+
+`load_known()` and `merge_known()` take `cli_prefix: str` as a keyword of their own, required, since without one a field could read a flag of the application's own ([reading beside a host](../cli-parsing/reading-beside-a-host.md#what-is-settled)).
+A type checker refuses a keyword that is also a key of the unpacked TypedDict (ty's `invalid-type-form`, PEP 692), so the source keys sit in a private base, `_SourceOptions`, which `MergeOptions` extends with the optional prefix and the public `KnownOptions` with nothing.
+Both resolve through `_resolve_options`, so the defaults keep one home; an empty prefix is refused before, with a `ValueError` (`_api._known_options`).
+Rejected: *a runtime check alone on `**opts: Unpack[MergeOptions]`*, which leaves a missing prefix to be found when the application runs.
 
 ## Round trips
 

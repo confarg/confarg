@@ -34,9 +34,10 @@ from confarg._parse_cli import (
     _config_pairs_in,
     _parse_cli,
     _path_unknown,
+    before_separator,
 )
 from confarg._pipeline import _merge_sources
-from confarg.cli._argv import before_separator, spelled_flag_names
+from confarg.cli._argv import spelled_flag_names
 from confarg.cli._prefix import in_prefix, strip_argv_prefix, strip_flat_prefix
 from confarg.cli._sources import host_binds
 from confarg.exceptions import ConfargError
@@ -61,7 +62,7 @@ def _require_argv_spells(
     would take for one of its keys.
 
     Only the part of *argv* before its first bare ``--`` spells a confarg flag
-    (:func:`~confarg.cli._argv.before_separator`).  A flag the parse result holds that argv
+    (:func:`~confarg._parse_cli.before_separator`).  A flag the parse result holds that argv
     spells after it was bound by a framework that took the ``--`` as an option's value
     (click's ``--name -- --host y``), and is refused as that.
 
@@ -110,7 +111,7 @@ def _merge_from_argv(  # noqa: PLR0913  # the parse result, then how the framewo
     the framework bound to it (:func:`~confarg.cli._sources.host_binds`); the framework's parse result *flat*
     only has to agree with that argv (:func:`_require_argv_spells`).  Every reader stops
     at the first bare ``--``, after which the host's positionals start
-    (:func:`~confarg.cli._argv.before_separator`).
+    (:func:`~confarg._parse_cli.before_separator`).
 
     Args:
         flat: The adapter's parse result as ``{dotted.flag: value}``.
