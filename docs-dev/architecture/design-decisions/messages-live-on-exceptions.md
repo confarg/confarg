@@ -3,7 +3,8 @@
 An error message raised from more than one site is built by a classmethod factory on its exception class, not by an f-string at each of them (REF-51, REF-69, REF-77, REF-120).
 What differs between the sites is an argument: `ConfargError.append_names_no_field` takes what each channel calls the mount and the remedy it offers, `--config+` and `Environment variable 'APP_CONFIG+'`, so the reason is spelled once and the channels' own spellings stay theirs.
 The per-variant breakdown of the ambiguity refusal stays out of `exceptions.py`: it reads `_struct_fields` and `_construct._struct_needs`, so it lives as a module-level builder in `_construct.py`.
-The threshold is duplication, not user-facing-ness: a message with one call site is fine where it is raised, and most of them are.
+The threshold is duplication, not user-facing-ness: a message with one call site is written where it is raised, and most of them are.
+A factory left with one call site is folded back into it, and refusals that differ only in a clause share one factory that takes it: `TypeCoercionError.cannot_construct` builds every `Cannot construct X at Y` refusal, `cannot_coerce` every `Cannot coerce` one, a hint or a union's reasons included (REF-153).
 Nor is it tidiness: a message spelled at four call sites drifts, and the drift is invisible because no test reads more than one of them.
 Spelled at four sites, two of the "Unknown argument" messages lost the quotes around the flag, so the same failure printed `'--foo'` or `--foo` depending on which branch of `_parse_cli` noticed it.
 
@@ -18,5 +19,4 @@ An article stays before a word drawn from a closed set that only ever takes it (
 
 The constraint on the factories is that `exceptions.py` imports nothing from `confarg`.
 `_dictexpr` is allowed to depend on the standard library and this one module, and no more ([README § Source map](../README.md)), so an import here would pull the type machinery into `_dictexpr`'s closure.
-A factory therefore cannot reach `_src_type` or `dotted_name`: either the caller formats the piece and passes it in, or, as for `root_cast_not_object`, whose value is always JSON the cast has just decoded, the argument provably cannot be a token and `type()` names it correctly unaided.
-Holding that line is why `_locals_file_flag` is a module-level helper in `exceptions.py` rather than a call into `cli`.
+A factory therefore cannot reach `_src_type` or `dotted_name`: the caller formats the piece and passes it in.

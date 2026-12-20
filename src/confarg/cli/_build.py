@@ -1603,8 +1603,8 @@ def _collect_leaf_tag_argv_specs(
     structurally: the tag segment through the class key rule, a parameter through the leaf's
     ``__init__`` fields. Registration accepts what that walk accepts: a flag naming no tag and
     no parameter stays unregistered, for the framework to refuse as vanilla's
-    ``no_such_field`` does. A registered leaf that is the target answers too, at the empty
-    prefix, its tag flag's only segment being the tag.
+    :func:`~confarg._parse_cli._refuse_unreached_flag` does. A registered leaf that is the
+    target answers too, at the empty prefix, its tag flag's only segment being the tag.
 
     Registered only when typed, like a typed call's opener: a registered leaf's ordinary
     spelling is its scalar, and one flag per ``__init__`` parameter would clutter ``--help``.

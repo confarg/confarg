@@ -65,6 +65,9 @@ from confarg._types import (
 from confarg.exceptions import (
     FloatOverflowWarning,
     TypeCoercionError,
+    _a_copy_of_the_script,
+    _elided,
+    _spelled_where,
 )
 
 _TRUTHY = frozenset({"true", "1", "yes", "on"})
@@ -391,9 +394,12 @@ def _coerce_type_ref(tp: Any, value: Any, path: str = "") -> type:
     if not _type_ref_admits(tp, obj):
         bounds = _type_ref_bounds(tp)
         twin = script_twin(obj, lambda c: _type_ref_admits(tp, c))
-        if not any(is_protocol(b) for b in bounds):
-            raise TypeCoercionError.not_a_subclass(name, " | ".join(dotted_name(b) for b in bounds), path, twin=twin)
-        raise TypeCoercionError.not_a_type_ref_value(name, _type_ref_refusals(obj, bounds), path, twin=twin)
+        if any(is_protocol(b) for b in bounds):
+            reasons = _type_ref_refusals(obj, bounds)
+        else:
+            reasons = f"is not a subclass of {' | '.join(dotted_name(b) for b in bounds)}"
+        msg = f"Class {name!r} at {_spelled_where(path)} {reasons}.{_a_copy_of_the_script(name, twin)}"
+        raise TypeCoercionError._refusal(msg, reason=(path, f"class {name!r} {reasons}"))
     return obj
 
 
@@ -656,7 +662,10 @@ def _coerce_enum_value(tp: Any, value: Any, path: str) -> Any:
     for name, m in tp.__members__.items():
         sv = str(m.value)
         members.append(f"'{name}' ('{sv}')" if sv != name else f"'{name}'")
-    raise TypeCoercionError.not_a_member(_src_type(value), value, tp.__name__, path, members, combined=combined)
+    listed = ", ".join(members) + (f", combined as {combined!r} or by their sum" if combined is not None else "")
+    msg = f"Cannot coerce {_src_type(value)} {value!r} to {tp.__name__} at {_spelled_where(path)}."
+    msg += f" Valid members: {listed}"
+    raise TypeCoercionError._refusal(msg, reason=(path, f"valid members {listed}"))
 
 
 def _read_flag(tp: type[enum.Flag], value: Any) -> enum.Flag | None:
@@ -916,9 +925,13 @@ def as_subclass(tp: Any, value: Any, path: str) -> Any:
             return cls(_default_factory(resolved), value)
         return cls(value)
     except ValueError as exc:
-        raise TypeCoercionError.cannot_coerce_because(_src_type(value), value, cls.__name__, path, str(exc)) from None
+        raise TypeCoercionError.cannot_coerce(_src_type(value), value, cls.__name__, path, hint=str(exc)) from None
     except TypeError as exc:
-        raise TypeCoercionError.subclass_refuses(cls.__name__, builtin.__name__, path, str(exc)) from None
+        msg = (
+            f"{cls.__name__} at {_spelled_where(path)} does not take a value of type {builtin.__name__}: {exc};"
+            f" confarg.register_leaf_type({cls.__name__}, ...) reads it another way"
+        )
+        raise TypeCoercionError(msg) from None
 
 
 def _default_factory(tp: Any) -> Any:
@@ -963,7 +976,12 @@ def _refuse_a_forbidden_literal(tp: Any, path: str) -> None:
     """
     found = _forbidden_literal_member(tp)
     if found is not None:
-        raise TypeCoercionError.forbidden_literal_member(_spell_type(found[0], as_written=True), found[1], path)
+        msg = (
+            f"Invalid annotation {_spell_type(found[0], as_written=True)} at {_spelled_where(path)}: its member"
+            f" {found[1]!r} is of type {type(found[1]).__name__}; a Literal member is an int, str, bytes, bool, Enum"
+            " member or None (PEP 586)"
+        )
+        raise TypeCoercionError(msg)
 
 
 def _coerce_registered(tp: Any, value: Any, path: str) -> Any:
@@ -980,13 +998,7 @@ def _coerce_registered(tp: Any, value: Any, path: str) -> Any:
     try:
         return _LEAF_COERCIONS[cls](value)
     except _LeafRefusal as exc:
-        raise TypeCoercionError.cannot_coerce_because(
-            _src_type(value),
-            value,
-            _spell_type(tp),
-            path,
-            exc.hint,
-        ) from None
+        raise TypeCoercionError.cannot_coerce(_src_type(value), value, _spell_type(tp), path, hint=exc.hint) from None
     except (TypeError, ValueError, OSError):
         raise TypeCoercionError.cannot_coerce(_src_type(value), value, _spell_type(tp), path) from None
 
@@ -1170,5 +1182,7 @@ def _try_coerce(ft: Any, token: _StrToken, spelling: str) -> Any:
         return token
     except FloatOverflowWarning:
         infinity = cast("float", _float_from_text(token))  # the coercion read it, as a number too large for a float
-        warnings.warn(FloatOverflowWarning.for_spelling(token.strip(), infinity, spelling), stacklevel=3)
+        # A parser reads a token before the field's path is spelled, so the warning names what the user typed.
+        msg = f"{_elided(token.strip())} for {spelling} is too large for a float and reads as {infinity}."
+        warnings.warn(FloatOverflowWarning(f"{msg} Write inf to mean infinity."), stacklevel=3)
         return infinity

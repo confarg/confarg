@@ -59,7 +59,7 @@ from confarg._merge import (
 )
 from confarg._serialize import _serialize_leaf
 from confarg._types import _StrToken
-from confarg.exceptions import ConfargError, FieldPath, InvalidConfigFileError, _spell_field_path
+from confarg.exceptions import ConfargError, FieldPath, InvalidConfigFileError, _spell_field_path, _spelled_where
 
 INCLUDE_KEY = _defaults.INCLUDE_KEY
 UNSET_KEY = _defaults.UNSET_KEY
@@ -267,7 +267,8 @@ def _check_rectangular(rows: list[list[_StrToken]], ncols: int, path: str, *, of
     """
     for i, row in enumerate(rows):
         if len(row) != ncols:
-            raise InvalidConfigFileError.ragged_csv_row(path, i + 1 + offset, ncols, len(row))
+            msg = f"Ragged CSV row {i + 1 + offset} in {path}: expected {ncols} cells, got {len(row)}"
+            raise InvalidConfigFileError(msg)
 
 
 def _load_csv_table(all_rows: list[list[_StrToken]], orient: str, path: str, *, header: bool) -> Any:
@@ -285,11 +286,14 @@ def _load_csv_table(all_rows: list[list[_StrToken]], orient: str, path: str, *, 
         names = [str(cell) for cell in head]  # keys are structural, not values -- keep them plain str
         dupes = [n for n, count in Counter(names).items() if count > 1]
         if dupes:
-            raise InvalidConfigFileError.duplicate_csv_columns(path, dupes)
+            msg = f"Duplicate CSV column name(s) in {path}: {', '.join(map(repr, dupes))}"
+            raise InvalidConfigFileError(msg)
         # The names are keys only in a dict the file builds: several columns, or one per column.
         reserved = [n for n in names if n in _defaults.RESERVED_KEYS]
         if reserved and (orient == "columns" or len(names) > 1):
-            raise InvalidConfigFileError.reserved_csv_columns(path, reserved)
+            listed = ", ".join(map(repr, reserved))
+            msg = f"CSV column name(s) in {path} spell a key confarg reserves, which a data file cannot use: {listed}"
+            raise InvalidConfigFileError(msg)
     elif orient == "columns":
         names = [str(i) for i in range(len(all_rows[0]))]
     if header or orient == "columns":
@@ -352,7 +356,11 @@ def _loader_for(loc: str, table: dict[str, Any]) -> Any:
     """
     ext = _sources._suffix(loc)
     if not ext:
-        raise InvalidConfigFileError.no_format(loc)
+        msg = (
+            f"Cannot tell the format of {loc}: it has no file extension. confarg chooses the parser by extension"
+            " (.yaml/.yml, .toml, .json) and does not inspect content or a Content-Type header."
+        )
+        raise InvalidConfigFileError(msg)
     loader = table.get(ext)
     if loader is None:
         raise InvalidConfigFileError.unsupported_format(ext)
@@ -513,7 +521,11 @@ def _include_with_siblings(included: Any, siblings: MergeDict, at: MergeAt) -> M
     file; a list or a scalar has nothing for them to merge into.
     """
     if not isinstance(included, dict | _DeleteSentinel):
-        raise ConfargError.include_siblings_need_a_dict(INCLUDE_KEY, included)
+        msg = (
+            f"{INCLUDE_KEY} produced {type(included).__name__} but sibling keys are"
+            " also present; can only merge sibling keys into a dict include"
+        )
+        raise ConfargError(msg)
     return _written_within_source(included, siblings, at=at)
 
 
@@ -818,7 +830,12 @@ def _require_layer(value: Any, loc: str) -> MergeDict:
         reason = "a configuration layer is merged over the layers below it and cannot delete them"
         raise InvalidConfigFileError.misplaced_unset(UNSET_KEY, loc, (), reason)
     if not isinstance(value, dict):
-        raise InvalidConfigFileError.non_dict_root(loc, value)
+        msg = (
+            f"Root config file must be a mapping, got {type(value).__name__}: {loc}. A list or scalar top level is"
+            " one value rather than a configuration layer, so it is meaningful at a mounted node -- __include__,"
+            " --config.<subpath> or CONFIG__<SUBPATH> -- but not at the root of a configuration."
+        )
+        raise InvalidConfigFileError(msg)
     return value
 
 
@@ -1125,14 +1142,22 @@ def _writable(value: Any, fmt: _Format, path: FieldPath) -> Any:
     if not isinstance(value, dict):
         if _holds(value, fmt):
             return value
-        raise ConfargError.unwritable_value(value, _spell_field_path(path), fmt.name)
+        where = _spelled_where(_spell_field_path(path))
+        if value is None:
+            msg = f"Cannot write None at {where} to {fmt.name}, which has no null. A YAML or a JSON file holds it."
+        else:
+            name = type(value).__name__
+            msg = f"Cannot write the {name} at {where} to {fmt.name}: a {fmt.name} file holds no {name}."
+        raise ConfargError(msg)
     written: dict[Any, Any] = {}
     spelled_by: dict[Any, Any] = {}
     for k, v in value.items():
         key = _written_key(k)
         where = _spell_field_path(path)
         if key is None:
-            raise ConfargError.unwritable_key(k, where, fmt.name)
+            msg = f"Cannot write the key {k!r} at {_spelled_where(where)} to {fmt.name}:"
+            msg += f" no {fmt.name} key reads back as it."
+            raise ConfargError(msg)
         if key in spelled_by:
             raise ConfargError.keys_written_alike(spelled_by[key], k, key, where, fmt.name)
         spelled_by[key] = k

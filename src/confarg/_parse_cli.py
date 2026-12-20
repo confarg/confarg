@@ -106,7 +106,18 @@ from confarg._types import (
     _union_has_varlen_variant,
     _UnionSeqToken,
 )
-from confarg.exceptions import ConfargError, UnknownArgumentError
+from confarg.exceptions import (
+    ConfargError,
+    UnknownArgumentError,
+    _bare_value_on_a_struct_root,
+    _capitalized,
+    _field_not_found,
+    _help_hint,
+    _keyed_by_classes,
+    _merge_suffix_on_the_root,
+    _missing_field_name,
+    _no_element,
+)
 
 #: What the data a path is typed against names at a node, by the node's path: the dict the
 #: node holds, or None where nothing names it (:func:`_walk_path`).
@@ -683,10 +694,13 @@ def _refuse_unreached_flag(token: str, path: list[str], unreached: tuple[_Unreac
     """
     cause, at = unreached or (_Unreached.NOT_FOUND, len(path) - 1)
     if cause is _Unreached.NAMELESS:
-        raise UnknownArgumentError.missing_field_name(token[: token.rfind(".") + 1])
+        raise UnknownArgumentError(_capitalized(_missing_field_name(token[: token.rfind(".") + 1])))
     if cause is _Unreached.NO_ELEMENT:
-        raise UnknownArgumentError.no_element(token, path[at], ".".join(path[:at]))
-    raise UnknownArgumentError.no_such_field(token, path)
+        msg = f"Unknown argument: {token!r} ({_no_element(path[at], '.'.join(path[:at]))})"
+        raise UnknownArgumentError(msg)
+    hint = _help_hint(token)
+    msg = f"Unknown argument: {token!r} ({_field_not_found('.'.join(path))})" + (f".{hint}" if hint else "")
+    raise UnknownArgumentError(msg)
 
 
 def _refuse_a_class_key(token: str, key: str, path: list[str], at: int) -> NoReturn:
@@ -702,7 +716,8 @@ def _refuse_a_class_key(token: str, key: str, path: list[str], at: int) -> NoRet
         docs-dev/architecture/cli-parsing/type-guided-parsing.md#a-dict-keyed-by-classes-is-set-whole
     """
     flag = token[: len(token) - len(key)] + ".".join(key.split(".")[:at])
-    raise UnknownArgumentError.keyed_by_classes(token, ".".join(path[:at]), f"{flag} ")
+    msg = f"Unknown argument: {token!r} ({_keyed_by_classes('.'.join(path[:at]), f'{flag} ')})"
+    raise UnknownArgumentError(msg)
 
 
 #: The kinds whose members are named: a segment below one names a key, never an index.
@@ -1226,7 +1241,8 @@ def _strip_cli_prefix(raw_key: str, cli_prefix: str, token: str) -> str:
     if not _in_cli_prefix(raw_key, cli_prefix):
         if raw_key.startswith(cli_prefix) and _merge_suffix_on_root(suffix := raw_key.removeprefix(cli_prefix)):
             return suffix
-        raise UnknownArgumentError.wrong_prefix(token, cli_prefix)
+        msg = f"Unknown argument: {token!r}. Expected arguments to start with --{cli_prefix}.{_help_hint(token)}"
+        raise UnknownArgumentError(msg)
     return "" if raw_key == cli_prefix else raw_key.removeprefix(f"{cli_prefix}.")
 
 
@@ -1390,11 +1406,15 @@ def _check_mount_subpath(target: Any, subpath: str, spelling: str) -> None:
         if _resolve_field_type(walk_target, parts[:j]) is not None:
             continue
         if j == 1 and not _is_struct_like(_resolve_type(target)):
-            name = _mount_owner(target)[0]
-            raise ConfargError.mount_below_a_value_root(spelling, name, _defaults.ROOT_KEY)
-        owner = _resolve_field_type(target, parts[: j - 1])
-        name, valid = _mount_owner(owner)
-        raise ConfargError.no_such_mount_point(spelling, name, valid)
+            msg = (
+                f"{spelling} mounts a config file below the {_mount_owner(target)[0]} root, which is set whole: "
+                f"write its value under {_defaults.ROOT_KEY!r} in a root config file instead."
+            )
+            raise ConfargError(msg)
+        name, valid = _mount_owner(_resolve_field_type(target, parts[: j - 1]))
+        held = ": it holds no nested fields." if valid is None else f". Valid fields: {list(valid)}."
+        msg = f"{spelling} names no field of {name} to mount a config file at{held}"
+        raise ConfargError(msg)
 
 
 def _consume_config_paths(args: Sequence[str], i: int, key: str, config_flag: str) -> tuple[int, list[tuple[str, str]]]:
@@ -1534,7 +1554,8 @@ def _handle_delete_token(ctx: _ParseCtx, token: str, path: list[str]) -> None:
     """
     if (unreached := _unreached(ctx.target, path, ctx.naming)) is not None:
         if unreached[0] is _Unreached.NOT_FOUND and _list_index(path[-1]) is not None:
-            raise UnknownArgumentError.not_indexable(token, path[:-1])
+            msg = f"Unknown argument: {token!r} (field '{'.'.join(path[:-1])}' not found or not indexable)"
+            raise UnknownArgumentError(msg)
         _refuse_unreached_flag(token, path, unreached)
     delete_idx = _delete_index(ctx.target, path, ctx.naming)
     if delete_idx is not None:
@@ -2439,14 +2460,15 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
             continue
         key = _strip_cli_prefix(token[2:], cli_prefix, token)
         if (suffix := _merge_suffix_on_root(key)) is not None:
-            raise UnknownArgumentError.merge_suffix_on_the_root(
-                token,
-                cli_prefix,
+            reason = _merge_suffix_on_the_root(
                 suffix,
-                JSON_CAST_NAME,
                 deletes=suffix == DELETE_SUFFIX,
                 kind=kind,
+                field=f"--{cli_prefix}.<field>",
+                whole=f"--{cli_prefix}.{JSON_CAST_NAME} {_defaults.JSON_PLACEHOLDER}",
             )
+            msg = f"Unknown argument: {token!r}. {_capitalized(reason)}."
+            raise UnknownArgumentError(msg)
 
         if _addresses_key(key, config_flag):
             _check_mount_subpath(target, _config_subpath(key, config_flag), token)
@@ -2496,7 +2518,9 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
 
         if not kind.sets_whole and not path:
             # The bare --<prefix> flag sets a root whole; a struct root is set field by field.
-            raise UnknownArgumentError.bare_prefix_on_struct_root(token, cli_prefix)
+            reason = _bare_value_on_a_struct_root(f"--{cli_prefix} flag", f"--{cli_prefix}.<field>")
+            msg = f"Unknown argument: {token!r}. {_capitalized(reason)}."
+            raise UnknownArgumentError(msg)
 
         if path:
             ft = _resolve_field_type(walk_target, path, named=ctx.naming)

@@ -1175,7 +1175,11 @@ def _typeddict_keys(cls: type) -> list[inspect.Parameter]:
     params = []
     for key in cls.__annotations__:
         if not key.isidentifier() or keyword.iskeyword(key):
-            raise ConfargError.typeddict_key_is_no_name(cls.__qualname__, key)
+            msg = (
+                f"TypedDict {cls.__qualname__} declares the key {key!r}, which confarg cannot read: a TypedDict's"
+                " keys are read as a struct's members, which are Python names and no keyword."
+            )
+            raise ConfargError(msg)
         params.append(inspect.Parameter(key, inspect.Parameter.KEYWORD_ONLY))
     return params
 

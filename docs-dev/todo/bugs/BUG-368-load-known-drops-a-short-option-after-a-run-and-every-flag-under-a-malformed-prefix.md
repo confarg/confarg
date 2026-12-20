@@ -22,7 +22,7 @@ The argparse adapter ends a run at a token argparse reads as an option (`ends_ru
 The how-to advises writing such a flag after the positionals, which is where a trailing `-v` meets it.
 
 `_known_options` refuses an empty `cli_prefix` only.
-Under `'cfg.'` or `'--cfg'`, no flag of the user's carries the prefix, `host_parsed` mode hands every one back, and the override is lost; `load()` refuses the same prefix with `UnknownArgumentError.wrong_prefix`.
+Under `'cfg.'` or `'--cfg'`, no flag of the user's carries the prefix, `host_parsed` mode hands every one back, and the override is lost; `load()` refuses the same prefix with an `UnknownArgumentError` (`_parse_cli._strip_cli_prefix`).
 
 Fix direction: end a run at a token shaped like a short option, `-` then a letter, as `ends_run` does for argparse; refuse a prefix with a leading `-`, an empty segment or a segment that is no identifier, in `_known_options`; and update the how-to's paragraph on runs.
 See [reading beside a host](../../architecture/cli-parsing/reading-beside-a-host.md#reading-beside-a-host).

@@ -128,7 +128,7 @@ A path that names nothing is a `TypeCoercionError` and a module that fails while
 
 ### One reader, one wording
 
-The three refusals of a class path read alike wherever the path stands, each message keeping its subject, `from the 'class' key at 'db'` for a tag or a `class:` spec and `at 't'` for a `type` field (`exceptions._class_path_where`):
+The three refusals of a class path read alike wherever the path stands, each message keeping its subject, `from the 'class' key at 'db'` for a tag or a `class:` spec and `at 't'` for a `type` field (`_callable._import_class_by_path`):
 
 - nothing answers to it: `Cannot import class 'nope.Nothing' from the 'class' key at 'db': Cannot import 'nope.Nothing': no importable module found in path. Use a fully-qualified dotted path, e.g. 'mypackage.MyClass'.`;
 - it names no class: `Cannot coerce 'os.path.join' from the 'class' key at 'db': expected a class, got 'function'.`;
@@ -142,7 +142,7 @@ The pre-readers that import a tag before construction (`_tags._tag_named_struct`
 
 A script runs as `__main__`, so a path naming it by its file's module name, `myapp.SQLiteConfig` from `uv run myapp.py`, imports the file a second time as the module `myapp`, whose classes are copies of the `__main__` ones the script's types name.
 The copy is refused where a tag or a `type[X]` value must name one of those classes, and the refusal says why: `'myapp.SQLiteConfig' is a copy of __main__.SQLiteConfig: the path imports the running script a second time, under another name. Define the classes in a module the script imports.`.
-The three refusals that meet it, a union's tag (`tag_fits_no_variant`), a struct field's tag (`tag_not_a_subclass`) and a `type[X]` value (`not_a_subclass`), each ask one helper, `_import.script_twin`, and spell the sentence through one function, `exceptions._a_copy_of_the_script`.
+The three refusals that meet it, a union's tag (`_construct_union_by_tag`), a struct field's tag (`_construct_by_class_path`) and a `type[X]` value (`_coerce_type_ref`), each ask one helper, `_import.script_twin`, and spell the sentence through one function, `exceptions._a_copy_of_the_script`.
 
 The script is the file `sys.modules["__main__"].__file__` names: absolute under `python myapp.py`, `python -m pkg.myapp` and a host framework's script alike, where `sys.argv[0]` is relative and `__main__.__spec__` is set only under `-m`.
 A module is the script's copy only when its `__file__` is that file, so a `myapp` elsewhere on the path is not taken for it, and `__main__` with no file, an interactive session or a frozen app, gets no sentence.

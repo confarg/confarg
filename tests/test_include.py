@@ -806,8 +806,12 @@ class TestRemoteIncludes:
         """Leaving the origin for another host is refused."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: http://evil.test/x.yaml\n")
 
-        with pytest.raises(InvalidConfigFileError, match="may not include"):
+        with pytest.raises(InvalidConfigFileError, match="may not include") as exc:
             _load_file(f"{tmp_http}/config.yaml")
+        # The refusal names the including document, the location it reached for, and the origin rule.
+        assert f"{tmp_http}/config.yaml" in str(exc.value)
+        assert "http://evil.test/x.yaml" in str(exc.value)
+        assert "own scheme and host" in str(exc.value)
 
     def test_a_local_file_may_include_a_served_document(self, tmp_path: Path, tmp_http: str) -> None:
         """The reverse direction is allowed: a local author names any location."""
@@ -842,8 +846,10 @@ class TestRemoteIncludes:
         """Format comes from the suffix, so an endpoint without one cannot be included."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: ./endpoint\n")
 
-        with pytest.raises(InvalidConfigFileError, match="no file extension"):
+        with pytest.raises(InvalidConfigFileError, match="no file extension") as exc:
             _load_file(f"{tmp_http}/config.yaml")
+        assert f"{tmp_http}/endpoint" in str(exc.value)
+        assert "Content-Type" in str(exc.value)
 
     def test_a_served_csv_include_still_replaces(self, tmp_path: Path, tmp_http: str) -> None:
         """A data file over the wire keeps its replace-rather-than-merge semantics."""

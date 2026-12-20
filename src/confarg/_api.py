@@ -403,7 +403,11 @@ def _construct_resolved_once(target_r: Any, resolved: MergeDict) -> Any:
     """:func:`_construct_resolved` in the pass construction is in."""
     if _root_kind(target_r).held_whole(resolved):
         if keys := [k for k in resolved if k != _defaults.ROOT_KEY]:
-            raise TypeCoercionError.keys_beside_a_whole_root(_spell_type(target_r), _defaults.ROOT_KEY, keys)
+            msg = (
+                f"Cannot build {_spell_type(target_r)} at the root from the key(s) {sorted(map(str, keys))}:"
+                f" {_defaults.ROOT_KEY!r} sets its whole value, so no key can be set beside it."
+            )
+            raise TypeCoercionError(msg)
         raw = resolved.get(_defaults.ROOT_KEY, _MISSING)
         if raw is _MISSING:
             raise MissingFieldError(path=(), field_type=_spell_type(target_r))

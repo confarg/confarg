@@ -35,7 +35,7 @@ Precedents (run): pydantic 2.14, msgspec and cattrs build a `dict` from a TypedD
 
 ## A key is a Python name
 
-A key that is no Python name or is a keyword refuses the TypedDict wherever it is read, naming the key (`ConfargError.typeddict_key_is_no_name`): `TypedDict("T", {"class": str})`, `{"Content-Type": str}`, `{"x.y": int}`.
+A key that is no Python name or is a keyword refuses the TypedDict wherever it is read, naming the key (`_types._typeddict_keys`): `TypedDict("T", {"class": str})`, `{"Content-Type": str}`, `{"x.y": int}`.
 Every other struct's members are parameter names, which are Python names and no keyword, so the rule is theirs.
 It keeps the class key out of every struct ([the class key is `class`](the-class-key-is-class.md#the-class-key-is-class)), and a key's flag out of the grammar of a path: `--headers.x.y` would walk two segments, `--headers.tags+` append to `tags`.
 
@@ -68,7 +68,7 @@ Rejected: dropping an undeclared key, pydantic's and msgspec's reading, which le
 
 A class key at a node a TypedDict types names that TypedDict, or nothing (`_types._tagged_struct`): TypedDict inheritance is structural, `class Sub(Base)` having `(Sub, dict, object)` as its MRO, and `issubclass` refuses to test one.
 So `{class: pkg.Sub, …}` at a `Base` field is refused, a TypedDict never demands a class key, and every value round-trips.
-The refusal says why (`TypeCoercionError.tag_names_another_than_the_typeddict`), since `Sub(Base)` reads as a subclass to whoever wrote it: "not a subclass of Base" would contradict the source.
+The refusal says why (`_construct._construct_by_class_path`), since `Sub(Base)` reads as a subclass to whoever wrote it: "not a subclass of Base" would contradict the source.
 In a union, the class key selects the TypedDict variant it names, and naming a subclass of a dataclass variant beside one builds that subclass.
 
 Rejected: a TypedDict extending the declared one building its keys: a dict carries no class, so `dump()` could not write the class key back, and the undeclared keys would make the value one the field does not hold.

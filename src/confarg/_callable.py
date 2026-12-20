@@ -57,6 +57,7 @@ from confarg.exceptions import (
     SymbolImportError,
     SymbolNotFoundError,
     TypeCoercionError,
+    _as_clause,
     _spell_field_path,
     _spelled_where,
     var_keyword_hint,
@@ -331,7 +332,7 @@ def _resolve_callable_spec(spec: Any, tp: Any, path: FieldPath, construct_fn: An
     else:
         raise TypeCoercionError.wrong_shape(_src_type(spec), spec, "Callable", "a callable, str or dict", where)
     if not callable(result):
-        raise TypeCoercionError.not_callable(spec, result, where)
+        raise TypeCoercionError.callable_refused(where, f"{spec!r} resolved to {result!r}, which is not callable")
     _check_callable_signature(result, tp, where)
     return result
 
@@ -368,7 +369,12 @@ def _refuse_unproducible_class(cls: type, name: str, path: str, callable_tp: Any
     """
     required = _unproducible_return(cls, callable_tp)
     if required is not None:
-        raise TypeCoercionError.class_as_factory(name, path, required)
+        reason = (
+            f"class {name!r} would be used as a factory, but its instances are not {required} (the Callable's"
+            f" declared return type). To use an instance of {name} as the callable, use the dict form:"
+            f" '{_defaults.CLASS_KEY}: {name}'"
+        )
+        raise TypeCoercionError.callable_refused(path, reason)
 
 
 def _resolve_target(target: Any, tp: Any, ctx: _SpecContext, opener: str) -> Any:
@@ -629,7 +635,13 @@ def promote_bare_spec(spec: str) -> dict[str, Any]:
 
 def _refuse_openers(present: list[str], where: str) -> NoReturn:
     """Refuse a spec holding *present*, which is not exactly one opener."""
-    raise TypeCoercionError.openers_refused(present, OPENERS, where)
+    if present:
+        rule = f"must not specify more than one of {list(OPENERS)} (got: {present})"
+    else:
+        *head, last = (repr(o) for o in OPENERS)
+        rule = f"must specify one of {', '.join(head)} or {last}"
+    msg = f"Callable dict at {_spelled_where(where)} {rule}"
+    raise TypeCoercionError._refusal(msg, reason=(where, f"a callable dict {rule}"))
 
 
 def _spec_parts(spec: dict, where: str) -> tuple[str, dict]:
@@ -806,9 +818,15 @@ def _call_value(spec: dict, tp: Any, ctx: _SpecContext) -> Any:
         targets = [repr(made_spec[_defaults.CALL_KEY]) for made_spec in made]
         if value in made:
             again = made.index(value)
-            raise ConfargError.call_never_ends(action, [*targets[again:], targets[again]], value)
+            cycle = " -> ".join([*targets[again:], targets[again]])
+            msg = f"Cannot {action}: {targets[-1]} returns {value!r}, a call already made there ({cycle})."
+            raise ConfargError(msg)
         if len(ctx.path) + len(made) > MAX_DEPTH:
-            raise ConfargError.calls_too_deep(action, targets, len(ctx.path), MAX_DEPTH)
+            msg = (
+                f"Cannot {action}: each call returns another, {len(targets)} calls from {targets[0]} to"
+                f" {targets[-1]}, which with the node's depth of {len(ctx.path)} nest deeper than {MAX_DEPTH} levels."
+            )
+            raise ConfargError(msg)
         made.append(value)
         spec = value
 
@@ -932,14 +950,21 @@ def _import_class_by_path(tag: Any, where: str, *, key: str | None = _defaults.C
     if not isinstance(tag, str):
         msg = f"The {key!r} key at {_spelled_where(where)} takes a dotted path, got {_src_type(tag)}."
         raise TypeCoercionError(msg)
+    # Every refusal says what it read the path from: the class key, or a type field's value
+    # (docs-dev/architecture/types/dotted-imports.md#one-reader-one-wording).
+    at = f"from the {key!r} key at {_spelled_where(where)}" if key else f"at {_spelled_where(where)}"
     try:
         obj = _import_dotted(tag)
     except SymbolNotFoundError as e:
-        raise TypeCoercionError.class_not_found(tag, where, str(e), key=key) from e
+        msg = f"Cannot import class {tag!r} {at}: {e}. Use a fully-qualified dotted path, e.g. 'mypackage.MyClass'."
+        raise TypeCoercionError._refusal(msg, reason=(where, _as_clause(str(e)))) from e
     except SymbolImportError as e:
-        raise SymbolImportError.class_import_failed(tag, where, str(e), key=key) from e
+        msg = f"Cannot import class {tag!r} {at}: {e}"
+        raise SymbolImportError(msg) from e
     if not isinstance(obj, type):
-        raise TypeCoercionError.not_a_class(tag, where, type(obj).__name__, key=key)
+        reason = f"expected a class, got {type(obj).__name__!r}"
+        msg = f"Cannot coerce {tag!r} {at}: {reason}."
+        raise TypeCoercionError._refusal(msg, reason=(where, reason))
     return obj
 
 
@@ -989,7 +1014,8 @@ def _check_callable_signature(obj: Any, tp: Any, path: str) -> None:
     reason = call_conforms(obj, expected)
     if reason is not None:
         name = getattr(obj, "__qualname__", None) or repr(obj)
-        raise TypeCoercionError.call_shape_refused(name, _spell_type(tp), path, reason)
+        reason = f"{name} cannot be called as {_spell_type(tp)} calls it: {reason}"
+        raise TypeCoercionError.callable_refused(path, reason)
 
 
 @dataclass(frozen=True)

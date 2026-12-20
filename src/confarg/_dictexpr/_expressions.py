@@ -39,6 +39,10 @@ from confarg.exceptions import (
     ExpressionEvalError,
     MissingReferenceError,
     UnsafeExpressionError,
+    _failure_text,
+    _in_expression,
+    _spell_field_path,
+    _spelled_where,
 )
 
 #: A position in the data, one segment per key or list index: a dict key as the data holds it
@@ -212,10 +216,12 @@ def unescape_data(data: Any, keep: Keeper | None = None) -> Any:
             return text
         if (live := next((s for s in spans if s.body is not None), None)) is not None:
             at = path[1:] if path[:1] == (_defaults.ROOT_KEY,) else path
-            raise ConfargError.unresolved_expression(
-                tuple(k if isinstance(k, int) else str(k) for k in at),
-                text[live.start : live.end],
+            where = f"The value at '{_spell_field_path(tuple(k if isinstance(k, int) else str(k) for k in at))}'"
+            msg = (
+                f"{where if at else 'The root value'} holds the expression {text[live.start : live.end]}, which"
+                " from_dict() does not resolve: build() resolves it, or pass the dict through resolve() first."
             )
+            raise ConfargError(msg)
         return kept(text, _rewrite_spans(text, spans, lambda span: _escape_text(text, span)))
 
     return _map_text(data, read)
@@ -1496,7 +1502,7 @@ def _eval_expr(tree: ast.Expression, namespace: _Namespace, context: str) -> Any
     except _RefusedError as exc:
         raise UnsafeExpressionError.refused(context, str(exc)) from None
     except Exception as exc:
-        raise ExpressionEvalError.failed(context, exc) from exc
+        raise ExpressionEvalError(_in_expression(context, _failure_text(exc))) from exc
 
 
 def _resolve_single(expr_str: str, namespace: _Namespace, node_path: _Path = ()) -> Any:
@@ -1567,7 +1573,9 @@ def _step(node: Any, part: Hashable, path: Sequence[Hashable], *, spelled: bool 
         if part in node:
             if spelled and index is not None and index in node:
                 other = next(key for key in node if key == index and not isinstance(key, str))
-                raise MissingReferenceError.ambiguous_key(_spell_path(path), cast("str", part), other)
+                msg = f"Field '{_spell_path(path)}' is ambiguous: '{part}' could be either the key {part!r}"
+                msg += f" or the key {other!r}"
+                raise MissingReferenceError(msg)
             return part, node[part]
         if index is not None and index in node:
             return index, node[index]  # a key no string spells, named as the scan names it
@@ -1989,7 +1997,12 @@ def _anchor_prefix(node_path: _Path, levels: int, scope: str = "document") -> _P
         docs-dev/architecture/expressions/reference-anchoring.md#reference-anchoring
     """
     if levels > len(node_path):
-        raise MissingReferenceError.anchor_above_root(_spell_path(node_path), len(node_path), levels, scope)
+        # The depth is counted on the path, since a key holding a dot makes its dotted spelling ambiguous to count.
+        msg = (
+            f"Relative reference '{'.' * levels}' at {_spelled_where(_spell_path(node_path))} climbs {levels} level(s)"
+            f" from a depth of {len(node_path)}, above the {scope} root; use '::' for the configuration root"
+        )
+        raise MissingReferenceError(msg)
     return node_path[: len(node_path) - levels]
 
 
@@ -2151,7 +2164,13 @@ class _DotRunPrefixer(_Prefixer):
         if _anchor_dot_count(node.id) is not None:
             return node
         if not self._levels:
-            raise MissingReferenceError.unanchorable(node.id)
+            # The document is the expression itself, so the reference would read inside its own value.
+            msg = (
+                f"Reference '{node.id}' at the root of an appended document cannot be anchored to it: the document is"
+                f" the value the expression computes, so '{node.id}' would be read inside its own value; use"
+                f" '::{node.id}' for the configuration root"
+            )
+            raise MissingReferenceError(msg)
         stand_in = ast.Name(id=_StandIn(_marker_text(self._levels)), ctx=ast.Load())
         return ast.copy_location(ast.Attribute(value=stand_in, attr=node.id, ctx=ast.Load()), node)
 

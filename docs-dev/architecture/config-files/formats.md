@@ -20,7 +20,7 @@ Enforcing it after include resolution rather than at parse time lets a root file
 `_load_raw` is `_load_any` plus that check, plus the one format restriction a document root carries: a data file is a value and not a layer, so `.csv`/`.tsv` is rejected there while `_load_any` reads it at a mounted node.
 
 An empty document is the one non-dict root that passes: YAML parses an empty file (and an explicit `null`) as `None`, which `_require_layer` reads as "contributes nothing", so an empty YAML file behaves like an empty TOML one.
-Every other non-dict root, a list or a scalar, raises `InvalidConfigFileError.non_dict_root`: loading it as `{}` would discard a file the user asked for, and the failure would surface much later as a missing field.
+Every other non-dict root, a list or a scalar, raises `InvalidConfigFileError` (`_files._require_layer`): loading it as `{}` would discard a file the user asked for, and the failure would surface much later as a missing field.
 
 ## Data files versus configuration layers
 

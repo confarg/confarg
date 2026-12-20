@@ -146,7 +146,7 @@ What the safety model refuses is quoted as a runtime failure is, with the same l
 That holds for every refusal: a body that does not parse, nests too deeply or writes a name Python normalizes, a disallowed construct, function, method or dunder, an indirect call, and a method called off a value that is no string.
 
 The refusal is raised bare, as a private `_RefusedError` holding the reason alone, and two sites quote it, the two that know which `${...}` was refused: the validation loop in `resolve_expressions` (step 4) for what the syntax shows, and `_eval_expr` for the receiver, whose type is known only at evaluation ([safety model](safety-model.md#a-method-is-a-string-method)).
-`UnsafeExpressionError.refused` and `ExpressionEvalError.failed` both word their message with `exceptions._in_expression`.
+`UnsafeExpressionError.refused` and the `ExpressionEvalError` that `_eval_expr` raises both word their message with `exceptions._in_expression`.
 Being private, the bare refusal cannot reach a user unquoted: no caller outside those two sites catches it.
 The quote is the `${...}` as written, as for a runtime failure, so a syntax refusal quotes `'${.x +}'`, not the body `'.x +'`; a refusal that does not parse keeps the parser's `SyntaxError` as its `__cause__`.
 

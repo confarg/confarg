@@ -130,6 +130,7 @@ from confarg._types import (
     _var_params,
 )
 from confarg.exceptions import (
+    _NONE_REMEDY,
     AmbiguousUnionError,
     ConfargError,
     FieldPath,
@@ -137,6 +138,7 @@ from confarg.exceptions import (
     MissingFieldError,
     SymbolNotFoundError,
     TypeCoercionError,
+    _a_copy_of_the_script,
     _spell_field_path,
     _spelled_where,
     _variant_reason,
@@ -190,7 +192,11 @@ def _refuse_unheld_cast(tp: Any, cast_tp: Any, path: FieldPath) -> None:
         docs-dev/architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds
     """
     if not holds_the_cast(tp, cast_tp):
-        raise TypeCoercionError.cast_not_held(cast_name_for_type(cast_tp), str(tp), _spell_field_path(path))
+        msg = (
+            f"Cannot cast to {cast_name_for_type(cast_tp)} at {_spelled_where(_spell_field_path(path))}:"
+            f" the field's type {tp} does not hold it. A cast names one of the types the field itself holds."
+        )
+        raise TypeCoercionError(msg)
 
 
 _LENGTH_OPS = (ListOp.APPEND, ListOp.DELETE, ListOp.DELETE_AFTER)
@@ -306,8 +312,16 @@ def _construct_struct_dispatch(tp: Any, data: Any, path: FieldPath) -> Any:
     if _defaults.CLASS_KEY in data:
         return _construct_by_class_path(tp, data, path)
     if is_protocol(_class_of(tp)):
+        # The implementers known by inheritance, offered as examples only: a structural one is never listed.
         examples = list(dict.fromkeys(dotted_name(_class_of(s)) for s in _struct_subclasses(tp)))
-        raise TypeCoercionError.protocol_demands_tag(dotted_name(_class_of(tp)), _spell_field_path(path), examples)
+        protocol, where = dotted_name(_class_of(tp)), _spell_field_path(path)
+        key = f"{where}.{_defaults.CLASS_KEY}" if where else _defaults.CLASS_KEY
+        msg = f"{protocol} at {_spelled_where(where)} is a Protocol:"
+        msg += f" name a class implementing it with the class key, {key}"
+        shown = ", ".join(examples[:3]) + (", …" if len(examples) > 3 else "")  # noqa: PLR2004  # a short list of examples
+        msg += f" (for example {shown})." if examples else "."
+        reason = f"{protocol} is a Protocol, and no class key names an implementer"
+        raise TypeCoercionError._refusal(msg, reason=(where, reason))
     if _demands_tag(tp):
         sub_names = ", ".join(dotted_name(_class_of(s)) for s in _direct_struct_subclasses(tp))
         msg = (
@@ -332,15 +346,11 @@ def _take_instance(tp: Any, data: Any, path: FieldPath) -> Any:
     bound = read_as(tp, data) if _holds(_class_of(tp), data) else None
     if bound is not None and (unheld := unheld_member(bound, data)) is not None:
         name, member_type, value = unheld
-        where = _spell_field_path(path)
-        raise TypeCoercionError.unheld_member(
-            spelled,
-            where,
-            _spell_field_path((*path, name)),
-            value,
-            _spell_type(member_type),
-        )
-    raise TypeCoercionError.no_instance_of(spelled, _src_type(data), data, _spell_field_path(path))
+        why = f"it holds {value!r} at '{_spell_field_path((*path, name))}', which is no {_spell_type(member_type)}."
+        raise TypeCoercionError.cannot_construct(spelled, _spell_field_path(path), why)
+    why = f"got {_src_type(data)} {data!r}, which is no {spelled}"
+    why += f"; an instance of {spelled}, or a dict of its fields, builds one."
+    raise TypeCoercionError.cannot_construct(spelled, _spell_field_path(path), why, plain=data)
 
 
 def _construct_taggable_leaf(tp: Any, data: MergeDict, path: FieldPath) -> Any:
@@ -406,8 +416,8 @@ def _construct_scalar(tp: Any, data: Any, path: FieldPath) -> Any:
     if _is_taggable_leaf(resolved) and isinstance(data, dict):
         return _construct_taggable_leaf(resolved, data, path)
     if isinstance(data, dict) and _defaults.CLASS_KEY in data:
-        spelled = _spell_type(resolved)
-        raise TypeCoercionError.leaf_takes_no_tag(data, spelled, _spell_field_path(path), _defaults.CALL_KEY)
+        why = f"{_spell_type(resolved)} is built from one value, not from keys"
+        raise TypeCoercionError.takes_no_tag(data, _spell_type(resolved), _spell_field_path(path), why)
     return read_once(_coerce_leaf, tp, data, _spell_field_path(path))
 
 
@@ -980,7 +990,11 @@ def build_from_nothing(build: Callable[[], Any], tp: Any, path: FieldPath, namin
             raise
         if naming is None:
             raise MissingFieldError(path, _spell_type(tp)) from None
-        raise TypeCoercionError.refused_empty_call(naming.name, _spell_field_path(path), str(e), naming.beside) from e
+        msg = (
+            f"Class {naming.name!r} at {_spelled_where(_spell_field_path(path))} cannot be built with no arguments:"
+            f" {e}. Supply the class's fields as keys beside the {naming.beside}."
+        )
+        raise TypeCoercionError(msg) from e
 
 
 def _construct_named(cls: Any, data: MergeDict, path: FieldPath, naming: _Naming) -> Any:
@@ -1001,7 +1015,14 @@ def _construct_named(cls: Any, data: MergeDict, path: FieldPath, naming: _Naming
     if is_protocol(_class_of(cls)):
         raise TypeCoercionError.names_a_protocol(naming.name, _spell_field_path(path))
     if isinstance(_class_of(cls), type) and (stub := stub_constructor(_class_of(cls))) is not None:
-        raise TypeCoercionError.inherits_a_stub_constructor(naming.name, stub.__qualname__, _spell_field_path(path))
+        where = _spell_field_path(path)
+        msg = (
+            f"Class {naming.name!r} at {_spelled_where(where)} cannot be built: its constructor is"
+            f" {stub.__qualname__}.__init__, a stub with no body, which would set none of the keys given."
+            " Define an __init__ on the class."
+        )
+        reason = f"class {naming.name!r} inherits {stub.__qualname__}.__init__, which has no body"
+        raise TypeCoercionError._refusal(msg, reason=(where, reason))
     if not _is_struct(cls):
         return construct(cls, data, path=path)
     flds = _struct_fields(cls)
@@ -1201,7 +1222,9 @@ def _refuse_keys_read_as_one(
     """
     for identity, keys in index.items():
         if len(keys) > 1:
-            raise TypeCoercionError.keys_read_as_one(what(), _spell_field_path(path), keys, reading(identity, keys))
+            listed = f"{', '.join(map(repr, keys[:-1]))} and {keys[-1]!r}"
+            why = f"keys {listed} {'both' if len(keys) == 2 else 'all'} {reading(identity, keys)}"  # noqa: PLR2004  # a pair
+            raise TypeCoercionError.cannot_construct(what(), _spell_field_path(path), why)
 
 
 def _spell_key(key: Any) -> str:
@@ -1235,15 +1258,15 @@ def read_key(kt: Any, key: Any, path: FieldPath) -> Any:
     except TypeCoercionError as e:
         where = _spell_field_path(path)
         # A key has no position of its own: the refusal names it as a key of the dict, with the reason a leaf gives
-        # beyond the key being no value of it, and the reasons of a union's variants, as a value's refusal does.
-        because = None if union else _variant_reason(e, where, token)
-        raise TypeCoercionError.cannot_read_key(
-            key,
-            _spell_type(kt),
-            where,
-            because,
-            refused=e if union else None,
-        ) from None
+        # beyond the key being no value of it, and the reasons of a union's variants, as a value's refusal does,
+        # without the none-word remedy that closes them, since a key is no field to set to None.
+        msg = f"Cannot read key {key!r} of the dict at {_spelled_where(where)} as {_spell_type(kt)}"
+        reason = f"key {key!r} is no {_spell_type(kt)}"
+        if union and (lines := [line for line in str(e).splitlines()[1:] if line != _NONE_REMEDY]):
+            msg = "\n".join([f"{msg}:", *lines])
+        elif not union and (because := _variant_reason(e, where, token)):
+            msg, reason = f"{msg}: {because}", f"{reason}: {because}"
+        raise TypeCoercionError._refusal(msg, reason=(where, reason)) from None
 
 
 _UNION_NO_MATCH: object = object()
@@ -1349,8 +1372,8 @@ def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path:
     reader = _first_spec_reader(non_none)
     structs = [rv for v in non_none if _is_struct(rv := _resolve_type(v))]
     if reader is None and not structs:
-        spelled = _spell_type(tp)
-        raise TypeCoercionError.union_takes_no_tag(data, spelled, _spell_field_path(path), _defaults.CALL_KEY)
+        why = f"no variant of {_spell_type(tp)} is built from keys"
+        raise TypeCoercionError.takes_no_tag(data, _spell_type(tp), _spell_field_path(path), why)
     tag, cls = _tagged_class(data, path)
     # Each variant the tagged class is a subclass of, by its class, with the class bound as it binds it.
     matching = [(_class_of(rv), b) for rv in structs if (b := _tagged_struct(cls, rv)) is not None]
@@ -1367,7 +1390,12 @@ def _construct_union_by_tag(tp: Any, non_none: list[Any], data: MergeDict, path:
         return construct(reader, data, path=path)
     valid_variants = sorted(dotted_name(rv) for rv in structs)
     twin = script_twin(cls, lambda c: any(_tagged_struct(c, rv) is not None for rv in structs))
-    raise TypeCoercionError.tag_fits_no_variant(tag, valid_variants, _spell_field_path(path), twin=twin)
+    # docs-dev/architecture/types/construction.md#inheritance
+    msg = (
+        f"Class {tag!r} at {_spelled_where(_spell_field_path(path))} is not compatible with any union variant."
+        f" Expected a subclass of one of: {valid_variants}.{_a_copy_of_the_script(tag, twin)}"
+    )
+    raise TypeCoercionError(msg)
 
 
 class _LeafVariants(NamedTuple):
@@ -1581,7 +1609,7 @@ def _construct_union(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: C901,
         seq_var = next((v for v in (*fixed, *collections) if _is_seq_variant(v)), None)
         if seq_var is not None:
             construct(seq_var, data, path=path)
-    raise TypeCoercionError.cannot_coerce_to_union(
+    raise TypeCoercionError.cannot_coerce(
         _src_type(data),
         data,
         " | ".join(_spell_type(v) for v in all_args),
@@ -1837,19 +1865,37 @@ def _builds_by_fields(var: Any, data: MergeDict, keys: set[str | ListOp]) -> boo
 
 
 def _construct_by_class_path(tp: type, data: MergeDict, path: FieldPath) -> Any:
-    """Import the class the class key names, validate it is a subclass of tp, and construct it."""
+    """Import the class the class key names, validate it is a subclass of tp, and construct it.
+
+    A TypedDict field's key names that TypedDict alone, and the refusal says so rather than
+    calling a class extending it no subclass.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-typeddict-is-a-struct-of-its-keys.md#a-class-key-names-the-typeddict-itself
+    """
     tag, cls = _tagged_class(data, path)
     if (bound := _tagged_struct(cls, tp)) is not None:
         return _build_tagged(_class_of(tp), [bound], tag, data, path)
     where, target = _spell_field_path(path), _class_of(tp)
     if _is_typeddict(tp):
-        raise TypeCoercionError.tag_names_another_than_the_typeddict(tag, dotted_name(target), where)
+        msg = (
+            f"Class {tag!r} at {_spelled_where(where)} is not {dotted_name(target)}: a class key at a TypedDict"
+            " field names that TypedDict alone, even one extending it, which builds a dict holding no class to name."
+        )
+        reason = f"class {tag!r} is not {dotted_name(target)}, the TypedDict the field names"
+        raise TypeCoercionError._refusal(msg, reason=(where, reason))
     # A parameterized field names its arguments: the class may subclass its class, but never be one bound so.
     parent = repr(tp) if _generic_origin(tp) is not None else dotted_name(tp)
     twin = script_twin(cls, lambda c: _tagged_struct(c, tp) is not None)
     if is_protocol(target) and isinstance(cls, type) and (reason := class_conforms(cls, target)) is not None:
         raise TypeCoercionError.tag_does_not_implement(tag, parent, reason, where, twin=twin)
-    raise TypeCoercionError.tag_not_a_subclass(tag, parent, where, _defaults.CALL_KEY, twin=twin)
+    # The call directive computes a value the field's type accepts, so it is no way to build the refused class.
+    msg = (
+        f"Class {tag!r} at {_spelled_where(where)} is not a subclass of {parent}.{_a_copy_of_the_script(tag, twin)}"
+        f" A '{_defaults.CALL_KEY}:' spec computes a value the field's type accepts, so it cannot build this class"
+        " either."
+    )
+    raise TypeCoercionError(msg)
 
 
 def _tagged_class(data: MergeDict, path: FieldPath) -> tuple[Any, Any]:

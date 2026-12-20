@@ -84,7 +84,7 @@ Only (a) with all three groups, or (c), leaves every front-end alike.
 ## Design of group 1, which was built and reverted
 
 - `_typedload/_coerce.py`: `type OnOverflow = Callable[[str, float, str], None]` (spelling, infinity, path); `_overflowed(text, infinity, path, on_overflow)` warns where it did, `stacklevel=4`, when the sink is `None`, and calls the sink otherwise; `_coerce_float_value(value, path, on_overflow=None)`; `_coerce_leaf(tp, value, path="", *, on_overflow=None)`.
-- `read_as_object` and `_quietly_taking` pass `_ignore_overflow`; `_try_coerce` passes a sink that notes the overflow, then warns once after the coercion with `FloatOverflowWarning.for_spelling`, `stacklevel=3` as before.
+- `read_as_object` and `_quietly_taking` pass `_ignore_overflow`; `_try_coerce` passes a sink that notes the overflow, then warns once after the coercion with the `FloatOverflowWarning` naming the spelling, `stacklevel=3` as before.
 - Threaded through `_construct_scalar`, `_construct_scalar_variant` and `_first_scalar_variant_taking` (a sixth parameter, `noqa: PLR0913`), all defaulting to `None`.
 - The trap: a helper that called the float coercer (`_coerce_scalar(builtin, value, path, on_overflow)`) added a frame, and the warning reported `_coerce.py` instead of `_construct.py`.
   A `_scalar_coercer(builtin, on_overflow)` that returns the coercer (a `functools.partial` for the float) keeps the frames.
