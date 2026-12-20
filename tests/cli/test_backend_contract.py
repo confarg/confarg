@@ -8499,6 +8499,15 @@ class _Restated:
     task: _RestatedTask = dataclasses_field(default_factory=_RestatedTask)
 
 
+@dataclass
+class _RestatedBelow:
+    """Tagged structs reached through an appended item and through keys argv spells more than one way."""
+
+    items: list[_RestatedTask] = dataclasses_field(default_factory=list)
+    colors: dict[_KeyColor, _RestatedTask] = dataclasses_field(default_factory=dict)
+    flags: dict[bool, _RestatedTask] = dataclasses_field(default_factory=dict)
+
+
 class TestARestatedOpenerStartsAfreshContract:
     """Within one source, a second opener or tag at a node starts it afresh, as a higher layer's does (BUG-238).
 
@@ -8535,6 +8544,42 @@ class TestARestatedOpenerStartsAfreshContract:
         argv = ["--task.class", f"{__name__}._RestatedSubTask", "--task.extra", "1"]
         argv += ["--task.class", f"{__name__}._RestatedTask"]
         assert loader.load(_Restated, argv=argv, env={}).task == _RestatedTask()
+
+    @pytest.mark.parametrize(
+        ("first", "again", "expected"),
+        [
+            pytest.param(
+                "items.-1",
+                "items.-1",
+                _RestatedBelow(items=[_RestatedTask()]),
+                id="appended-item",
+            ),
+            pytest.param(
+                "colors.RED",
+                "colors.r",
+                _RestatedBelow(colors={_KeyColor.RED: _RestatedTask()}),
+                id="enum-key",
+            ),
+            pytest.param(
+                "flags.true",
+                "flags.True",
+                _RestatedBelow(flags={True: _RestatedTask()}),
+                id="bool-key",
+            ),
+        ],
+    )
+    def test_a_restated_tag_below_a_node_the_path_reaches_by_its_identity(
+        self,
+        loader: ConfargLoader,
+        first: str,
+        again: str,
+        expected: _RestatedBelow,
+    ) -> None:
+        """The restart finds the node the way the write does: through an appended item, by the key's identity."""
+        argv = ["--items+", "{}"] if first.startswith("items") else []
+        argv += [f"--{first}.class", f"{__name__}._RestatedSubTask", f"--{first}.extra", "1"]
+        argv += [f"--{again}.class", f"{__name__}._RestatedTask"]
+        assert loader.load(_RestatedBelow, argv=argv, env={}) == expected
 
     def test_a_first_tag_keeps_the_fields_before_it(self, loader: ConfargLoader) -> None:
         """A tag after fields restates nothing: the fields are the class's."""

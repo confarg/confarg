@@ -741,22 +741,30 @@ def _peek_nested(d: MergeDict, path: list[str], at: MergeAt | None = None) -> An
 
     The read-only twin of :func:`_descend_creating`: it navigates append-specs the same way
     and stops at anything that is not a dict, so a caller can ask what ``_set_nested`` would
-    descend through before it descends. Keep the two in step. *at* is where *d* stands, which
-    reads each key's identity; the shape rule by default.
+    descend through before it descends. *at* is where *d* stands, which reads each key's
+    identity; the shape rule by default.
+    """
+    return _peek(d, path, at or MergeAt())[0]
+
+
+def _peek(d: MergeDict, path: list[str], at: MergeAt) -> tuple[Any, MergeAt]:
+    """Return the value stored at *path* and where it stands, as :func:`_descend` reaches it.
+
+    The read-only twin of :func:`_descend`, which opens nothing: the value is ``None`` when
+    the path is not (fully) there. Keep the two in step.
     """
     node: Any = d
-    at = at or MergeAt()
     for part in path:
         if not isinstance(node, dict):
-            return None
+            return None, at
         if (target := _navigate_append_spec(node, part)) is not None:
             node, at = target, at.child(part, node, None)
             continue
         key = _met_key(node, part, at)
         if key not in node:
-            return None
+            return None, at
         node, at = node[key], at.child(key, node, None)
-    return node
+    return node, at
 
 
 def _set_nested(d: MergeDict, path: list[str], value: Any, at: MergeAt | None = None) -> None:
