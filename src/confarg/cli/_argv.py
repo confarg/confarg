@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from confarg._parse_cli import _looks_like_flag, _normalize_eq_args, before_separator
+from confarg._parse_cli import _looks_like_flag, argv_flags, before_separator
 from confarg.exceptions import ConfargError
 
 if TYPE_CHECKING:
@@ -85,4 +85,4 @@ def spelled_flag_names(argv: Sequence[str]) -> set[str]:
     Dev Notes:
         docs-dev/architecture/cli-adapters/model.md#argv-is-the-only-writer
     """
-    return {tok[2:] for tok in _normalize_eq_args(argv) if _looks_like_flag(tok)}
+    return {key for key, *_ in argv_flags(argv)}

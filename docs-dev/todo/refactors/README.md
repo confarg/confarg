@@ -19,7 +19,6 @@ Working on refactoring should never modify tests, unless the ticket is about ref
 | [REF-159 — Which struct a tag binds, and cached introspection, are spelled several times](REF-159-tag-binding-and-cached-introspection.md) | trivial |  | S | low | none |
 | [REF-27 — Tests of the neutral flag model still live under `tests/cli/argparse/`](REF-27-neutral-flag-tests-under-argparse.md) | trivial |  | M | low | none |
 | [REF-108 — The library steers by process-wide warning filters](REF-108-the-library-steers-by-process-wide-warning-filters.md) | trivial |  | M | medium | behavior |
-| [REF-156 — Argv scans, flag placement and env writers repeat themselves](REF-156-argv-scans-placement-and-shared-writers.md) | trivial |  | M | low | none |
-| [REF-10 — Sweep for code obsoleted by past refactors](REF-10-sweep-obsoleted-code.md) | trivial | REF-98, REF-156, REF-157, REF-158, REF-159 | M | high | none |
+| [REF-10 — Sweep for code obsoleted by past refactors](REF-10-sweep-obsoleted-code.md) | trivial | REF-98, REF-157, REF-158, REF-159 | M | high | none |
 
 <!-- tickets:end -->
