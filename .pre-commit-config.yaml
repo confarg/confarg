@@ -3,7 +3,7 @@
 
 repos:
 - repo: https://github.com/pre-commit/pre-commit-hooks
-  rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c   # v6.0.0
+  rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
   hooks:
   - id: check-added-large-files
     args: [--maxkb=128]
@@ -26,36 +26,36 @@ repos:
     args: [--markdown-linebreak-ext=md]
 
 - repo: https://github.com/macisamuele/language-formatters-pre-commit-hooks
-  rev: 4380fbb73a154b5f5624794c1c78d9719ccc860f   # v2.16.0
+  rev: 4380fbb73a154b5f5624794c1c78d9719ccc860f  # frozen: v2.16.0
   hooks:
   - id: pretty-format-yaml
     args: [--autofix, --indent, '2', --preserve-quotes]
 
 - repo: https://github.com/codespell-project/codespell
-  rev: 2ccb47ff45ad361a21071a7eedda4c37e6ae8c5a   # v2.4.2
+  rev: 2ccb47ff45ad361a21071a7eedda4c37e6ae8c5a  # frozen: v2.4.2
   hooks:
   - id: codespell
     args: [--write-changes]
 
 - repo: https://github.com/asottile/add-trailing-comma
-  rev: 832dc73b1c9cea082ffcfeae01ae89dfc1ac5043   # v4.0.0
+  rev: 832dc73b1c9cea082ffcfeae01ae89dfc1ac5043  # frozen: v4.0.0
   hooks:
   - id: add-trailing-comma
 
 - repo: https://github.com/astral-sh/uv-pre-commit
-  rev: c665864e22f27255a10d82e14f8ccea6843fd65e   # 0.11.19
+  rev: c665864e22f27255a10d82e14f8ccea6843fd65e  # frozen: 0.11.19
   hooks:
   - id: uv-lock
 
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: 580f4ecf88124e8226fb96231fe92f115d14b339   # v0.17.8
+  rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # frozen: v0.17.8
   hooks:
   - id: ruff-check
     args: [--fix]
   - id: ruff-format
 
 - repo: https://github.com/confarg/markdown-code-snippet
-  rev: 5704a17d4736a5f0c4c75996cb65664d04a93649   # v0.0.1.dev2
+  rev: 5704a17d4736a5f0c4c75996cb65664d04a93649  # frozen: v0.0.1.dev2
   hooks:
   - id: markdown-code-snippet
     args: [examples/]
@@ -64,14 +64,20 @@ repos:
     types: [file]
 
 - repo: https://github.com/fsfe/reuse-tool
-  rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728   # v6.3.0
+  rev: ea739bff9c6daa1c4c8a5c5dfd069f3fb0374728  # frozen: v6.3.0
   hooks:
   - id: reuse
 
 - repo: https://github.com/rhysd/actionlint
-  rev: 914e7df21a07ef503a81201c76d2b11c789d3fca   # v1.7.12
+  rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # frozen: v1.7.12
   hooks:
   - id: actionlint
+
+- repo: https://github.com/renovatebot/pre-commit-hooks
+  rev: 92294954fc8de33829d589d1788f483e76763ef3  # frozen: 45.44.5
+  hooks:
+  - id: renovate-config-validator
+    args: [--strict]
 
 - repo: local
   hooks:
@@ -98,7 +104,7 @@ repos:
     pass_filenames: false
 
 - repo: https://github.com/rvben/rumdl-pre-commit
-  rev: 03a7d1a4936b5889602852175bca2d39acb3281e  # v0.3.0
+  rev: 03a7d1a4936b5889602852175bca2d39acb3281e  # frozen: v0.3.0
   hooks:
   - id: rumdl
     args: [--fix]

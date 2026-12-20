@@ -172,3 +172,4 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [Plans live under `todo/`](plans-live-under-todo.md) | beside the boards that cite them, not as a third top-level folder of `docs-dev/` |
 | [The board and anchor checks run as always-on pre-commit hooks](board-and-anchor-checks-run-in-pre-commit.md) | `ticket-boards`, `architecture-anchors` and `architecture-names` fail the commit, not a CI run nobody watches |
 | [The ruff hook and the dev dependency carry one pin](one-ruff-pin.md) | ruff sits in the dev group pinned `==` to the hook's rev, so `uv run ruff` and the hook give one answer |
+| [Renovate proposes aged upgrades](renovate-proposes-aged-upgrades.md) | nothing younger than 4 days; Python dependencies get security fixes only, hooks and Actions regular upgrades, a tool pinned twice one grouped PR |

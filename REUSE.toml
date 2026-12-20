@@ -13,6 +13,7 @@ path = [
     ".gitattributes",
     ".gitignore",
     ".python-version",
+    ".renovaterc.json",
 ]
 SPDX-FileCopyrightText = "2026 confarg contributors"
 SPDX-License-Identifier = "MPL-2.0"

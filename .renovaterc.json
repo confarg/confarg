@@ -1,0 +1,41 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":enablePreCommit"
+  ],
+  "minimumReleaseAge": "4 days",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "minimumReleaseAge": "4 days"
+  },
+  "packageRules": [
+    {
+      "description": "Python dependencies and the Python version: security fixes only",
+      "matchManagers": [
+        "pep621",
+        "pyenv"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The ruff hook and the dev dependency carry one pin, bumped together",
+      "matchPackageNames": [
+        "ruff",
+        "astral-sh/ruff-pre-commit"
+      ],
+      "enabled": true,
+      "groupName": "ruff"
+    },
+    {
+      "description": "The markdown-code-snippet hook and the dev dependency carry one pin, bumped together",
+      "matchPackageNames": [
+        "markdown-code-snippet",
+        "confarg/markdown-code-snippet"
+      ],
+      "enabled": true,
+      "groupName": "markdown-code-snippet"
+    }
+  ]
+}
