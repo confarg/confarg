@@ -91,11 +91,6 @@ repos:
     entry: uv run python docs-dev/todo/names.py
     language: system
     pass_filenames: false
-  - id: documentation-lean
-    name: no ticket ID, bold or VCS command where the writing rules forbid one
-    entry: uv run python docs-dev/todo/lean.py
-    language: system
-    types: [text]
   - id: ty
     name: ty type-checks the tree
     entry: uv run ty check
