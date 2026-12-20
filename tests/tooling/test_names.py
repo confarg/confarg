@@ -105,6 +105,10 @@ def tree(tmp_path):
     _write(package / "_relative.py", "from ._other import imported_here as again\nfrom . import _merge\n")
     _write(package / "cli" / "__init__.py", "from confarg.cli._build import shaped\n")
     _write(package / "cli" / "_build.py", "def shaped():\n    pass\n")
+    _write(package / "cli" / "argparse.py", "import argparse\n\n\ndef _register():\n    pass\n")
+    _write(package / "cli" / "click.py", "def _command():\n    import click\n")
+    _write(package / "exceptions.py", "class ConfigError(Exception):\n    pass\n")
+    _write(package / "_json.py", "def loads():\n    pass\n")
     return tmp_path
 
 
@@ -177,6 +181,9 @@ def test_a_name_the_code_defines_resolves(tree, span):
         "Derived.gone",
         "_local_only",
         "_attribute_only",
+        "exceptions.gone",
+        "cli.argparse._gone",
+        "_json._gone",
     ],
 )
 def test_a_name_the_code_does_not_define_is_reported(tree, span):
@@ -205,6 +212,16 @@ def test_a_name_the_code_does_not_define_is_reported(tree, span):
 )
 def test_a_span_that_names_nothing_of_the_code_is_skipped(tree, span):
     """A key, a Python name, a file name or a spelling is no name of the code, and is not checked."""
+    assert _errors(tree, f"| q | `{span}` |\n") == []
+
+
+@pytest.mark.parametrize("span", ["argparse.ArgumentParser", "click.Context", "argparse._gone"])
+def test_a_module_spelled_as_a_foreign_one_is_skipped(tree, span):
+    """``argparse`` spells ``cli.argparse`` and the standard library's module alike: neither is checked.
+
+    A one-segment spelling is foreign when it names a module of the standard library or one
+    ``src/confarg`` imports, a lazy import included (``click``).
+    """
     assert _errors(tree, f"| q | `{span}` |\n") == []
 
 
