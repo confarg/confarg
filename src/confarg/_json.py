@@ -52,12 +52,8 @@ def loads(
     def build(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         obj = dict(pairs)
         if len(obj) < len(pairs) and not twice:
-            seen: set[str] = set()
-            for key, _ in pairs:
-                if key in seen:
-                    twice.append((obj, key))
-                    break
-                seen.add(key)
+            first = {key: index for index, (key, _) in reversed(list(enumerate(pairs)))}
+            twice.append((obj, next(key for index, (key, _) in enumerate(pairs) if first[key] < index)))
         return obj
 
     value = json.loads(text, object_pairs_hook=build)
