@@ -1828,7 +1828,7 @@ class _InitParams:
         names: Every parameter name, in signature order.
         defaults: The declared default of each parameter that has one; ``*args`` and
             ``**kwargs`` have none here. A dataclass ``default_factory`` field shows
-            ``_DATACLASS_FACTORY_DEFAULT``, which :func:`_init_defaults` replaces by a call.
+            ``_DATACLASS_FACTORY_DEFAULT``, which :func:`_struct_default_makers` replaces by the factory.
         shape: How the members call the constructor.
         constructor: The function whose annotations type the parameters, None when the
             class takes nothing.
@@ -2012,18 +2012,27 @@ def _init_defaults(tp: Any) -> dict[str, Any]:
     Dev Notes:
         docs-dev/architecture/types/introspection.md#introspection-is-cached-per-class
     """
-    # Never cache this: its [] and {}, and a factory's value, would be shared by every constructed instance.
+    return {name: make() for name, make in _init_default_makers(tp).items()}
+
+
+def _init_default_makers(tp: Any) -> dict[str, Callable[[], Any]]:
+    """Return {name: maker} for the constructor parameters of a struct that have defaults, each maker giving it.
+
+    :func:`_init_defaults` with the defaults not yet made, so a caller makes only the ones it
+    uses: ``*args`` and ``**kwargs`` make a fresh [] and {}, the other parameters as
+    :func:`_struct_default_makers` makes them.
+    """
+    # Never cache the made values: their [] and {}, and a factory's value, would be shared by every instance.
     params = _init_params(tp)
-    out: dict[str, Any] = {}
+    declared = _struct_default_makers(tp)
+    out: dict[str, Callable[[], Any]] = {}
     for name in params.names:
         if name == params.var.positional:
-            out[name] = []
+            out[name] = list
         elif name == params.var.keyword:
-            out[name] = {}
-        elif name in params.defaults:
-            default = params.defaults[name]
-            factory = default is _DATACLASS_FACTORY_DEFAULT
-            out[name] = _class_of(tp).__dataclass_fields__[name].default_factory() if factory else default
+            out[name] = dict
+        elif name in declared:
+            out[name] = declared[name]
     return out
 
 
@@ -2245,16 +2254,33 @@ def _struct_omissible(tp: Any) -> frozenset[str]:
     return _typeddict_optional_keys(_class_of(tp)) if _is_typeddict(tp) else frozenset()
 
 
-def _struct_declared_defaults(tp: Any) -> dict[str, Any]:
-    """Return the defaults a struct declares as values for its members, calling nothing to get them.
+def _struct_default_makers(tp: Any) -> dict[str, Callable[[], Any]]:
+    """Return {name: maker} for the members a struct declares a default for, each maker giving that default.
 
-    The constructor's parameter defaults, a dataclass ``default_factory`` field's left out.
-    A fresh dict per call, never cached: the values are the class's own objects.
+    A value the constructor's signature declares is given as the class's own object, a
+    dataclass ``default_factory`` field's by calling the factory, afresh on each call.
+    ``*args`` and ``**kwargs`` declare none (:func:`_init_default_makers` adds theirs).
 
     Dev Notes:
-        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
     """
-    return {n: d for n, d in _init_params(tp).defaults.items() if d is not _DATACLASS_FACTORY_DEFAULT}
+    cls = _class_of(tp)
+    return {
+        name: cls.__dataclass_fields__[name].default_factory
+        if default is _DATACLASS_FACTORY_DEFAULT
+        else functools.partial(_given, default)
+        for name, default in _init_params(tp).defaults.items()
+    }
+
+
+def _given(value: Any) -> Any:
+    """Return *value*: the maker of a default the class declares as a value."""
+    return value
+
+
+def _is_made_default(tp: Any, name: str) -> bool:
+    """Whether struct *tp*'s member *name* has its default made by a ``default_factory`` rather than declared."""
+    return _init_params(tp).defaults.get(name) is _DATACLASS_FACTORY_DEFAULT
 
 
 def _resolve_struct(

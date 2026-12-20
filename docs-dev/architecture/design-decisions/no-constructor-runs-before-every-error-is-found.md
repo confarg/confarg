@@ -2,6 +2,7 @@
 
 `build()` constructs in two passes (`_typedload._phase.two_phase`, FEAT-5).
 The dry pass walks the whole configuration as construction does, reading every leaf, import, Enum member and builtin's subclass, and calls no constructor: where one would build an object, it holds a stand-in, `_phase.Unbuilt`, carrying only the object's class.
+A `default_factory` is user code too: where construction fills a member from one, the dry pass holds the stand-in, and the real pass calls the factory ([a made default is made once](a-field-default-is-the-base-layer.md#a-made-default-is-made-once)).
 It collects every error it meets rather than stopping at the first.
 Only once it found none does the real pass walk again and call the constructors.
 

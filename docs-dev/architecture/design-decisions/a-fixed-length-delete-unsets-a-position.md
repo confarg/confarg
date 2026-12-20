@@ -32,6 +32,7 @@ A fixed tuple has no answer of its own, so its position is `None` or missing; re
 - The default layer merges the field default under the keyed form, which takes the position out of the default, and drops the delete, met; one that met no laid default is dropped as any unmet delete is.
   It then lays, at each position left unset, what construction fills it with, `_typedload._construct.unset_position`, so `${pt.x}` reads 1, the value `pt.x` builds to; the two ask one function and cannot drift.
 - Construction reads a delete at a position as the position unset, under a carried base too, and fills it by `unset_position`.
+- `resolve()` puts the delete back where it met the default, so its result reads back as the same build: `--pt.x-` over `pt: Pt = Pt(5, 6)` resolves to `pt: {y: 6, x: {__unset__: true}}`, which builds `Pt(1, 6)` again ([a field default is the base layer](a-field-default-is-the-base-layer.md#untouched-defaults-are-taken-out-again)).
 
 ## A file's list delete is refused there
 

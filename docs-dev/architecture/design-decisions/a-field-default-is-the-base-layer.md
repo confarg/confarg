@@ -6,6 +6,7 @@ So a default behaves as a lower configuration file holding the same value would:
 
 - an expression reads a default nobody set: with `n: int = 42`, a file's `m: '${n}'` builds `m == 42`;
 - a patch the merge left pending applies over the default: `--v+ 3` on `v: tuple[int, ...] = (0, 1)` builds `(0, 1, 3)`, `--v.0-` builds `(1,)`, and `--pt.y 5` on a namedtuple defaulting to `Pt(1, 2)` builds `Pt(1, 5)`;
+- a dict refines a dict default: `d: dict[str, int] = field(default_factory=lambda: {"x": 1})` with `--d.y 2`, or a file's `d: {y: 2}`, builds `{"x": 1, "y": 2}`;
 - a pending op where no default is laid applies over nothing, which is what construction would build, so an expression reads the list (`${len(xs)}` under `--xs+ a b`), not the op dict ([a pending list op is applied before resolution](a-pending-list-op-is-applied-before-resolution.md#a-pending-list-op-is-applied-before-resolution));
 - a patch that does not fit the default is refused as it would be over the file: a file's `t: {__append__: [1]}` on `t: tuple[int, int] = (0, 0)` overruns it, "expected 2 elements, got 3", and a stray `t: {foo: 1}` is refused as with no default.
 
@@ -13,14 +14,13 @@ So a default behaves as a lower configuration file holding the same value would:
 
 The default layer is the one place a default meets a patch, for every type.
 
-## Tier 1: defaults read without running code
+## Which defaults are laid
 
-Only a value the class declares is laid: a dataclass field's `default` and a plain class's `__init__` parameter default (`_types._struct_declared_defaults`), and a namedtuple's own defaults, when the value is a leaf (`None`, `bool`, `int`, `float`, `str`, an enum member, a registered leaf type) or a tuple of them at a sequence-typed field, laid as the positional list a file writes.
-Reading these calls nothing: the defaults stay the class's business, confarg reads them and never makes them.
+A dataclass field's `default` or `default_factory`, a plain class's `__init__` parameter default (`_types._struct_default_makers`) and a namedtuple's own defaults are laid when the value is a leaf (`None`, `bool`, `int`, `float`, `str`, an enum member, a registered leaf type), or a list, a dict, a set or a tuple of them at any depth, a tuple only at a sequence-typed field, each laid as a file writes it (a sequence as the positional list).
+So `xs: list[int] = field(default_factory=lambda: [0])` with `--xs+ 1` builds `[0, 1]`, as it does over a file's `xs: [0]`, and a plain class's mutable `xs=[0]` alike.
 
-- A `default_factory` is not called and its value not laid, so a list, dict or set default is no base: `list[int]` defaulting to `[0]` with `--xs+ 1` builds `[1]`.
-  Making it one would change what an append means on every collection field, and run user code at build time.
-- A struct instance default (`sub: Sub = field(default_factory=Sub)`, a frozen instance) is not laid either: laying it means building the instance and serializing it back into merged-dict form.
+- A struct instance default (`sub: Sub = field(default_factory=Sub)`, a frozen instance), or a value holding one at any depth, is not laid: laying it means building the instance and serializing it back into merged-dict form.
+  The factory of a struct-typed field is not called to be laid, since what it makes is an instance.
 - A struct field with no default whose class defaults every field is laid as its class's defaults, since construction builds it from `{}` anyway; one with a required field is not, so no `MissingFieldError` moves from `db` to `db.host`.
 - A fixed-length node a source spells by key gets, at each position it leaves unset, what construction fills it with (`_typedload._construct.unset_position`): a namedtuple field's class default, a fixed tuple's `None` where its type takes it.
   So `${pt.x}` reads 1 under `--pt.y 5` whatever the field default, as `pt.x` builds to, and a position a delete unset reads its class default ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#how-each-stage-carries-it)).
@@ -71,8 +71,20 @@ Kept, it would reach construction as the merge's sentinel, which a typed field r
 - `merge()` keeps it.
   It is "save as written", so a dumped merge writes the delete as `{__unset__: true}` and deletes what a lower file holds when it is layered over one.
   `resolve()` and `from_dict()` lay the defaults, so they drop it.
-- A default that is not laid is not met.
-  A `default_factory` or an instance default is no base, so `--d.x-` over `d = field(default_factory=lambda: {"x": 1})` keeps `x`.
+- A default that is not laid is not met: an instance default is no base, so `--sub.p-` over `sub = field(default_factory=lambda: Sub(p=5))` keeps `p` at 5.
+
+## A dict's deleted key stays gone
+
+A key delete at a node the type reads as a dict, or as a fixed-length sequence, reaches the default even when a source met it first: the merge keeps it where it stands rather than spending it (`MergeAt.keeps_key_deletes`, asked by `_merge._spent_if_met` and `_deep_merge`).
+With `d: dict[str, int] = field(default_factory=lambda: {"x": 1, "z": 3})`, `--d.x-` builds `{"z": 3}` over nothing and over a file's `d: {x: 2}` alike, and `--d.x- --d.x 9` builds `{"x": 9, "z": 3}`.
+A dict key has no default of its own, only the whole dict has one, so falling back to it would return the value the delete removed; a struct field's delete is spent on the source it meets and falls back to the class default, `--sub.p-` building `Sub`'s `p` whether or not a file set it.
+A delete kept at a dict that met a key a source set is kept met (`_merge._MET_DELETE`): the dict it stands in was set, so it is no dict its unmet deletes alone filled (`_default_layer._kept`), and with `d: dict[str, int]` and no default, a file's `d: {a: 1}` and `--d.a-` build `{}`.
+`merge()` writes the kept delete, `x: {__unset__: true}`, met or not: read back alone, a dict holding nothing else reads as unset.
+
+Rejected: spending the delete on the source it met, the default's key coming back, `{"x": 1, "z": 3}` over the file and `{"z": 3}` over nothing (maintainer's choice), as for a fixed-length position ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#the-delete-removes-the-position-from-the-default-too)).
+Followed: RFC 7396 and Helm, where a deleted member is gone from the result; OmegaConf's `~d.x` removes the key from a tree that holds the structured defaults already.
+
+A node only `Any` types is not read as a dict, so its delete is spent: over an `Any` field defaulting to a dict, a key a file held and a delete removed comes back from the default.
 
 Rejected: refusing a baseless key delete, as Hydra's `~key` and RFC 6902's `remove` refuse a missing member.
 A key delete over a base that lacks the key is a no-op, so the error would turn on whether some layer has written the dict at all (`d: {}` in a file silencing it).
@@ -80,10 +92,24 @@ Followed: RFC 7396 (JSON Merge Patch) and Helm, where `null` for an absent membe
 
 ## Untouched defaults are taken out again
 
-Every tier-1 default is laid so an expression can read it, and each one no source touched is recorded and taken out once expressions are resolved (`drop_untouched`), before construction.
+Every laid default is laid so an expression can read it, and each one no source touched is recorded and taken out once expressions are resolved (`drop_untouched`), before construction.
 Construction then applies it from the class (`_construct_struct`'s `defs`).
 Building it through `construct()` instead would refuse defaults that work — `x: int = None` — would change others — `x: float = 1` would build `1.0` where the class wrote `1` ([a float reads an int as its digits](a-float-reads-an-int-as-its-digits.md#a-float-reads-an-int-as-its-digits)) — and would replace the class's own object with a copy.
 `resolve()` therefore returns the patched defaults (`{"v": [0, 1, 3]}`) and leaves out the untouched ones, so `from_dict(T, resolve(T, raw))` builds what `build(T, raw)` builds.
+
+`resolve()` keeps each delete that removed a key or a position of a laid default (`LaidDefaults.met_deletes`), so `--d.x-` resolves to `{"d": {"z": 3, "x": DELETE}}`, which `dump_file` writes as `x: {__unset__: true}`: the dict reads back, through `from_dict()` or as a file, without the default's `x`, and `--pt.x-` over `pt: Pt = Pt(5, 6)` reads back as `Pt(1, 6)`, not `Pt(5, 6)`.
+Rejected: `from_dict()` replacing a dict default rather than refining it, which keeps the sentinel out of `resolve()` but leaves a resolved dict saved as a file bringing the deleted key back.
+
+## A made default is made once
+
+The layer calls a `default_factory` once per run, the first time a field needs its default, and construction takes the object it made where no source touched the field (`_typedload._construct.MadeDefault`), so `${run_id}` over `run_id: str = field(default_factory=lambda: uuid4().hex)` reads the value the field holds.
+Construction calls a factory only for a member it fills, and in the real pass alone: the dry pass holds its value as a stand-in, as it holds an object it does not build ([no constructor runs before every error is found](no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
+A factory at a field that may take a laid value is called before the dry pass, since a reference or a patch reads its value; where its value holds a struct instance it is not laid, and construction takes what it made all the same.
+One at a field taking only struct instances, a struct type or a union of them and `None`, is not called, its value never laid, so `field(default_factory=Db)` builds no `Db` before every error is found.
+A factory that raises lays nothing, and construction calls it again and reports what it raises.
+
+`resolve()` leaves an untouched made default out, as every untouched default: a factory giving a new value on each call is called again by `from_dict(T, resolve(T, raw))`, so a resolved `${run_id}` and the rebuilt field disagree ([limitations](../limitations.md#field-defaults)).
+Rejected: writing a made default an expression read, or every made default, into `resolve()`'s output: a second rule beside the untouched declared defaults, built through `construct()`, which changes some ([above](#untouched-defaults-are-taken-out-again)); whether a resolved dict pins such a value is the replay's question.
 
 ## A default string stays text
 
@@ -104,8 +130,11 @@ The layer lays a string escaped (`_dictexpr._expressions.escape_expressions`, wh
   `_merge_existing_value` is the combiner for one field, and it normalizes nothing.
 - Materializing untouched defaults in `resolve()`'s output, to show the effective configuration: `from_dict(resolve())` would then build them through `construct()`, which refuses some that work (above).
 - Evaluating a default's `${...}`, as a Hydra structured config does: a default the class declares is its value, and a configuration that wants a derived value writes the expression itself.
+- Leaving a `default_factory` unlaid, so that no user code runs to lay it: construction calls the factory on every build anyway, and nearly every list, dict or set default of a dataclass is one, so `+`, an index patch and a key delete would mean one thing over a file and another over the default.
+- Laying a made default for references only, a write replacing it: a second rule, under which the default is no lower layer.
 
 ## Precedents
 
 OmegaConf `structured()` materializes a dataclass's defaults as nodes, calling each `default_factory` and reading back what a nested instance's `__post_init__` computed, and refuses a field typed by a plain class; interpolation reads those nodes.
-Hydra composes on that tree, and jsonargparse starts from the parser's defaults, its `omegaconf+` mode resolving over the merged result. pydantic-settings ranks defaults lowest and has no patch operations or references. confarg follows them on what a reference and a patch see, and departs on where: the defaults enter at `build()`, and only what is read without running code.
+Hydra composes on that tree, and jsonargparse starts from the parser's defaults, its `omegaconf+` mode resolving over the merged result. pydantic-settings ranks defaults lowest and has no patch operations or references. jsonargparse's `--xs+=1` appends to the parser's default list.
+confarg follows them on what a reference and a patch see, and departs on where: the defaults enter at `build()`, and a struct instance is not laid.

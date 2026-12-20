@@ -1624,3 +1624,167 @@ class TestCheck:
     def test_a_constructors_refusal_is_beyond_it(self) -> None:
         """``check()`` accepts what only a constructor refuses: no constructor runs."""
         assert confarg.check(_Validated, {"b": -1}) is None
+
+
+class _Pt(NamedTuple):
+    x: int = 1
+    y: int = 2
+
+
+@dataclasses.dataclass
+class _HoldsAMadeDict:
+    d: dict[str, int] = dataclasses.field(default_factory=lambda: {"x": 1, "z": 3})
+    pt: _Pt = _Pt(5, 6)  # noqa: RUF009  # an immutable default that disagrees with the class's
+
+
+class TestADeleteThatMetADefaultReadsBack:
+    """``resolve()`` keeps a delete that removed a key or a position of a laid default (FEAT-38)."""
+
+    @pytest.mark.parametrize(
+        ("argv", "field", "expected"),
+        [
+            (["--d.x-"], "d", {"z": 3}),
+            (["--pt.x-"], "pt", _Pt(1, 6)),
+        ],
+        ids=["dict-key", "fixed-length-position"],
+    )
+    def test_from_dict_and_a_reload_build_what_build_built(
+        self,
+        tmp_path: Path,
+        argv: list[str],
+        field: str,
+        expected: Any,
+    ) -> None:
+        """Without it, the default's ``x`` would come back in the read-back."""
+        merged = confarg.merge(_HoldsAMadeDict, argv=argv, env={})
+        resolved = confarg.resolve(_HoldsAMadeDict, merged)
+        assert getattr(confarg.build(_HoldsAMadeDict, merged), field) == expected
+        assert getattr(confarg.from_dict(_HoldsAMadeDict, resolved), field) == expected
+        saved = tmp_path / "saved.yaml"
+        confarg.dump_file(resolved, saved)
+        assert getattr(confarg.load(_HoldsAMadeDict, argv=["--config", str(saved)], env={}), field) == expected
+
+    def test_the_kept_delete_is_spelled_as_a_file_writes_it(self) -> None:
+        """The delete stands beside the keys left, as ``{__unset__: true}`` in a saved file."""
+        resolved = confarg.resolve(_HoldsAMadeDict, confarg.merge(_HoldsAMadeDict, argv=["--d.x-"], env={}))
+        assert resolved == {"d": {"z": 3, "x": DICT_DELETE}}
+
+
+_MADE = iter(range(10**9))
+_BUILT_DBS: list[str] = []
+
+
+@dataclasses.dataclass
+class _MadeInner:
+    run_id: int = dataclasses.field(default_factory=lambda: next(_MADE))
+
+
+@dataclasses.dataclass
+class _MadeOuter:
+    inner: _MadeInner
+    log: str = ""
+
+
+@dataclasses.dataclass
+class _Db:
+    host: str = "h"
+
+    def __post_init__(self) -> None:
+        _BUILT_DBS.append(self.host)
+
+
+@dataclasses.dataclass
+class _App:
+    db: _Db = dataclasses.field(default_factory=_Db)
+    port: int = 0
+
+
+_FACTORY_CALLS: list[str] = []
+
+
+def _made_db() -> _Db:
+    _FACTORY_CALLS.append("db")
+    return _Db()
+
+
+def _made_dbs() -> list[_Db]:
+    _FACTORY_CALLS.append("dbs")
+    return [_Db()]
+
+
+def _made_dict() -> dict[str, int]:
+    _FACTORY_CALLS.append("d")
+    return {"z": 1}
+
+
+@dataclasses.dataclass
+class _Unlaid:
+    """Factories whose values hold a struct instance, which the layer makes but does not lay."""
+
+    one: Any = dataclasses.field(default_factory=_made_db)
+    many: list[_Db] = dataclasses.field(default_factory=_made_dbs)
+
+
+@dataclasses.dataclass
+class _MaybeDb:
+    db: _Db | None = dataclasses.field(default_factory=_Db)
+    port: int = 0
+
+
+@dataclasses.dataclass
+class _MadeDict:
+    d: dict[str, int] = dataclasses.field(default_factory=_made_dict)
+
+
+class TestAMadeDefaultIsMadeOnce:
+    """The layer calls a ``default_factory`` once, and the field holds what it made (FEAT-38)."""
+
+    def test_a_made_default_it_does_not_lay_is_made_once(self) -> None:
+        """A value holding a struct instance is not laid, and construction takes it rather than make another."""
+        _FACTORY_CALLS.clear()
+        _BUILT_DBS.clear()
+        built = confarg.load(_Unlaid, argv=[], env={})
+        assert _FACTORY_CALLS == ["db", "dbs"]
+        assert _BUILT_DBS == ["h", "h"]
+        assert built.one == _Db()
+        assert built.many == [_Db()]
+
+    def test_a_field_dropped_for_its_unmet_delete_is_made_once(self) -> None:
+        """``--d.q-`` deletes nothing, so the field reads as untouched: its factory is still called once."""
+        _FACTORY_CALLS.clear()
+        assert confarg.load(_MadeDict, argv=["--d.q-"], env={}).d == {"z": 1}
+        assert _FACTORY_CALLS == ["d"]
+
+    def test_a_union_of_structs_runs_no_factory_before_the_dry_pass(self) -> None:
+        """``Db | None`` takes no value the layer lays, so ``field(default_factory=Db)`` waits for the real pass."""
+        _BUILT_DBS.clear()
+        with pytest.raises(ConfargError):
+            confarg.load(_MaybeDb, argv=["--port", "x"], env={})
+        assert _BUILT_DBS == []
+
+    def test_a_reference_reads_the_object_the_field_holds(self) -> None:
+        """A factory giving a new value on each call is read and built as one value."""
+        made = iter(range(100))
+
+        @dataclasses.dataclass
+        class _Run:
+            run_id: int = dataclasses.field(default_factory=lambda: next(made))
+            log: str = ""
+
+        run = confarg.load(_Run, argv=["--log", "${run_id}.log"], env={})
+        assert run.log == f"{run.run_id}.log"
+        assert next(made) == 1  # one call in all
+
+    def test_a_struct_built_from_nothing_holds_what_was_read(self) -> None:
+        """Below a field built from ``{}``, a made default is taken whole too."""
+        run = confarg.load(_MadeOuter, argv=["--log", "id-${inner.run_id}"], env={})
+        assert run.log == f"id-{run.inner.run_id}"
+
+    def test_the_dry_pass_runs_no_factory(self) -> None:
+        """``field(default_factory=Db)`` builds no ``Db`` before every error is found."""
+        _BUILT_DBS.clear()
+        with pytest.raises(ConfargError):
+            confarg.load(_App, argv=["--port", "x"], env={})
+        assert _BUILT_DBS == []
+        assert confarg.load(_App, argv=[], env={}).db.host == "h"
+        assert _BUILT_DBS == ["h"]

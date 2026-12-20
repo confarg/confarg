@@ -69,13 +69,14 @@ Open work belongs on the boards in [`../todo/`](../todo/README.md), and the reas
 
 ## Field defaults
 
-A field default is the layer below every source only where the class declares it as a value ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code)):
+A field default is the layer below every source only where its value is laid ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid)):
 
-- A `default_factory` is never called to be laid, so a list, dict or set default is no base: a `list[int]` defaulting to `[0]` with `--xs+ 1` builds `[1]`, and `${xs}` misses (tier 2).
-- A struct instance default is not laid, nor its fields: `${sub.a}` misses under `sub: Sub = field(default_factory=Sub)` unless a source names `sub` (tier 3).
+- A struct instance default is not laid, nor its fields: `${sub.a}` misses under `sub: Sub = field(default_factory=Sub)` unless a source names `sub`.
+- A `default_factory` that gives a new value on each call is called again by `from_dict(T, resolve(T, raw))`, since `resolve()` leaves an untouched default out: a resolved `${run_id}` then disagrees with the rebuilt `run_id` ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#a-made-default-is-made-once)).
+- Over a field only `Any` types, defaulting to a dict, a key a file held and a delete removed comes back from the default: the type reads no dict there, so the delete is spent on the file ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#a-dicts-deleted-key-stays-gone)).
 - A default of a leaf type confarg has no registration for (`complex`, `ZoneInfo`) is not laid.
 - Below a tag that is an expression, or a struct with subclasses and no tag, no default is laid: which class's defaults apply is not known before construction.
-- Below a union whose struct variants share the keys a value gives, where a value telling them apart by its type holds an expression, no default is laid either: `--v.x ${k}` under `v: IntX | StrX` builds `IntX`, but `${v.n}` beside it misses; the class key, `--v.class …IntX`, lays its defaults ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code)).
+- Below a union whose struct variants share the keys a value gives, where a value telling them apart by its type holds an expression, no default is laid either: `--v.x ${k}` under `v: IntX | StrX` builds `IntX`, but `${v.n}` beside it misses; the class key, `--v.class …IntX`, lays its defaults ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid)).
 - An expression that produces a patch dict replaces the default rather than patching it: the defaults are combined with the data before expressions resolve.
 
 ## Casts

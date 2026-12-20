@@ -18,7 +18,7 @@ The cases the question ran, with what they build:
 
 - No configuration changes.
   The README's Unions section, tutorial 6 (`--dbpath` builds `SQLiteConfig`) and tutorial 8's discriminator pattern (a `Literal` field) keep working, and so does `Job | dict[str, str]`, which a tagged-only rule would have to refuse or redefine.
-- The cells the question counted are fixed one by one: a reference missing a default below a union a structural match decides ([a field default is the base layer](a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code)), and a token matching two struct variants a file's value tells apart ([a struct match reads a value as the union of its field types](a-struct-match-reads-a-value-as-its-field-types-union.md#a-struct-match-reads-a-value-as-the-union-of-its-field-types)).
+- The cells the question counted are fixed one by one: a reference missing a default below a union a structural match decides ([a field default is the base layer](a-field-default-is-the-base-layer.md#which-defaults-are-laid)), and a token matching two struct variants a file's value tells apart ([a struct match reads a value as the union of its field types](a-struct-match-reads-a-value-as-its-field-types-union.md#a-struct-match-reads-a-value-as-the-union-of-its-field-types)).
 
 Precedent: pydantic's default "smart" union mode and jsonargparse 4.53 offer the value to every variant too; msgspec, cattrs, OmegaConf and tyro refuse an untagged union of structs, at the type or at the value (run for the question, on 3.12).
 

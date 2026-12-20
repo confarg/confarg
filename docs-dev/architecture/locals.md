@@ -59,7 +59,8 @@ An index patch meets the item its own layer's op holds as the merge meets it, th
 The combined value is a copy, though, and over a layer that only overrides a copy breaks the in-place coercion: where the item and the patch both hold a namespace (`--items '[{"sub": {"locals": {"n": 3}}}]' --items.0.sub.locals.n 5`), the coerced `5` would land in the copy and `${.locals.n * 2}` would read the string.
 So the reading puts the patch's very namespace dict back into the combined value, the keys only the item wrote laid into it first: they are checked and coerced with the rest, and the merge, which combines the two, reads the same values from it.
 
-Index positions in the merge and in `build()` agree because no default laid below a list holds an item that can hold a namespace: only a tuple of leaves is laid.
+Index positions in the merge and in `build()` agree where no default is laid below the list: a laid default's items come first in `build()`, and the merge does not see them.
+Of the items a laid default holds, only a namedtuple can hold a namespace.
 
 ## A list op in a namespace is its list
 

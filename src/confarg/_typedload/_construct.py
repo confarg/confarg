@@ -32,7 +32,7 @@ from confarg._cast import cast_name_for_type, holds_the_cast, type_for_cast_name
 from confarg._conformance import class_conforms, instance_conforms, is_protocol, stub_constructor
 from confarg._dictexpr._expressions import contains_expression
 from confarg._import import dotted_name, script_twin
-from confarg._listops import _copied_if_changed
+from confarg._listops import _copied_if_changed, _index_keys_over_nothing
 from confarg._merge import (
     MERGE_OP_KEYS,
     ListOp,
@@ -75,6 +75,7 @@ from confarg._typedload._phase import (
     phase,
     read_once,
     unbuilt,
+    unknown,
     user_code,
     user_code_failed,
 )
@@ -90,11 +91,13 @@ from confarg._types import (
     _fixed_seq_types,
     _generic_origin,
     _IllFormedJson,
+    _init_default_makers,
     _init_params,
     _is_callable,
     _is_dict,
     _is_frozenset,
     _is_list,
+    _is_made_default,
     _is_namedtuple,
     _is_seq_variant,
     _is_set,
@@ -116,7 +119,6 @@ from confarg._types import (
     _spelled_position,
     _src_type,
     _StrToken,
-    _struct_defaults,
     _struct_fields,
     _struct_member_names,
     _struct_omissible,
@@ -729,6 +731,25 @@ def _names_a_target(data: MergeDict, keys: Sequence[str]) -> bool:
     )
 
 
+class MadeDefault:
+    """A default a ``default_factory`` made for the default layer, which no source touched: construction takes it whole.
+
+    The object a reference read is the one the field holds, so the factory is not called again.
+    No container: a walk over the data meets it as a leaf.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-made-default-is-made-once
+    """
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
+
+    def __repr__(self) -> str:
+        return f"<made default {self.value!r}>"
+
+
 def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
     """Construct a value of *tp* from *data*: a pin, a None *tp* takes and a typed call first, then by its shape.
 
@@ -742,6 +763,8 @@ def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
     """
     if isinstance(data, Unbuilt):
         return data  # a call's value in the dry pass: nothing to read until it is made
+    if isinstance(data, MadeDefault):
+        return data.value
     tp = _resolve_type(tp)
     pinned = _try_pinned_dict(data)
     if pinned is not None:
@@ -1046,7 +1069,7 @@ def _construct_struct(tp: Any, data: MergeDict, path: FieldPath) -> Any:
     any unknown key is, its caller having taken out a key it read as the tag.
     """
     flds = _struct_fields(tp)
-    defs = _struct_defaults(tp)
+    defs = _init_default_makers(tp)
     omissible = _struct_omissible(tp)
 
     def refuse_unknown() -> Any:
@@ -1060,7 +1083,8 @@ def _construct_struct(tp: Any, data: MergeDict, path: FieldPath) -> Any:
         if name in data:
             return construct(ft, data[name], path=fp)
         if name in defs:
-            return defs[name]
+            # A factory is user code: the dry pass holds its value unmade, as it holds an object it does not build.
+            return unknown() if phase() is Phase.DRY and _is_made_default(tp, name) else defs[name]()
         if name in omissible:
             return _OMITTED
         if builds_from_nothing(ft):
@@ -1090,6 +1114,7 @@ def _build_items(et: Any, data: Any, path: FieldPath) -> list[Any]:
     if isinstance(data, list | set | frozenset | tuple):
         return _each_item(et, data, path)
     if isinstance(data, dict):
+        data = _index_keys_over_nothing(data)
         if ListOp.BASE in data:
             # CLI-produced dict with an explicit base list; apply ops in order.
             at = _merge_at(list[et])
@@ -1761,7 +1786,7 @@ def struct_variant_matched_before_resolution(tp: Any, data: MergeDict) -> Struct
     each struct would build is none too, as finding it runs the class.
 
     Dev Notes:
-        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
         docs-dev/architecture/expressions/deferral-rule.md#deferral-rule
     """
     variants = [v for v in _union_args_no_none(tp) if _is_struct_variant(_resolve_type(v))]

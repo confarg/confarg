@@ -26,15 +26,18 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from confarg import _defaults
 from confarg._dictexpr._expressions import contains_expression, escape_expressions
-from confarg._listops import ListOp, _copied_if_changed, _holds_list_ops
+from confarg._listops import ListOp, _copied_if_changed, _holds_list_ops, _index_keys_over_nothing
 from confarg._merge import (
+    _MET_DELETE,
     _SHAPE,
+    DICT_DELETE,
     MergeAt,
     _apply_list_ops,
     _DeleteSentinel,
     _is_pin_dict,
     _merge_existing_value,
     _replace_base,
+    _unset_positions,
 )
 from confarg._naming import _tag_bindings
 from confarg._parse_cli import _locals_keys
@@ -42,6 +45,7 @@ from confarg._typed_merge import TypedAt, merge_at, merge_root
 from confarg._typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
 from confarg._typedload._construct import _UNSET as _UNSET_POSITION
 from confarg._typedload._construct import (
+    MadeDefault,
     TagReading,
     _is_typed_call,
     builds_from_nothing,
@@ -60,6 +64,7 @@ from confarg._types import (
     _elem_type,
     _fixed_position,
     _fixed_seq_types,
+    _is_made_default,
     _is_seq_variant,
     _is_struct,
     _position_key,
@@ -68,7 +73,7 @@ from confarg._types import (
     _root_kind,
     _spell_type,
     _spelled_position,
-    _struct_declared_defaults,
+    _struct_default_makers,
     _struct_fields,
     _struct_required,
     _union_branches,
@@ -112,22 +117,41 @@ class Undecided(NamedTuple):
 class LaidDefaults(NamedTuple):
     """The data with the defaults laid under it, where it holds a default nobody touched, and its undecided unions.
 
-    *undecided* is the run's one record of them: :func:`settle_pending` keeps it up to date as
-    resolution settles nodes, and :func:`refusal_below` reads it.
+    *made* holds, at each untouched path whose default a ``default_factory`` made, what
+    construction takes there instead of making it again (:func:`drop_untouched`). *met_deletes*
+    are the paths of the key deletes that removed a key or a position of a laid default.
+    *undecided* is the run's one record of the undecided unions: :func:`settle_pending` keeps
+    it up to date as resolution settles nodes, and :func:`refusal_below` reads it.
     """
 
     data: MergeDict
     untouched: tuple[DataPath, ...]
+    made: dict[DataPath, Any]
+    met_deletes: tuple[DataPath, ...]
     undecided: list[Undecided]
 
 
 @dataclasses.dataclass
 class _Walk:
-    """What one laying walk carries: its mode, and the untouched paths and undecided unions it records."""
+    """What one laying walk carries: its mode, and the paths, made defaults and unions it records.
+
+    *defaults* holds each field's default by its class and path, made once however often the
+    walk passes it, as when it walks a root again over nothing (:func:`lay_defaults`).
+    """
 
     for_resolution: bool
     untouched: list[DataPath] = dataclasses.field(default_factory=list)
+    made: dict[DataPath, Any] = dataclasses.field(default_factory=dict)
+    met_deletes: list[DataPath] = dataclasses.field(default_factory=list)
     undecided: list[Undecided] = dataclasses.field(default_factory=list)
+    defaults: dict[tuple[Any, DataPath], _Default] = dataclasses.field(default_factory=dict)
+
+    def default_at(self, cls: Any, path: DataPath, make: Callable[[], Any] | None, ft: Any) -> _Default:
+        """Return the default *make* gives the field of *cls* at *path*, made once per walk."""
+        key = (cls, path)
+        if key not in self.defaults:
+            self.defaults[key] = _Default(make, ft, self)
+        return self.defaults[key]
 
 
 def lay_defaults(target: Any, data: MergeDict, *, for_resolution: bool) -> LaidDefaults:
@@ -173,7 +197,7 @@ def lay_defaults(target: Any, data: MergeDict, *, for_resolution: bool) -> LaidD
         laid = _with_namespaces_applied(laid, _locals_keys(target), ())
     else:
         laid = data
-    return LaidDefaults(laid, tuple(walk.untouched), walk.undecided)
+    return LaidDefaults(laid, tuple(walk.untouched), walk.made, tuple(walk.met_deletes), walk.undecided)
 
 
 def refusal_below(laid: LaidDefaults, miss: MissingReferenceError) -> ConfargError | None:
@@ -275,29 +299,48 @@ def _at_path(root: MergeAt, data: MergeDict, path: Sequence[Hashable]) -> MergeA
     return at
 
 
-def drop_untouched(data: MergeDict, untouched: Sequence[DataPath]) -> MergeDict:
+def drop_untouched(data: MergeDict, laid: LaidDefaults, *, for_construction: bool) -> MergeDict:
     """Return *data* without the untouched defaults :func:`lay_defaults` recorded, never mutating it.
 
     Resolution rewrites only expression strings, so every recorded path still leads where
-    it did. Construction applies those defaults itself, as the class's own objects.
+    it did. Construction applies those defaults itself, as the class's own objects; with
+    *for_construction*, a default a ``default_factory`` made is left in their place, which
+    construction takes whole (:class:`~confarg._typedload._construct.MadeDefault`), so the
+    field holds the object a reference read. Without it (``resolve()``), each delete that
+    met a laid default is put back where it stood, so the dict reads back as the same build.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#untouched-defaults-are-taken-out-again
     """
-    for path in untouched:
-        data = _without(data, path)
+    for path in laid.untouched:
+        data = _at(data, path, laid.made[path] if for_construction and path in laid.made else _REMOVED)
+    if not for_construction:
+        for path in laid.met_deletes:
+            data = _at(data, path, DICT_DELETE)
     return data
 
 
-def _without(node: Any, path: DataPath) -> Any:
-    """Return *node* without what *path* reaches, copying only the containers along it."""
+# What :func:`_at` puts where the value goes.
+_REMOVED: Any = object()
+
+
+def _at(node: Any, path: DataPath, value: Any) -> Any:
+    """Return *node* with *value* at what *path* reaches, removed for ``_REMOVED``, copying the containers along it.
+
+    A path that leads nowhere leaves *node* as it is.
+    """
     head, *rest = path
     if isinstance(node, dict):
+        if not rest:
+            if value is _REMOVED:
+                return {k: v for k, v in node.items() if k != head} if head in node else node
+            return {**node, head: value}
         if head not in node:
             return node
-        if not rest:
-            return {k: v for k, v in node.items() if k != head}
-        return {**node, head: _without(node[head], tuple(rest))}
+        return {**node, head: _at(node[head], tuple(rest), value)}
     if isinstance(node, list) and isinstance(head, int) and 0 <= head < len(node) and rest:
         copy = list(node)
-        copy[head] = _without(node[head], tuple(rest))
+        copy[head] = _at(node[head], tuple(rest), value)
         return copy
     return node
 
@@ -418,13 +461,14 @@ def _is_gone(value: Any) -> bool:
 def _kept(original: MergeDict, rebuilt: MergeDict) -> Any:
     """Return *rebuilt* without the keys whose value :func:`_is_gone`, ``_PRUNED`` if that empties it.
 
-    A dict the data held empty stays: it was written so, not filled by a delete.
+    A dict the data held empty stays: it was written so, not filled by a delete. So does one
+    whose delete removed a key a layer set (``_MET_DELETE``): a layer set the dict.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-delete-meets-the-defaults-last
     """
     kept = {k: v for k, v in rebuilt.items() if not _is_gone(v)}
-    if original and not kept:
+    if original and not kept and not any(v is _MET_DELETE for v in rebuilt.values()):
         return _PRUNED
     return _copied_if_changed(original, kept)
 
@@ -461,7 +505,7 @@ def _union(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
     construction reads it (:func:`~confarg._typedload._construct.struct_variant_matched_before_resolution`).
 
     Dev Notes:
-        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
     """
     variants = _union_branches(tp)
     if len(variants) == 1:
@@ -539,15 +583,13 @@ def _struct(cls: Any, node: MergeDict, path: DataPath, walk: _Walk) -> Any:
     """
     try:
         fields = _struct_fields(cls)
-        defaults = _struct_declared_defaults(cls)
+        defaults = _struct_default_makers(cls)
         required = _struct_required(cls)
     except _INTROSPECTION_ERRORS:
         return _untyped(node)
-    laid_at = {
-        name: _merged_form(defaults[name], ft, walk) if name in defaults else _NOT_LAID for name, ft in fields.items()
-    }
+    given = {name: walk.default_at(cls, (*path, name), defaults.get(name), ft) for name, ft in fields.items()}
     held = {
-        name: _held(node[name], ft, laid_at[name], (*path, name), walk) for name, ft in fields.items() if name in node
+        name: _held(node[name], ft, given[name], (*path, name), walk) for name, ft in fields.items() if name in node
     }
     kept = _kept(node, {**node, **held})
     if kept is _PRUNED:
@@ -555,17 +597,69 @@ def _struct(cls: Any, node: MergeDict, path: DataPath, walk: _Walk) -> Any:
     out = _with_namespaces_applied(dict(kept), _namespace_keys(cls), path)
     for name, ft in fields.items():
         fpath = (*path, name)
-        laid = laid_at[name]
         if name in out or not walk.for_resolution:
             continue
-        if laid is not _NOT_LAID:
-            out[name] = laid
+        default = given[name]
+        if default.laid is not _NOT_LAID:
+            out[name] = default.laid
             walk.untouched.append(fpath)
+            if _is_made_default(cls, name):
+                walk.made[fpath] = MadeDefault(default.value)
+        elif default.value is not _NOT_LAID and _is_made_default(cls, name):
+            # Made but not laid (a struct instance in it): construction takes it all the same.
+            walk.untouched.append(fpath)
+            walk.made[fpath] = MadeDefault(default.value)
         elif name in required and builds_from_nothing(ft):
             # Construction builds such a field from {}: its class's defaults are what it will hold.
-            out[name] = _struct(_resolve_type(ft), {}, fpath, _Walk(for_resolution=True))
+            inner = _Walk(for_resolution=True)
+            out[name] = _struct(_resolve_type(ft), {}, fpath, inner)
             walk.untouched.append(fpath)
+            if made := {p[-1]: m for p, m in inner.made.items() if p[:-1] == fpath}:
+                walk.made[fpath] = made
     return _copied_if_changed(node, out)
+
+
+class _Default:
+    """A member's default, made the first time it is asked for: a ``default_factory`` is called once at most.
+
+    *value* is the object the class gives, *laid* its merged form, ``_NOT_LAID`` where there is
+    none, it is not laid (:func:`_merged_form`), or the factory raised: construction then calls
+    it and reports what it raises.
+    """
+
+    __slots__ = ("_ft", "_make", "_value", "_walk")
+
+    def __init__(self, make: Callable[[], Any] | None, ft: Any, walk: _Walk) -> None:
+        self._make, self._ft, self._walk = make, ft, walk
+        self._value: Any = _UNMADE
+
+    @property
+    def value(self) -> Any:
+        """The default as the class gives it, ``_NOT_LAID`` where it has none or making it raised."""
+        if self._value is _UNMADE:
+            self._value = _NOT_LAID
+            # A struct-typed field's default is an instance, which is not laid: its factory is not called for it.
+            if self._make is not None and not _takes_only_structs(self._ft):
+                try:
+                    self._value = self._make()
+                except Exception:  # noqa: BLE001  # construction calls it again, and reports it
+                    self._value = _NOT_LAID
+        return self._value
+
+    @property
+    def laid(self) -> Any:
+        """The default in its merged form, ``_NOT_LAID`` where it is not laid."""
+        value = self.value
+        return _NOT_LAID if value is _NOT_LAID else _merged_form(value, self._ft, self._walk)
+
+
+# A default not made yet.
+_UNMADE: Any = object()
+
+
+def _takes_only_structs(ft: Any) -> bool:
+    """Whether every value a field of type *ft* takes, ``None`` aside, is a struct instance, which is never laid."""
+    return all(_type_kind(branch) is _TypeKind.STRUCT for branch in _union_branches(ft))
 
 
 def _namespace_keys(cls: Any) -> tuple[str, ...]:
@@ -576,25 +670,41 @@ def _namespace_keys(cls: Any) -> tuple[str, ...]:
         return ()
 
 
-def _held(value: Any, ft: Any, laid: Any, fpath: DataPath, walk: _Walk) -> Any:
+def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) -> Any:
     """Return what a field the data sets holds with the defaults laid below it, a bare delete as it is.
 
-    A fixed-length position a delete unsets is taken out of the default too: the merge keeps
-    the delete in the keyed form it leaves (:func:`~confarg._merge._unset_positions`), and,
-    having met the default, it is dropped here, the position left for construction to fill
-    as it fills an unset one.
+    A dict refines a dict default and patches a list one, as over a lower file holding it;
+    over an empty default it applies as over nothing, an empty list being no base
+    (:func:`~confarg._listops._index_keys_over_nothing`) and an empty dict changing nothing.
+    A key delete that meets the default removes its key, or unsets its position, and is
+    recorded as met (:func:`_met_deletes`): the merge keeps such a delete for the default
+    (:meth:`~confarg._merge.MergeAt.keeps_key_deletes`), and a fixed-length node keeps it in
+    the keyed form it leaves (:func:`~confarg._merge._unset_positions`), the position left for
+    construction to fill as it fills an unset one.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-delete-meets-the-defaults-last
     """
-    if isinstance(value, _DeleteSentinel):
-        return value
-    if isinstance(laid, list) and _patches_a_list(value, ft):
-        value = _merge_existing_value(laid, value, _spelled(fpath), merge_at(ft))
+    if isinstance(value, _DeleteSentinel) or not _patches_a_default(value, ft):
+        return _node(ft, value, fpath, walk)
+    laid = default.laid
+    at = merge_at(ft)
+    if laid and (
+        isinstance(laid, dict) or (isinstance(laid, list) and (_is_seq_variant(ft) or _union_has_seq_variant(ft)))
+    ):
+        met = _met_deletes(laid, value, at, fpath)
+        if not met and _untyped(value) is _PRUNED:
+            # Nothing but deletes no layer met: the field reads as one the data omits (_kept).
+            return _node(ft, value, fpath, walk)
+        walk.met_deletes.extend(met)
+        value = _merge_existing_value(laid, value, _spelled(fpath), at)
         if isinstance(value, dict) and ListOp.BASE not in value:
             value = {k: v for k, v in value.items() if not isinstance(v, _DeleteSentinel)}
     return _node(ft, value, fpath, walk)
 
 
-def _patches_a_list(value: Any, ft: Any) -> bool:
-    """Whether *value*, at a field of type *ft*, is a patch the field's list default is the base of.
+def _patches_a_default(value: Any, ft: Any) -> bool:
+    """Whether *value*, at a field of type *ft*, is a patch the field's default is the base of, should it be laid.
 
     A dict carrying its own base, a cast pin, or one construction reads as a value of its own
     (a tag, a typed call: :func:`~confarg._typedload._construct.reads_as_new_value`) replaces
@@ -602,11 +712,35 @@ def _patches_a_list(value: Any, ft: Any) -> bool:
     """
     return (
         isinstance(value, dict)
-        and (_is_seq_variant(ft) or _union_has_seq_variant(ft))
         and ListOp.BASE not in value
         and not _is_pin_dict(value)
         and not reads_as_new_value(value, ft)
     )
+
+
+def _met_deletes(laid: Any, value: MergeDict, at: MergeAt, path: DataPath) -> list[DataPath]:
+    """Return the paths of the key deletes in *value* that meet a key or a position *laid* holds, at any depth.
+
+    A key is met as the merge meets it (:meth:`~confarg._merge.MergeAt.key_identity`), so
+    ``"1"`` meets the ``1`` of a ``dict[int, str]`` default, and ``x`` the first position of
+    a namedtuple default.
+    """
+    if isinstance(laid, list):
+        if at.fixed_length() is None:
+            return []
+        return [(*path, k) for k, v in value.items() if isinstance(v, _DeleteSentinel) and not isinstance(k, ListOp)]
+    if not isinstance(laid, dict):
+        return []
+    held = {at.key_identity(k): k for k in laid}
+    met: list[DataPath] = []
+    for k, v in value.items():
+        if isinstance(k, ListOp) or (below := held.get(at.key_identity(k), _UNMADE)) is _UNMADE:
+            continue
+        if isinstance(v, _DeleteSentinel):
+            met.append((*path, k))
+        elif isinstance(v, dict):
+            met.extend(_met_deletes(laid[below], v, at.child(k, laid, value), (*path, k)))
+    return met
 
 
 def _sequence(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
@@ -618,6 +752,7 @@ def _sequence(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
     element = _element_type(tp)
     if isinstance(node, list):
         return _items(node, element, path, walk)
+    node = _keyed_over_its_base(tp, _index_keys_over_nothing(node))
     variable = _fixed_seq_types(tp) is None
     if variable and (applied := _applied_over_nothing(tp, node, path)) is not None:
         return _items(applied, element, path, walk)
@@ -642,6 +777,31 @@ def _sequence(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
     elif (positions := _index_keyed(out)) is not None:
         return positions
     return _copied_if_changed(node, out)
+
+
+def _keyed_over_its_base(tp: Any, node: MergeDict) -> MergeDict:
+    """Return the fixed-length *node*, a base beside patches naming positions, in the keyed form construction reads.
+
+    The merge carries the base for construction, which alone knows the type there; here the
+    type is known, so the base is keyed and the patches merged over it, as the merge keys a
+    base a delete unsets a position of (:func:`~confarg._merge._unset_positions`), and an
+    expression reads each position: ``${pair.y}`` under ``--pair.y 9`` over ``pair: P = P(0, 0)``.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer
+    """
+    base = node.get(ListOp.BASE)
+    if not isinstance(base, list) or any(op in node for op in (ListOp.APPEND, ListOp.DELETE, ListOp.DELETE_AFTER)):
+        return node
+    at = merge_at(tp)
+    fixed = at.fixed_length()
+    patches = [(k, v) for k, v in node.items() if k is not ListOp.BASE]
+    # A base of another length, a delete and a key naming no position are construction's to read or refuse.
+    if fixed is None or len(base) != len(_fixed_seq_types(fixed) or ()):
+        return node
+    if any(isinstance(v, _DeleteSentinel) or _fixed_position(fixed, k) is None for k, v in patches):
+        return node
+    return _unset_positions(fixed, base, node, at)
 
 
 def _refuse_an_op_at_a_whole_root(target: Any, data: MergeDict) -> None:
@@ -757,26 +917,27 @@ def _element_type(tp: Any) -> Callable[[Any], Any]:
 def _merged_form(value: Any, ft: Any, walk: _Walk) -> Any:
     """Return a default as the merged dict holds such a value, or ``_NOT_LAID`` when it is not laid.
 
-    Only what the class declares as a value is laid (tier 1): a leaf, ``None``, or a tuple
-    of them at a sequence-typed field, as the positional list a file would write. A list, a
-    dict, a set and a struct instance are not.
+    A leaf, ``None``, and a list, a dict, a set or a tuple of them at any depth are laid, as
+    a file would write them: a sequence as the positional list, a tuple only at a
+    sequence-typed field. A struct instance, anywhere in the value, is not.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
     """
-    if isinstance(value, list | dict | set | frozenset):
-        return _NOT_LAID
     if isinstance(value, tuple) and not (_is_seq_variant(ft) or _union_has_seq_variant(ft)):
         return _NOT_LAID
     return _element_form(value, walk)
 
 
 def _element_form(value: Any, walk: _Walk) -> Any:
-    """Return a leaf, or a tuple's element, in its merged form; ``_NOT_LAID`` for anything else."""
+    """Return a leaf, or a container's element, in its merged form; ``_NOT_LAID`` for anything else."""
     if isinstance(value, enum.Enum):
         return value
     if isinstance(value, str):
         return escape_expressions(value) if walk.for_resolution else value
     if value is None or isinstance(value, (bool, int, float)) or _registered_leaf_of(value) is not None:
         return value
-    if isinstance(value, tuple | list):
+    if isinstance(value, tuple | list | set | frozenset):
         items = [_element_form(v, walk) for v in value]
         return _NOT_LAID if any(i is _NOT_LAID for i in items) else items
     if isinstance(value, dict):

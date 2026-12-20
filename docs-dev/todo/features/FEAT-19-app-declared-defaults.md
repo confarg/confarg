@@ -55,7 +55,7 @@ The anchoring rule is the whole design in one line: it is [expressions/reference
 Ownership is transitive, so `Config` may wire anything in its subtree at any depth — and a reused `Project` still cannot reach the root, because it does not know where it is mounted.
 You can only wire what you own, and the anchor enforces that rather than documenting it.
 
-A Python default the class declares as a value is laid below the data in `build()` and `resolve()`, so `${data.batch_size}` over a Python-defaulted field reads it ([a field default is the base layer](../../architecture/design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)); a `default_factory` or struct-instance default is not (FEAT-38, FEAT-39).
+A Python default, declared or made by a `default_factory`, is laid below the data in `build()` and `resolve()`, so `${data.batch_size}` over a Python-defaulted field reads it ([a field default is the base layer](../../architecture/design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)); a struct-instance default is not (FEAT-39).
 A Python default is how a class defaults its own field; a declared default is how a composer defaults its children's.
 The split is ownership, not value kind.
 

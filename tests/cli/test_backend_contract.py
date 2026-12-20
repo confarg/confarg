@@ -15057,3 +15057,64 @@ class TestAStructMatchReadsATokenAsItsFieldTypesUnionContract:
         by_env = loader.load(_StructsToldApartByAToken, argv=[], env=env, env_prefix="APP_")
         assert getattr(by_argv, field) == getattr(by_env, field) == expected
         assert type(getattr(by_argv, field).__dict__[key]) is type(expected.__dict__[key])
+
+
+@dataclass
+class _FactoryDefaults:
+    """Collection defaults a ``default_factory`` makes, laid as the base layer (FEAT-38)."""
+
+    xs: list[int] = dataclasses_field(default_factory=lambda: [0])
+    d: dict[str, int] = dataclasses_field(default_factory=lambda: {"x": 1, "z": 3})
+    empty: list[int] = dataclasses_field(default_factory=list)
+    n: int = 0
+
+
+@dataclass
+class _EmptiedDicts:
+    """Dict fields with no default, which a delete of the only key a file set empties (FEAT-38)."""
+
+    req: dict[str, int]
+    opt: dict[str, int] | None = None
+
+
+class TestAFactoryDefaultIsTheBaseLayerContract:
+    """A ``default_factory``'s value is the layer below every source, on every front-end and channel (FEAT-38)."""
+
+    def test_an_append_extends_it(self, loader: ConfargLoader) -> None:
+        """``--xs+ 1`` over a factory's ``[0]`` builds ``[0, 1]``, as over a file's ``xs: [0]``."""
+        by_argv = loader.load(_FactoryDefaults, argv=["--xs+", "1"], env={})
+        by_env = loader.load(_FactoryDefaults, argv=[], env={"APP_XS+": "1"}, env_prefix="APP_")
+        assert by_argv.xs == by_env.xs == [0, 1]
+
+    def test_a_key_refines_a_dict_default(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A flag, a variable and a file each add a key to the default's."""
+        expected = {"x": 1, "z": 3, "y": 2}
+        assert loader.load(_FactoryDefaults, argv=["--d.y", "2"], env={}).d == expected
+        assert loader.load(_FactoryDefaults, argv=[], env={"APP_D__Y": "2"}, env_prefix="APP_").d == expected
+        assert loader.load(_FactoryDefaults, argv=["--config", str(tmp_yaml("d: {y: 2}\n"))], env={}).d == expected
+
+    def test_a_deleted_key_stays_gone_over_a_file(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``--d.x-`` removes the file's ``x`` and the default's alike, so the same flag means the same thing."""
+        base = tmp_yaml("d: {x: 2}\n")
+        assert loader.load(_FactoryDefaults, argv=["--d.x-"], env={}).d == {"z": 3}
+        assert loader.load(_FactoryDefaults, argv=["--config", str(base), "--d.x-"], env={}).d == {"z": 3}
+        rewritten = loader.load(_FactoryDefaults, argv=["--config", str(base), "--d.x-", "--d.x", "9"], env={})
+        assert rewritten.d == {"x": 9, "z": 3}
+
+    def test_deleting_a_files_last_key_leaves_an_empty_dict(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A dict a file set stays set when a flag deletes its last key: ``{}``, not a missing field or ``None``."""
+        base = tmp_yaml("req: {a: 1}\nopt: {a: 1}\n")
+        built = loader.load(_EmptiedDicts, argv=["--config", str(base), "--req.a-", "--opt.a-"], env={})
+        assert built.req == {}
+        assert built.opt == {}
+
+    def test_an_expression_reads_it(self, loader: ConfargLoader) -> None:
+        """``${len(xs)}`` and ``${d.z}`` read the made default."""
+        assert loader.load(_FactoryDefaults, argv=["--n", "${len(xs) + d.z}"], env={}).n == 4  # 1 + 3
+
+    def test_index_keys_over_an_empty_default_spell_the_list(self, loader: ConfargLoader) -> None:
+        """An empty list is no base: ``APP_EMPTY__0`` and ``--empty.0`` build the list, as over nothing."""
+        by_argv = loader.load(_FactoryDefaults, argv=["--empty.0", "5", "--empty.1", "6"], env={})
+        env = {"APP_EMPTY__0": "5", "APP_EMPTY__1": "6"}
+        by_env = loader.load(_FactoryDefaults, argv=[], env=env, env_prefix="APP_")
+        assert by_argv.empty == by_env.empty == [5, 6]

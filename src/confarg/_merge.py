@@ -48,21 +48,33 @@ DICT_DELETE: _DeleteSentinel = _DeleteSentinel()
 # layer is in, one no layer met is dropped (_drop_deleted_bases), where DICT_DELETE survives.
 _SPENT_DELETE: _DeleteSentinel = _DeleteSentinel()
 
+# A delete where the merge keeps key deletes (MergeAt.keeps_key_deletes) that removed a key a
+# lower layer, or its own source, held: kept for the default below, as DICT_DELETE is, but the
+# node it stands in was set, so it is no node its unmet deletes alone filled.
+_MET_DELETE: _DeleteSentinel = _DeleteSentinel()
+
 
 def _spent_if_met(below: MergeDict, key: Any, at: MergeAt | None = None) -> _DeleteSentinel:
     """Return the delete of *key* written over *below*, the part of its own source before it, *at* where they stand.
 
-    Spent when *below* gave it a key to remove (a spent delete there had one too), any key
-    *at* reads as *key* included (:meth:`MergeAt.key_identity`), plain otherwise. A delete at
-    a fixed-length sequence's position is never spent: the field's default below still holds
-    the position, and the delete unsets it there too.
+    Spent when *below* gave it a key to remove (a met delete there had one too), any key *at*
+    reads as *key* included (:meth:`MergeAt.key_identity`), plain otherwise. A delete where *at*
+    keeps key deletes is never spent: the field's default below may still hold the key or the
+    position, and the delete removes it there too (:meth:`MergeAt.keeps_key_deletes`). One that
+    met a dict's key is kept met instead, so the dict it stands in reads as set; a fixed-length
+    node is set by the positions it keys whatever its deletes met.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-delete-meets-the-defaults-last
     """
     at = at or MergeAt()
-    if at.fixed_length() is not None:
-        return DICT_DELETE
     identity = at.key_identity(key)
-    met = [below[k] for k in below if at.key_identity(k) == identity]
-    return _SPENT_DELETE if any(v is not DICT_DELETE for v in met) else DICT_DELETE
+    if not any(below[k] is not DICT_DELETE for k in below if at.key_identity(k) == identity):
+        return DICT_DELETE
+    if at.keeps_key_deletes():
+        # A deleted base stays plain: it cuts its node off, which every reader asks of DICT_DELETE.
+        return DICT_DELETE if isinstance(key, ListOp) or at.fixed_length() is not None else _MET_DELETE
+    return _SPENT_DELETE
 
 
 def _written_within_source(below: Any, over: Any, *, at: MergeAt) -> Any:
@@ -79,7 +91,7 @@ def _written_within_source(below: Any, over: Any, *, at: MergeAt) -> Any:
     if isinstance(below, dict) and isinstance(over, dict):
         return _merge_within_source(below, over, at=at)
     if isinstance(over, _DeleteSentinel):
-        return over if over is _SPENT_DELETE else _spent_if_met({"": below}, "")
+        return over if over is not DICT_DELETE else _spent_if_met({"": below}, "")
     return _written_over(below, over)
 
 
@@ -323,6 +335,15 @@ class MergeAt:
         """Return the fixed tuple or namedtuple type this node is, None where it is none: here, None."""
         return None
 
+    def keeps_key_deletes(self) -> bool:
+        """Return whether a key delete at this node is kept after it met a key below: here, no type says so.
+
+        Where the type reads the node as a dict or a fixed-length sequence, a default laid
+        below every source may hold the key too, which the delete removes as it removed the
+        lower layer's: a dict's key stays gone, a position falls back to what fills it unset.
+        """
+        return False
+
     def left_beside(self, node: MergeDict, keys: Iterable[Any]) -> MergeDict:
         """Return what of *node*, a dict this position holds, stands beside *keys* written over it: here, all of it.
 
@@ -455,6 +476,9 @@ def _merge_list_base(bv: list[Any], val: MergeDict, key: str, at: MergeAt) -> An
         if _unsets_a_position(val):
             items = _replace_base(val, key) if ListOp.BASE in val else bv
             return _unset_positions(fixed, items, val, at)
+    if val and not bv and not any(isinstance(k, ListOp) for k in val):
+        # No position to patch: the index keys spell the list, the empty base cutting the layers below off.
+        return {ListOp.BASE: [], **val}
     if ListOp.BASE in val:
         base = _replace_base(val, key)
         if _patch_needs_the_type(base, val):
@@ -571,17 +595,17 @@ def _deep_merge(
         return dict(override)
     base = at.left_beside(base, override)
 
-    # At a fixed-length node a delete unsets a position, which the layers below, the field's
-    # default the last of them, must not fill again: it is kept where it stands.
+    # At a fixed-length node a delete unsets a position, and at a dict node it removes a key,
+    # which the layers below, the field's default the last of them, must not fill again: it
+    # is kept where it stands.
     fixed = at.fixed_length()
+    keeps = at.keeps_key_deletes()
     if fixed is not None and _unsets_a_position(override) and isinstance(base.get(ListOp.BASE), list):
         base = _unset_positions(fixed, _replace_base(base, ""), base, at)
 
     # Copy base, skipping any DICT_DELETE sentinels left over from normalization -- but not
     # a deleted base, which still cuts its node off from the layers merged under it later.
-    result = {
-        k: v for k, v in base.items() if k == ListOp.BASE or fixed is not None or not isinstance(v, _DeleteSentinel)
-    }
+    result = {k: v for k, v in base.items() if k == ListOp.BASE or keeps or not isinstance(v, _DeleteSentinel)}
 
     # A key meets every key of the base it is one key with to the type.
     index = _key_index(result, at)
@@ -593,11 +617,13 @@ def _deep_merge(
             result[key] = val
             continue
         met = index.get(identity, [])
-        if isinstance(val, _DeleteSentinel) and fixed is not None:
+        if isinstance(val, _DeleteSentinel) and keeps:
+            met_already = val is not DICT_DELETE and not isinstance(key, ListOp) and fixed is None
+            delete = _MET_DELETE if met_already else _spent_if_met(result, key, at)
             for k in met[:-1]:
                 result.pop(k)
             kept = met[-1] if met else key
-            result[kept] = DICT_DELETE
+            result[kept] = delete
             index[identity] = [kept]
         elif isinstance(val, _DeleteSentinel):
             for k in met:
@@ -669,7 +695,7 @@ def _keep_deletes(merged: MergeDict, override: MergeDict, base: MergeDict, at: M
         if isinstance(key, ListOp):
             continue
         if isinstance(val, _DeleteSentinel):
-            out[_met_key(out, key, at)] = val if val is _SPENT_DELETE else _spent_if_met(base, key, at)
+            out[_met_key(out, key, at)] = val if val is not DICT_DELETE else _spent_if_met(base, key, at)
             continue
         met = values.get(at.key_identity(key))
         merged_key = met[-1] if met else key
