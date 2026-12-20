@@ -1,8 +1,9 @@
-# Files that carry no header of their own: documentation, examples and fixtures whose bytes appear
-# in the docs or are compared, data files, and configuration that takes no comment.
-# Code carries the SPDX header inline, so it is listed nowhere here: a file missing it fails `reuse lint`.
+# SPDX-FileCopyrightText: 2026 confarg contributors
+# SPDX-License-Identifier: MPL-2.0
+
 version = 1
 
+# Files that carry no header of their own.
 [[annotations]]
 path = [
     "**/*.md",

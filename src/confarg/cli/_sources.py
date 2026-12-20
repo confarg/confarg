@@ -5,10 +5,10 @@
 
 An adapter registers its flags before the framework parses argv, and types each one by the
 layers below argv (:func:`confarg._pipeline.below_argv`): the framework splits argv by those
-types, so the merge must read the very same sources. ``populate_*`` records the options it
-read them by, and how many tokens the framework binds to each flag it registered; ``merge_*`` / ``from_*``
-reuse the options it is not given, and refuse one that differs (:func:`reconcile`), as
-:func:`~confarg.cli._prefix.resolve_prefix` does for ``cli_prefix``.
+types, so the merge must read the same sources. ``populate_*`` records the options it read
+them by, and how many tokens the framework binds to each flag it registered; ``merge_*`` and
+``from_*`` reuse the options they are not given, and refuse one that differs
+(:func:`reconcile`), as :func:`~confarg.cli._prefix.resolve_prefix` does for ``cli_prefix``.
 
 Dev Notes:
     docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters
@@ -67,9 +67,9 @@ def refuse_a_second_target(registered: Registration | None, target: Any, holder:
     """Refuse registering *target* on a *holder* that already holds another target's flags.
 
     What ``populate_*`` read is recorded once per parser, command or app, where the merge finds
-    it, so a second target's record would replace the first's and the first target's merge would
-    read the second's prefix and sources (BUG-273). The same target registered again replaces
-    its own record.
+    it, so a second target's record would replace the first's, and the first target's merge
+    would read the second's prefix and sources. The same target registered again replaces its
+    own record.
 
     Raises:
         ConfargError: If *registered* is another target's registration.
@@ -102,12 +102,12 @@ def host_binds(
 ) -> HostBinds:
     """Return what the framework binds to an occurrence of a confarg flag, for vanilla's loop to read it by.
 
-    A count comes from *counts*, what registration recorded, first, from the shape registration
-    gives the flag otherwise (:func:`~confarg.cli._build.host_count`).  An exact count binds
-    that many tokens whatever they look like; several of them are a fixed-arity flag's
-    positions, the whole-value token declined (BUG-346).  A run binds every token up to the
-    next flag, or the next token the framework reads as an option (argparse's ``-v``,
-    *ends_run*), and, where *equals_ends_a_run*, the value half of a ``--key=value`` alone.
+    The count is the one registration recorded in *counts*, else the one the shape registration
+    gives the flag (:func:`~confarg.cli._build.host_count`). An exact count binds that many
+    tokens whatever they look like; several of them are a fixed-arity flag's positions, the
+    whole-value token declined. A run binds every token up to the next flag, or the next token
+    the framework reads as an option (argparse's ``-v``, *ends_run*), and, where
+    *equals_ends_a_run*, the value half of a ``--key=value`` alone.
 
     Registration asks it with no count recorded yet, for the ``--config`` paths it reads
     ahead of loading its flags, so it opens the files the merge mounts and no other.
@@ -142,7 +142,7 @@ def registration_inputs(
 
     The options' ``argv`` is the part of argv confarg reads, before the first bare ``--``
     (:func:`~confarg._parse_cli.before_separator`): a flag spelled after it is the host's
-    positional, so it registers nothing, opens nothing and imports nothing.  The ``--config``
+    positional, so it registers nothing, opens nothing and imports nothing. The ``--config``
     paths are read by what the framework binds to that flag, *binds* (:func:`host_binds` with no
     count recorded yet, as the adapter's merge asks it), so a token the host binds to its own
     positional is never opened as a file.
@@ -175,7 +175,7 @@ def _inputs_of(
 def _recorded_sources(options: _Options, given: Mapping[str, Any]) -> dict[str, Any]:
     """Return the sources a registration records, :data:`RECORDED_OPTIONS`.
 
-    `env` is `None` where *given* left it to `os.environ`, which the merge then reads again.
+    ``env`` is ``None`` where *given* left it to ``os.environ``, which the merge then reads again.
     """
     sources = {key: getattr(options, key) for key in RECORDED_OPTIONS}
     if given.get("env") is None:
@@ -236,9 +236,9 @@ def registration_flags(  # noqa: PLR0913  # registration_inputs' arguments, the 
 def reconcile(registration: Registration | None, given: Mapping[str, Any], caller: str) -> dict[str, Any]:
     """Return the options the merge reads: those registration read, with *given* beside them.
 
-    An option *given* that registration read differently -- a default it read included --
-    raises: the framework split argv by the types the sources registration read gave its
-    flags, so the merge must read the same ones. An option registration read nothing by
+    An option *given* that registration read differently, a default it read included, raises:
+    the framework split argv by the types the sources registration read gave its flags, so the
+    merge must read the same ones. An option registration read nothing by
     differs from nothing: the environment and its separator where registration read no
     variable. A merge of a parse result confarg did not register reads *given* alone.
 

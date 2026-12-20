@@ -80,7 +80,7 @@ def _holds_list_ops(node: Any) -> bool:
     """Return whether *node* is a dict holding a pending list op, which only the list it makes means anything as.
 
     Answered in constant time whatever else the dict holds, by looking the few ops up in it, so
-    asking it of every node a path crosses costs nothing per sibling (BUG-264).
+    asking it of every node a path crosses costs nothing per sibling.
     """
     return isinstance(node, dict) and not node.keys().isdisjoint(_LIST_OPS)
 

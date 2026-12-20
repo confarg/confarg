@@ -34,6 +34,7 @@ from confarg._merge import ListOp, MergeDict, _DeleteSentinel, _key_spelling
 from confarg._types import (
     TagPolicy,
     _class_of,
+    _ConfargStr,
     _demands_tag,
     _dict_kv,
     _elem_type,
@@ -50,7 +51,6 @@ from confarg._types import (
     _registration_key,
     _resolve_type,
     _spell_type,
-    _StrToken,
     _struct_state_fields,
     _tagged_struct,
     _tuple_types,
@@ -159,19 +159,11 @@ def _serialize(
     path: FieldPath,
     opts: _DumpOptions,
 ) -> Any:
-    """Serialize a typed value to a plain dict/list/leaf structure.
+    """Return *instance*, of the declared type *tp*, as dicts, lists and leaves, *path* its path below the instance.
 
-    Args:
-        tp: The declared type of the value.
-        instance: The value to serialize.
-        path: The field's path below the instance, which diagnostics name.
-        opts: The options of the dump.
-
-    Returns:
-        A structure of dicts, lists and leaves: each leaf a value every config writer holds,
-        or an object whose registered type ``opts.native_types`` names. A value *tp* does not
-        hold is written as an ``Any`` node writes it, with a :class:`ConfargWarning`
-        (:func:`_serialize_foreign`).
+    Each leaf is a value every config writer holds, or an object whose registered type
+    ``opts.native_types`` names. A value *tp* does not hold is written as an ``Any`` node
+    writes it, with a :class:`ConfargWarning` (:func:`_serialize_foreign`).
     """
     tp = _resolve_type(tp)
     if instance is not None:
@@ -499,7 +491,7 @@ def _serialize_namedtuple(
 
 
 def _untaggable_implementer(tp: Any, instance: Any) -> bool:
-    """True if *instance* implements the Protocol *tp* without being a struct: a ``str``, a registered leaf.
+    """Return whether *instance* implements the Protocol *tp* without being a struct: a ``str``, a registered leaf.
 
     No tag reads it back under a Protocol, which reads nothing but a class key, so the struct
     and a union's struct variant both write it as foreign, as an ``Any`` node writes it.
@@ -756,12 +748,9 @@ def _pinned_to_its_variant(  # noqa: PLR0913  # the union's question, asked of w
 
 
 def _warn_unpinnable_leaf(variant_tp: Any, serialized: Any, path: FieldPath) -> None:
-    """Warn that a leaf no ``__cast__`` can name will read back as another union variant.
+    """Warn that *serialized*, the bare form *variant_tp* wrote at *path*, reads back as another union variant.
 
-    Args:
-        variant_tp: The variant the value was serialized as.
-        serialized: Its bare serialized form, written as-is.
-        path: The field's path below the instance, which diagnostics name.
+    It is written as it is: no ``__cast__`` can name it.
 
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#casting-a-stolen-leaf
@@ -787,7 +776,7 @@ def _reads_back(
     """Check that reading *data* back as *tp* produces *expected*.
 
     Runs the reader itself instead of modelling a second time what selects a variant, so the
-    answer follows whatever decides it — the stealing rule, declaration order or a tag.
+    answer follows whatever decides it: the stealing rule, declaration order or a tag.
 
     Args:
         tp: The declared type the value would be read back as.
@@ -1108,7 +1097,7 @@ def _serialize_leaf(tp: Any, value: Any, native_types: tuple[type, ...] = (), wh
     Dev Notes:
         docs-dev/architecture/types/serialization.md#serialization
     """
-    if isinstance(value, _StrToken):
+    if isinstance(value, _ConfargStr):
         return str(value)
     if (form := _object_form(value, native_types)) is not value:
         return form
@@ -1142,18 +1131,17 @@ def _object_form(value: Any, native_types: tuple[type, ...] = ()) -> Any:
 
     A registered leaf is written by the serializer of its most specific registered type
     (:func:`_registered_leaf_of`), so a ``datetime`` by its own, not ``date``'s, and kept as
-    it is when *native_types* names that type. Any other value is returned as it is, a token
-    included: a token is a str subclass, and registering ``str`` must not let one leak out.
-    isinstance, so a token subclass (_UnionSeqToken) is caught too; it still spares a
-    caller's own str subclass, which cannot inherit from a private type. See
-    docs-dev/architecture/invariants.md#tokens-mean-untyped-text.
+    it is when *native_types* names that type. Any other value is returned as it is, and so is
+    a token of any token class: a token is a str subclass, and registering ``str`` must not
+    let one leak out. A caller's own str subclass is no token, which only a private class is.
 
     Dev Notes:
+        docs-dev/architecture/invariants.md#tokens-mean-untyped-text
         docs-dev/architecture/design-decisions/the-date-and-time-types-are-built-in-leaves.md#a-writer-may-hold-a-date-natively
     """
     if isinstance(value, enum.Enum):
         return value.value
-    if isinstance(value, _StrToken):
+    if isinstance(value, _ConfargStr):
         return value
     leaf_tp = _registered_leaf_of(value)
     if leaf_tp is None or (leaf_tp in native_types and _a_writer_holds(value)):
@@ -1247,7 +1235,7 @@ def _serialize_untyped(value: Any, native_types: tuple[type, ...] = ()) -> Any:
 
     The counterpart of :func:`_serialize` for data that carries no declared types
     (the dict accepted by ``dump_file``), so only the type-less leaf rules apply:
-    ``Enum`` becomes its value, ``Path`` a string, ``_StrToken`` a plain ``str``.
+    ``Enum`` becomes its value, ``Path`` a string, a token a plain ``str``.
     An ``int`` is never widened to ``float`` — nothing here says it should be one.
 
     A force-cast is kept as the ``{__cast__, __value__}`` dict every channel stores it as,
@@ -1275,14 +1263,7 @@ def _serialize_untyped(value: Any, native_types: tuple[type, ...] = ()) -> Any:
 
 
 def _cast_dict(tp: Any, value: Any) -> dict[str, Any]:
-    """Spell *value* in the ``{__cast__, __value__}`` form ``_try_pinned_dict`` reads back.
-
-    Args:
-        tp: The type the value is pinned to.
-        value: The already-serialized value.
-
-    Returns:
-        The two-key cast dict.
+    """Return the serialized *value* pinned to *tp* in the ``{__cast__, __value__}`` form ``_try_pinned_dict`` reads.
 
     Dev Notes:
         docs-dev/architecture/types/stealing-rule.md#cast-pinning-in-files
@@ -1291,7 +1272,7 @@ def _cast_dict(tp: Any, value: Any) -> dict[str, Any]:
 
 
 def _needs_tag(tp: Any, variant_tp: Any, serialized_data: dict[str, Any]) -> bool:
-    """Check if a class tag is needed: whether disambiguating the serialized data selects anything but *variant_tp*.
+    """Return whether a class tag is needed: disambiguating the serialized data selects anything but *variant_tp*.
 
     A single match that is another variant reads the data back as that variant, and a variant
     that demands its tag matches nothing without it.

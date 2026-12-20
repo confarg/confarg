@@ -138,12 +138,11 @@ def _variant_holds(tp: Any, instance: Any) -> bool:  # noqa: C901, PLR0911  # on
     """True if *instance* is a value of union variant *tp*.
 
     Dispatches on :func:`_type_kind`, as :func:`_serialize_by_type` does, so the variant
-    chosen here is the one that then serializes the value. A bare ``isinstance``
-    cannot ask: a parameterized generic and a ``Literal`` both refuse to be its second
-    argument, which left every union holding one undumpable. Each shape answers with the
-    concrete class construction builds for it -- ``list`` for ``Sequence[X]``, ``dict`` for
-    ``Mapping[K, V]`` -- and a ``Literal`` answers by membership, so ``True`` is not a value
-    of ``Literal[1]``.
+    chosen here is the one that then serializes the value. A bare ``isinstance`` cannot ask:
+    a parameterized generic and a ``Literal`` both refuse to be its second argument. Each
+    shape answers with the concrete class construction builds for it, ``list`` for
+    ``Sequence[X]`` and ``dict`` for ``Mapping[K, V]``, and a ``Literal`` answers by
+    membership, so ``True`` is not a value of ``Literal[1]``.
 
     Dev Notes:
         docs-dev/architecture/types/serialization.md#serialization
@@ -171,7 +170,7 @@ def _variant_holds(tp: Any, instance: Any) -> bool:  # noqa: C901, PLR0911  # on
         case _TypeKind.ANY:
             return True
         case _TypeKind.LEAF if _is_type_ref(tp):
-            # Read back by the same bound, so a class it refuses is written as foreign (BUG-294).
+            # Read back by the same bound, so a class it refuses is written as foreign.
             return isinstance(instance, type) and _type_ref_admits(tp, instance)
         case _TypeKind.UNION | _TypeKind.TAGGABLE_LEAF | _TypeKind.CALLABLE | _TypeKind.LEAF:
             # What is left is a class, or is parameterized over one (``type[X]``,

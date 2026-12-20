@@ -63,7 +63,20 @@ type TagPolicy = Literal["auto", "always"]
 _MISSING = object()
 
 
-class _StrToken(str):
+class _ConfargStr(str):
+    """A ``str`` subclass of confarg's own, which marks what the parser decided of text and never leaves as itself.
+
+    Whatever confarg hands out holds it as the plain ``str`` it spells: an ``Any`` node, a
+    message (:func:`_src_type`) and a dump alike.
+
+    Dev Notes:
+        docs-dev/architecture/types/token-model.md#token-model
+    """
+
+    __slots__ = ()
+
+
+class _StrToken(_ConfargStr):
     """Untyped text from CLI args, env vars or CSV cells — eligible for coercion to the target type.
 
     Dev Notes:
@@ -73,13 +86,12 @@ class _StrToken(str):
     __slots__ = ()
 
 
-class _UnionSeqText(str):
+class _UnionSeqText(_ConfargStr):
     """A lone value for a union that has both scalar and sequence variants: the parser's shape, not a token's typing.
 
-    Union construction tries the scalar variants first and, only if they all fail, fills
-    the sequence variant as a one-element list. A token is a ``_UnionSeqToken``; the text
-    resolution computes from one (``--input 'a-${x}'``) is this class itself, a value as
-    any computed text is, which keeps the fallback (:func:`_computed_text`).
+    Construction falls back to a one-element list as for a ``_UnionSeqToken``. A token is a
+    ``_UnionSeqToken``; the text resolution computes from one (``--input 'a-${x}'``) is this
+    class itself, a value as any computed text is, which keeps the fallback (:func:`_computed_text`).
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#a-lone-computed-token-keeps-its-shape
@@ -102,7 +114,7 @@ class _UnionSeqToken(_StrToken, _UnionSeqText):
     __slots__ = ()
 
 
-class _LoneRunText(str):
+class _LoneRunText(_ConfargStr):
     """The one item a lone value made of a run at an all-sequence union: the parser's shape, not a token's typing.
 
     The value could have been a none word, so a union reading ``None`` offers the none remedy
@@ -119,9 +131,6 @@ class _LoneRunText(str):
 class _LoneRunItem(_StrToken, _LoneRunText):
     """The one item a lone token made of a run at an all-sequence union (``--xs x`` at ``list[int] | None``).
 
-    The token could have been a none word, which nulls such a union (BUG-163), so a union
-    reading ``None`` offers the none remedy when the one-item list it sits in fails.
-
     Dev Notes:
         docs-dev/architecture/types/construction.md#an-optional-field-fails-as-its-variant
     """
@@ -134,7 +143,7 @@ def _computed_text(written: str, text: str) -> str:
 
     An interpolation or an escape resolves to text, which is a value and never a token, so
     ``'8${d}'`` is no ``int``. What the parser decided of a lone token survives it: the
-    one-item fallback of a ``_UnionSeqToken`` and the none remedy of a ``_LoneRunItem`` (BUG-366).
+    one-item fallback of a ``_UnionSeqToken`` and the none remedy of a ``_LoneRunItem``.
     The one answer for resolution's interpolation and :func:`~confarg.dictexpr._expressions.unescape_data`.
 
     Dev Notes:
@@ -172,12 +181,12 @@ class _IllFormedJson(_StrToken):
 
 
 def _src_type(value: Any) -> str:
-    """Return the user-visible type name of a value, collapsing _StrToken to 'str'.
+    """Return the user-visible type name of a value, collapsing a ``_ConfargStr`` to 'str'.
 
     Dev Notes:
         docs-dev/architecture/types/token-model.md#token-model
     """
-    return "str" if isinstance(value, _StrToken) else type(value).__name__
+    return "str" if isinstance(value, _ConfargStr) else type(value).__name__
 
 
 def _spell_type(tp: Any, *, as_written: bool = False, _nested: bool = False) -> str:  # noqa: PLR0911  # one return per kind of type
@@ -403,14 +412,7 @@ def _root_kind(tp: Any) -> RootKind:
 
 
 def _is_dc(tp: Any) -> bool:
-    """Check whether a type is a dataclass class (not an instance).
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a dataclass type.
-    """
+    """True if *tp* is a dataclass class, not an instance."""
     tp = _class_of(_resolve_type(tp))
     return dataclasses.is_dataclass(tp) and isinstance(tp, type)
 
@@ -471,26 +473,12 @@ def _dc_member_hints(tp: Any, names: Iterable[str], *, include_extras: bool = Fa
 
 
 def _is_none_type(tp: Any) -> bool:
-    """Check whether a type is NoneType.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is NoneType.
-    """
+    """True if *tp* is ``NoneType``."""
     return _resolve_type(tp) is types.NoneType
 
 
 def _is_union(tp: Any) -> bool:
-    """Check whether a type is a Union (including X | Y syntax).
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a Union type.
-    """
+    """True if *tp* is a union, ``X | Y`` included."""
     return _is_union_origin(get_origin(_resolve_type(tp)))
 
 
@@ -568,14 +556,7 @@ def _union_args_no_none(tp: Any) -> list[Any]:
 
 
 def _allows_none(tp: Any) -> bool:
-    """Check whether a type accepts None values.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is NoneType or an Optional/Union that includes NoneType.
-    """
+    """True if *tp* is ``NoneType`` or a union holding it."""
     tp = _resolve_type(tp)
     if _is_none_type(tp):
         return True
@@ -585,14 +566,9 @@ def _allows_none(tp: Any) -> bool:
 
 
 def _unwrap_optional(tp: Any) -> Any | None:
-    """Unwrap Optional[T] / Union[T, None] to T.
+    """Return ``T`` for ``T | None``, *tp* for a type that is no union, both resolved.
 
-    Returns:
-        - T (resolved) if tp is Optional[T] — exactly one non-None union variant.
-        - tp (resolved) if tp is not a union at all.
-        - None if tp is a multi-variant union (two or more non-None variants).
-          This sentinel is Python None, never NoneType; it signals the caller
-          must handle the multi-variant case separately.
+    None, never ``NoneType``, for a union of two or more variants besides ``None``.
     """
     tp = _resolve_type(tp)
     if not _is_union(tp):
@@ -600,30 +576,16 @@ def _unwrap_optional(tp: Any) -> Any | None:
     non_none = _union_args_no_none(tp)
     if len(non_none) == 1:
         return _resolve_type(non_none[0])
-    return None  # multi-variant — caller handles
+    return None
 
 
 def _is_bool(tp: Any) -> bool:
-    """Check whether a type is bool.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is bool.
-    """
+    """True if *tp* is ``bool``."""
     return _resolve_type(tp) is bool
 
 
 def _origin(tp: Any) -> Any:
-    """Return the generic origin of a type.
-
-    Args:
-        tp: The type to inspect.
-
-    Returns:
-        The origin type (e.g. list for list[int]), or None.
-    """
+    """Return the generic origin of *tp* (``list`` for ``list[int]``), or None."""
     return get_origin(_resolve_type(tp))
 
 
@@ -1139,53 +1101,25 @@ _DICT_ORIGINS = frozenset({dict, Mapping, MutableMapping})
 
 
 def _is_list(tp: Any) -> bool:
-    """Check whether a type is a list: list[...], a bare list, or Sequence, MutableSequence, Iterable or Collection.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a list or sequence type.
-    """
+    """True if *tp* is a list: ``list[...]``, a bare list, or Sequence, MutableSequence, Iterable or Collection."""
     tp = _resolve_type(tp)
     return tp in _LIST_ORIGINS or _origin(tp) in _LIST_ORIGINS or _builtin_read_as(tp) is list
 
 
 def _is_set(tp: Any) -> bool:
-    """Check whether a type is set[...], a bare set, or an abstract set type (AbstractSet, MutableSet).
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a set type.
-    """
+    """True if *tp* is ``set[...]``, a bare set, or an abstract set type (AbstractSet, MutableSet)."""
     tp = _resolve_type(tp)
     return tp in _SET_ORIGINS or _origin(tp) in _SET_ORIGINS or _builtin_read_as(tp) is set
 
 
 def _is_frozenset(tp: Any) -> bool:
-    """Check whether a type is frozenset[...] or a bare frozenset.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a frozenset type.
-    """
+    """True if *tp* is ``frozenset[...]`` or a bare frozenset."""
     tp = _resolve_type(tp)
     return tp is frozenset or _origin(tp) is frozenset or _builtin_read_as(tp) is frozenset
 
 
 def _is_tuple(tp: Any) -> bool:
-    """Check whether a type is tuple[...] or a bare tuple.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a tuple type.
-    """
+    """True if *tp* is ``tuple[...]`` or a bare tuple."""
     tp = _resolve_type(tp)
     return tp is tuple or _origin(tp) is tuple or _builtin_read_as(tp) is tuple
 
@@ -1335,29 +1269,13 @@ def _namedtuple_defaults(tp: Any) -> dict[str, Any]:
 
 
 def _is_dict(tp: Any) -> bool:
-    """Check whether a type is dict[...], a bare dict, or an abstract mapping type (Mapping, MutableMapping).
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a dict or mapping type.
-    """
+    """True if *tp* is ``dict[...]``, a bare dict, or an abstract mapping type (Mapping, MutableMapping)."""
     tp = _resolve_type(tp)
     return tp in _DICT_ORIGINS or _origin(tp) in _DICT_ORIGINS or _builtin_read_as(tp) is dict
 
 
 def _is_varlen_collection(tp: Any) -> bool:
-    """Check whether a type is a variable-length collection.
-
-    Matches list, set, frozenset, or tuple[X, ...].
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a variable-length collection type.
-    """
+    """True if *tp* is a variable-length collection: a list, set, frozenset or ``tuple[X, ...]``."""
     tp = _resolve_type(tp)
     if _is_list(tp) or _is_set(tp) or _is_frozenset(tp):
         return True
@@ -1417,8 +1335,7 @@ def _fixed_seq_types(tp: Any) -> list[Any] | None:
 
     The one answer to "how many positional tokens does this field take, and of which
     types?", for both spellings of a fixed-length sequence: ``tuple[X, Y]`` and a
-    namedtuple class.  ``None`` means the question does not apply -- a variable-length
-    collection, or no sequence at all.
+    namedtuple class. None for a variable-length collection or no sequence at all.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
@@ -1438,7 +1355,7 @@ def _spelled_position(key: Any) -> int | None:
     ``bool``), or a string spelling one as ``str()`` writes it (:func:`~confarg._listops._list_index`):
     ``0`` and ``-1``, never ``01``, ``+1``, ``-0`` or a non-ASCII digit. The range is not checked.
     The one reader of a list's index keys and, through :func:`_fixed_position`, of a fixed-length
-    sequence's, in the merge and construction alike (Q-11).
+    sequence's, in the merge and construction alike.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/an-index-is-spelled-as-str-writes-it.md#an-index-is-spelled-as-str-writes-it
@@ -1502,8 +1419,7 @@ def _position_spellings(n: int, i: int) -> list[str]:
     """Return the index spellings of the position *i* of an *n*-position sequence, ``str(i)`` first.
 
     The ones :func:`_fixed_position` reads for it: ``str(i)`` and the negative ``str(i - n)``
-    counting from the end (BUG-80), so no odd form (``-0``, ``+N``, ``007``) is registered
-    as a flag (BUG-97).
+    counting from the end, so no odd form (``-0``, ``+N``, ``007``) is registered as a flag.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/namedtuple-is-a-fixed-length-sequence.md#a-namedtuple-is-a-fixed-length-sequence
@@ -1537,8 +1453,7 @@ def _union_has_varlen_variant(tp: Any) -> bool:
 def _union_has_scalar_variant(tp: Any) -> bool:
     """True if tp is a union with at least one non-sequence (scalar) variant.
 
-    Used as the single-token unwrap trigger: when a union mixes a scalar with a
-    sequence variant, a lone CLI token is stored as that bare scalar (so
+    When a union mixes a scalar with a sequence variant, a lone CLI token is stored as that bare scalar (so
     ``--input foo`` stays ``'foo'``), while two-or-more tokens form the sequence.
     For an all-sequence union this is False, so a lone token stays a 1-element
     list and still builds e.g. ``tuple[str]``.
@@ -1548,27 +1463,13 @@ def _union_has_scalar_variant(tp: Any) -> bool:
 
 
 def _elem_type(tp: Any) -> Any:
-    """Return the element type of a generic collection.
-
-    Args:
-        tp: A generic collection type (e.g. list[int]).
-
-    Returns:
-        The element type, or Any if not parameterized.
-    """
+    """Return the element type of the generic collection *tp* (``int`` for ``list[int]``), Any if unparameterized."""
     a = _builtin_args(tp)
     return _resolve_type(a[0]) if a else Any
 
 
 def _tuple_types(tp: Any) -> list[Any] | None:
-    """Return fixed-length element types for a tuple, or None for tuple[X, ...] or a bare tuple.
-
-    Args:
-        tp: A tuple type.
-
-    Returns:
-        A list of element types for fixed-length tuples, or None for variable-length.
-    """
+    """Return the element types of the fixed-length tuple *tp*, None for ``tuple[X, ...]`` or a bare tuple."""
     a = _builtin_args(tp)
     _variable_length_tuple_args = 2
     if not a or (len(a) == _variable_length_tuple_args and a[1] is Ellipsis):
@@ -1577,27 +1478,13 @@ def _tuple_types(tp: Any) -> list[Any] | None:
 
 
 def _dict_kv(tp: Any) -> tuple[Any, Any]:
-    """Return the key and value types of a dict type.
-
-    Args:
-        tp: A dict type.
-
-    Returns:
-        A (key_type, value_type) tuple, defaulting to (Any, Any) for the unparameterized form.
-    """
+    """Return ``(key_type, value_type)`` of the dict type *tp*, ``(Any, Any)`` when unparameterized."""
     a = _builtin_args(tp)
     return (_resolve_type(a[0]), _resolve_type(a[1])) if a else (Any, Any)
 
 
 def _is_literal(tp: Any) -> bool:
-    """Check whether a type is a Literal type.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is a Literal type.
-    """
+    """True if *tp* is a ``Literal`` type."""
     return get_origin(_resolve_type(tp)) is Literal
 
 
@@ -1618,13 +1505,7 @@ def _is_readable_literal_member(member: Any) -> bool:
 
 
 def _literal_values(tp: Any) -> tuple[Any, ...]:
-    """Return the members of a Literal type that confarg reads, a bytes member left out.
-
-    Args:
-        tp: A Literal type.
-
-    Returns:
-        A tuple of the Literal's members that a value can read as.
+    """Return, as a tuple, the members of the Literal type *tp* that confarg reads, a bytes member left out.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-literal-member-is-what-pep-586-allows.md#a-literal-member-is-what-pep-586-allows
@@ -1670,14 +1551,7 @@ def _is_pep_586_member(member: Any) -> bool:
 
 
 def _is_enum(tp: Any) -> bool:
-    """Check whether a type is an Enum subclass.
-
-    Args:
-        tp: The type to check.
-
-    Returns:
-        True if tp is an Enum type.
-    """
+    """True if *tp* is an ``Enum`` subclass."""
     tp = _resolve_type(tp)
     return isinstance(tp, type) and issubclass(tp, enum.Enum)
 
@@ -1703,9 +1577,8 @@ def _is_plain_class(tp: Any) -> bool:
         docs-dev/architecture/design-decisions/a-structs-members-are-its-constructors-parameters.md#a-class-taking-nothing-is-a-struct-with-no-fields
     """
     tp = _class_of(_resolve_type(tp))
-    # Since Python 3.11 ``typing.Any`` is a subclassable class in module "typing", so it passes
-    # ``isinstance(tp, type)`` and the signature check below and would masquerade as a plain class.
-    # It is not a struct; _type_kind names it ANY before asking any shape.
+    # ``typing.Any`` is a subclassable class since 3.11, so it passes ``isinstance(tp, type)``
+    # and the signature check below; _type_kind names it ANY before asking any shape.
     if tp is Any or not isinstance(tp, type):
         return False
     if _is_dc(tp) or _is_typeddict(tp) or _is_callback_protocol(tp):
@@ -1821,8 +1694,8 @@ class _PositionalParams:
         The one answer to "which arguments go by position". A positional-only parameter left
         unset before a set one takes its declared default, since no keyword reaches the later
         one past it. Then the longest run of set names from the first goes by position, and
-        every other value by keyword. A partial built from the split therefore names its
-        positional arguments back to the same values, which split the same way.
+        every other value by keyword, so a partial built from the split names its positional
+        arguments back to the same values, which split the same way.
 
         Raises:
             _PositionalGapError: If a positional-only parameter before a set one has no default.
@@ -2154,15 +2027,9 @@ def _init_defaults(tp: Any) -> dict[str, Any]:
 
 
 def _var_params(tp: Any) -> _VarParams:
-    """Return the *args and **kwargs parameter names of tp's constructor.
+    """Return the ``*args`` and ``**kwargs`` parameter names of *tp*'s constructor, each None when absent.
 
-    An uninspectable constructor tells us nothing, so it short-circuits to an empty result.
-
-    Args:
-        tp: The struct type to inspect.
-
-    Returns:
-        A _VarParams holding the two names, each None when the parameter is absent.
+    Both are None when the constructor's signature cannot be read.
     """
     try:
         return _init_params(tp).var
@@ -2278,7 +2145,7 @@ def _answered_by_subclasses(tp: Any, field: str) -> bool:
 
     Only a name ``tp`` does not declare itself is: a declared field is answered by ``tp``'s
     own annotation however a subclass overrides it, so the subclasses own nothing at ``tp``
-    but their subclass-only names (BUG-86).
+    but their subclass-only names.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags
@@ -2291,8 +2158,7 @@ def _base_declares_path(tp: Any, prefix: str, path: str) -> bool:
 
     The path form of :func:`_answered_by_subclasses`, for registration's subclass recursion,
     which sees flag paths rather than segments: such a path is the base's to answer, never a
-    subclass's, so ``cli/_build._collect_struct_specs`` drops a subclass's spec under it
-    (BUG-86).
+    subclass's, so :func:`~confarg.cli._build._collect_struct_specs` drops a subclass's spec under it.
     """
     head = f"{prefix}." if prefix else ""
     return path.startswith(head) and not _answered_by_subclasses(tp, path.removeprefix(head).split(".", maxsplit=1)[0])
@@ -2323,7 +2189,7 @@ def _struct_member_type(tp: Any, name: str) -> Any | None:
     The walk's one member rule: ``tp``'s own annotation for a name it declares, however a
     subclass overrides it, and the subclasses' common type or ``str`` for a subclass-only
     name. The type walk asks it for the type; the member predicates ask whether it is None,
-    so "is it a member?" and "what type is it?" cannot drift apart (BUG-86, BUG-103).
+    so "is it a member?" and "what type is it?" cannot drift apart.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags

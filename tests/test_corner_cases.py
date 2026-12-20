@@ -1,12 +1,11 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""Corner-case tests covering edge cases identified during code review.
+"""Corner cases.
 
-Covers: non-integer dict keys for collections, deep merge errors, camelCase env
-matching, negated flags with prefix, repeated collections, bool edge cases,
-sparse lists, fixed-tuple length mismatches, union edge cases, expression edge
-cases, serialization edge cases, and more.
+Non-integer dict keys for collections, deep merge errors, camelCase env matching, negated flags
+with prefix, repeated collections, bool edge cases, sparse lists, fixed-tuple length mismatches,
+union edge cases, expression edge cases, serialization edge cases, and more.
 """
 
 from __future__ import annotations
@@ -170,7 +169,7 @@ class TestDeepMergeListPatchErrors:
         """An override carrying its own ``__base__`` base replaces a dict below it, stale patches included.
 
         The ``__base__`` says "this list, then these patches"; deep-merging it into an earlier
-        deferred patch kept the earlier index keys, so ``(8, 5)`` built where ``(8, 9)`` was due.
+        deferred patch would keep the earlier index keys and build ``(8, 5)`` rather than ``(8, 9)``.
         """
         base: MergeDict = {"t": {ListOp.BASE: [1], "1": 5}}
         override: MergeDict = {"t": {ListOp.BASE: [7, 9], "0": 8}}
@@ -1066,7 +1065,7 @@ class TestDefaultFactory:
         ids=["list", "dict", "set"],
     )
     def test_empty_default_factory(self, tp, factory, field_name, expected) -> None:
-        """Test that an empty default_factory produces the correct empty collection."""
+        """An empty default_factory produces the correct empty collection."""
         target = make_target(field_name, tp, default_factory=factory)
         result = confarg.load(target, argv=[], env={})
         assert getattr(result, field_name) == expected
@@ -1244,7 +1243,7 @@ class TestNonUnionClassTagDispatch:
     """
 
     def test_from_dict_dispatches_to_subclass(self) -> None:
-        """Test that from_dict dispatches to the correct subclass via class tag."""
+        """from_dict dispatches to the correct subclass via class tag."""
         result = confarg.build(
             _AnimalBase,
             {"class": "tests.test_corner_cases._Dog", "name": "Rex", "breed": "Labrador"},
@@ -1254,7 +1253,7 @@ class TestNonUnionClassTagDispatch:
         assert result.breed == "Labrador"
 
     def test_load_from_yaml_dispatches_to_subclass(self, tmp_yaml) -> None:
-        """Test that load from YAML dispatches to the correct subclass via class tag."""
+        """Loading from YAML dispatches to the correct subclass via class tag."""
         path = tmp_yaml("""\
             class: tests.test_corner_cases._Cat
             name: Whiskers
@@ -1345,7 +1344,7 @@ class TestIsSetFrozensetConsistency:
         ids=["set-set", "set-frozenset", "frozenset-frozenset", "frozenset-set"],
     )
     def test_type_predicate(self, fn, tp, expected) -> None:
-        """Test that type predicate functions return correct results."""
+        """Type predicate functions return correct results."""
         assert fn(tp) is expected
 
     def test_frozenset_still_works_end_to_end(self) -> None:
@@ -1363,12 +1362,12 @@ class TestIsSetFrozensetConsistency:
 
 
 # ===========================================================================
-# Silent failure fixes — all cases that previously swallowed errors
+# Errors raised rather than swallowed
 # ===========================================================================
 
 
 class TestSilentFailureFixes:
-    """Previously-silent errors that now raise TypeCoercionError with a clear message."""
+    """Errors raised as a TypeCoercionError with a clear message, never swallowed."""
 
     # --- Union: exhausted leaf variants ---
 
@@ -1389,7 +1388,7 @@ class TestSilentFailureFixes:
         ids=["int-float-none-uncoercible", "int-float-none-path", "bool-int-none"],
     )
     def test_union_exhausted_raises(self, type_ann, env_val, match) -> None:
-        """Test that an uncoercible union value raises TypeCoercionError."""
+        """An uncoercible union value raises TypeCoercionError."""
         WithUnion = make_target("value", type_ann, default=None)
         with pytest.raises(TypeCoercionError, match=match):
             confarg.load(WithUnion, argv=[], env={"MYAPP_VALUE": env_val}, env_prefix="MYAPP_")
@@ -1401,7 +1400,7 @@ class TestSilentFailureFixes:
             confarg.load(WithUnion, argv=[], env={"MYAPP_VALUE": ""}, env_prefix="MYAPP_")
 
     def test_union_int_float_none_valid_number_still_works(self) -> None:
-        """Test that a valid number still works in a Union[int, float, None].
+        """A valid number still works in a Union[int, float, None].
 
         int outranks float in the stealing rule, so the value is the int 42 — the point
         here is that a coercible token is not lost to the None variant.
@@ -1443,7 +1442,7 @@ class TestSilentFailureFixes:
         ],
     )
     def test_wrong_type_raises(self, tp, bad_value, match) -> None:
-        """Test that constructing with a wrong type raises TypeCoercionError."""
+        """Constructing with a wrong type raises TypeCoercionError."""
         with pytest.raises(TypeCoercionError, match=match):
             construct(tp, bad_value, path=("field",))
 
@@ -1458,7 +1457,7 @@ class TestSilentFailureFixes:
         ids=["list-path", "dict-path", "dc-path", "nested-path"],
     )
     def test_error_contains_path(self, tp, bad_value, path, match) -> None:
-        """Test that TypeCoercionError message contains the field path."""
+        """TypeCoercionError message contains the field path."""
         with pytest.raises(TypeCoercionError, match=match):
             construct(tp, bad_value, path=path)
 
@@ -1472,7 +1471,7 @@ class TestVarParams:
     """Plain classes with *args and/or **kwargs in __init__."""
 
     def test_var_keyword_only(self) -> None:
-        """Test that a class with only **kwargs is constructed correctly."""
+        """A class with only **kwargs is constructed correctly."""
 
         class KwOnly:
             def __init__(self, **options: int) -> None:
@@ -1482,7 +1481,7 @@ class TestVarParams:
         assert result.options == {"a": 1, "b": 2}
 
     def test_var_keyword_respects_annotation(self) -> None:
-        """Test that **kwargs with type annotation coerces values correctly."""
+        """**kwargs with type annotation coerces values correctly."""
 
         class KwTyped:
             def __init__(self, **opts: int) -> None:
@@ -1492,7 +1491,7 @@ class TestVarParams:
         assert result.opts == {"x": 42}
 
     def test_var_positional_only(self) -> None:
-        """Test that a class with only *args is constructed correctly."""
+        """A class with only *args is constructed correctly."""
 
         class Positional:
             def __init__(self, *items: str) -> None:
@@ -1502,7 +1501,7 @@ class TestVarParams:
         assert result.items == ("a", "b", "c")
 
     def test_var_positional_respects_annotation(self) -> None:
-        """Test that *args with type annotation coerces values correctly."""
+        """*args with type annotation coerces values correctly."""
 
         class Nums:
             def __init__(self, *values: int) -> None:
@@ -1512,7 +1511,7 @@ class TestVarParams:
         assert result.values == (1, 2, 3)
 
     def test_named_and_var_positional(self) -> None:
-        """Test that named params and *args are both handled correctly."""
+        """Named params and *args are both handled correctly."""
 
         class Tagged:
             def __init__(self, host: str, *tags: str) -> None:
@@ -1524,7 +1523,7 @@ class TestVarParams:
         assert result.tags == ("web", "db")
 
     def test_named_and_var_keyword(self) -> None:
-        """Test that named params and **kwargs are both handled correctly."""
+        """Named params and **kwargs are both handled correctly."""
 
         class Server:
             def __init__(self, host: str, **options: int) -> None:
@@ -1536,7 +1535,7 @@ class TestVarParams:
         assert result.options == {"port": 8080}
 
     def test_all_three(self) -> None:
-        """Test that named, *args, and **kwargs are all handled together."""
+        """Named, *args, and **kwargs are all handled together."""
 
         class Mixed:
             def __init__(self, name: str, *args: int, **kwargs: str) -> None:
@@ -1550,7 +1549,7 @@ class TestVarParams:
         assert result.kwargs == {"a": "b"}
 
     def test_non_standard_names(self) -> None:
-        """Test that non-standard *args/**kwargs names work correctly."""
+        """Non-standard *args/**kwargs names work correctly."""
 
         class Custom:
             def __init__(self, *tags: str, **extra: float) -> None:
@@ -1562,7 +1561,7 @@ class TestVarParams:
         assert result.extra == pytest.approx({"rate": math.pi})
 
     def test_defaults_when_omitted(self) -> None:
-        """Test that default values are used when var params are omitted from dict."""
+        """Default values are used when var params are omitted from dict."""
 
         class WithDefaults:
             def __init__(self, name: str = "anon", *args: int, **kwargs: str) -> None:
@@ -1576,7 +1575,7 @@ class TestVarParams:
         assert result.kwargs == {}
 
     def test_unknown_field_still_raises(self) -> None:
-        """Test that an unknown top-level field still raises TypeCoercionError."""
+        """An unknown top-level field still raises TypeCoercionError."""
 
         class Simple:
             def __init__(self, **opts: int) -> None:
@@ -1586,7 +1585,7 @@ class TestVarParams:
             confarg.build(Simple, {"not_a_field": 1})
 
     def test_construction_from_dict(self) -> None:
-        """Test that a plain class with mixed var params is constructed from a raw dict."""
+        """A plain class with mixed var params is constructed from a raw dict."""
 
         class Stored:
             def __init__(self, x: int, *items: str, **meta: float) -> None:
@@ -1615,28 +1614,28 @@ class TestUnionTypeSwitchViaClassTag:
     """
 
     def test_deep_merge_discards_base_when_override_has_class_key(self) -> None:
-        """Test that _deep_merge discards the base when the override has a class key."""
+        """_deep_merge discards the base when the override has a class key."""
         base: MergeDict = {"host": "prod", "port": 5432, "name": "mydb"}
         override: MergeDict = {"class": "tests.test_corner_cases._SqliteVariant", "dbpath": "db.sqlite"}
         result = _deep_merge(base, override, at=MergeAt())
         assert result == override
 
     def test_deep_merge_normal_merge_when_no_class_key(self) -> None:
-        """Test that _deep_merge performs a normal merge when no class key is present."""
+        """_deep_merge performs a normal merge when no class key is present."""
         base: MergeDict = {"host": "prod", "port": 5432, "name": "mydb"}
         override: MergeDict = {"port": 9999}
         result = _deep_merge(base, override, at=MergeAt())
         assert result == {"host": "prod", "port": 9999, "name": "mydb"}
 
     def test_deep_merge_nested_discard(self) -> None:
-        """Test that _deep_merge discards a nested base when a nested override has a class key."""
+        """_deep_merge discards a nested base when a nested override has a class key."""
         base: MergeDict = {"db": {"host": "prod", "port": 5432, "name": "mydb"}}
         override: MergeDict = {"db": {"class": "tests.test_corner_cases._SqliteVariant", "dbpath": "x.sqlite"}}
         result = _deep_merge(base, override, at=MergeAt())
         assert result == {"db": {"class": "tests.test_corner_cases._SqliteVariant", "dbpath": "x.sqlite"}}
 
     def test_load_cross_type_switch_via_config_file_and_cli(self, tmp_yaml) -> None:
-        """Test that switching union type via CLI class tag overrides a config file variant."""
+        """Switching union type via CLI class tag overrides a config file variant."""
         path = tmp_yaml("host: example.com\nname: mydb\nport: 1234\n")
         result = confarg.load(
             _SqliteVariant | _ServerVariant,
@@ -1654,7 +1653,7 @@ class TestUnionTypeSwitchViaClassTag:
         assert result.dbpath == "db.sqlite"
 
     def test_load_partial_override_same_type_without_repeating_class(self, tmp_yaml) -> None:
-        """Test that partial override of same union type works without repeating class tag."""
+        """Partial override of same union type works without repeating class tag."""
         path = tmp_yaml(
             "class: tests.test_corner_cases._ServerVariant\nhost: prod.example.com\nport: 5432\nname: mydb\n",
         )

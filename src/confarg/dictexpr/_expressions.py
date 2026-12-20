@@ -503,7 +503,7 @@ def _parse_body(body: str) -> ast.Expression:
 
 
 #: The most expression levels a body may nest, every walker after the parse recursing once
-#: or more per level: half of where the first of them gave up on an empty stack (BUG-145).
+#: or more per level: half of where the first of them gave up on an empty stack.
 _MAX_EXPRESSION_DEPTH = 100
 
 
@@ -538,16 +538,15 @@ class _TooDeepError(SyntaxError):
 def _parse_expression(content: str) -> ast.Expression:
     """Parse one ``${...}`` body, as written, into a cached AST.
 
-    Every parse site in resolution — reference extraction, validation and evaluation —
-    goes through here, so a unique expression is parsed however many times it appears
-    but at most once, and is the only place anchor markers are swapped for the stand-in
+    Every parse site in resolution goes through here, so a unique expression is parsed at
+    most once, and this is the only place anchor markers are swapped for the stand-in
     names that let them parse (:func:`_name_anchor`). The text anywhere else is the text
     the user wrote, so a message quoting it never shows a stand-in. Once parsed, each
     stand-in's id becomes a :class:`_StandIn`, which no name the body writes is. A name
     Python would read as another is refused here too (:func:`_refuse_normalized_names`),
     so no parse site reads ``ﬁle`` as ``file``.
 
-    A stand-in parses and so caches like anything else; what it *denotes* differs per
+    A stand-in parses and so caches like anything else; what it denotes differs per
     node, which is why :func:`_parse_anchored` rewrites the tree on the way out rather
     than the text on the way in.
 
@@ -809,12 +808,9 @@ def _settle_pending(data: _Namespace, path: _Path, unresolved: dict[_Path, int],
 
 
 def _scan_expressions(data: MergeDict) -> dict[_Path, str]:
-    """Walk merged dict, find string values containing ${...}.
+    """Return each string of *data* resolution would rewrite, by its position, one segment per key or list index.
 
-    Returns:
-        Dict mapping each expression's position, one segment per key or list index, to its
-        raw string: ``{"a.b": "${x}"}`` is at ``("a.b",)``, ``{"a": {"b": "${x}"}}`` at
-        ``("a", "b")``.
+    ``{"a.b": "${x}"}`` is at ``("a.b",)``, ``{"a": {"b": "${x}"}}`` at ``("a", "b")``.
 
     Dev Notes:
         docs-dev/architecture/expressions/values-and-references.md#a-position-is-a-sequence-of-segments
@@ -1025,9 +1021,7 @@ def _segment(node: ast.Attribute | ast.Subscript, namespace: _Namespace | None =
     A dot's name, or what :func:`_subscript_segment` reads in a subscript's index. A computed
     index spells no segment, unless *namespace* is given: it is then evaluated against it and
     spells what :func:`_key_segment` reads in its value as the namespace writes it, so an
-    enum member spells the key its dump form is. Asked of each link by
-    :func:`_attribute_chain`, and of the first segment after a root stand-in by
-    :class:`_AnchorResolver`.
+    enum member spells the key its dump form is.
     """
     if isinstance(node, ast.Attribute):
         return node.attr
@@ -1506,12 +1500,7 @@ def _eval_expr(tree: ast.Expression, namespace: _Namespace, context: str) -> Any
 
 
 def _resolve_single(expr_str: str, namespace: _Namespace, node_path: _Path = ()) -> Any:
-    """Resolve a single expression string.
-
-    Handles three cases:
-    1. Pure ${expr} — typed result
-    2. Interpolation (text around ${...}) — string result
-    3. Escaped $${...} — literal ${...}
+    """Resolve *expr_str*: a whole ``${...}`` to its value, any other to the text of its interpolations and escapes.
 
     *node_path* is where the expression sits, which is what an anchor marker
     (``.``, ``::``) is resolved against.
@@ -1834,15 +1823,16 @@ def _path_to_ast(parts: Sequence[Hashable]) -> ast.expr:
 def _strip_anchor(expr_content: str) -> str:
     """Rewrite configuration-root references as plain paths (``::foo.bar`` -> ``foo.bar``).
 
-    Once every file is mounted the configuration root *is* the dict root, so dropping
-    the marker is exactly what a root reference means there; this is
-    :func:`canonicalize_references`' rewrite. Parsing needs none of it: a body is parsed
-    as written, its markers named (:func:`_parse_expression`), which is how ``build()``
-    and ``resolve()`` accept a ``::`` that never went through :func:`confarg.merge`.
+    Once every file is mounted the configuration root is the dict root, so dropping the
+    marker is exactly what a root reference means there; this is
+    :func:`canonicalize_references`' rewrite. Parsing needs none of it: a body is
+    parsed as written, its markers named (:func:`_parse_expression`), which is how
+    ``build()`` and ``resolve()`` accept a ``::`` that never went through
+    :func:`confarg.merge`.
 
-    Node-relative markers are left alone: they mean nothing without the path of the
-    node that wrote them. So is a root marker no name follows: no plain path reads a
-    root key that is no identifier (``::['web-1']``), or the root itself.
+    Node-relative markers are left alone, for the reason :func:`canonicalize_references`
+    gives, and so is a root marker no name follows: no plain path reads a root key that is
+    no identifier (``::['web-1']``), or the root itself.
 
     Dev Notes:
         docs-dev/architecture/expressions/reference-anchoring.md#a-relative-reference-is-never-serialized-as-an-absolute-path
@@ -1987,7 +1977,7 @@ def _anchor_prefix(node_path: _Path, levels: int, scope: str = "document") -> _P
     """Path a run of *levels* dots stands for at *node_path*.
 
     One dot is the container holding the expression, so *levels* segments are dropped
-    from the node's own path and the result is ``()`` at the root of *scope*.  A list
+    from the node's own path and the result is ``()`` at the root of *scope*. A list
     index is an ordinary segment, the same path model :func:`_get_nested` uses, and so is
     a key holding a dot. The one answer to "does this run climb above the root?", for
     resolution and for the clamp a file is loaded under (:func:`check_anchor_depth`).
@@ -2006,8 +1996,8 @@ def _anchor_prefix(node_path: _Path, levels: int, scope: str = "document") -> _P
 def check_anchor_depth(value: str, node_path: _Path, scope: str = "file") -> None:
     """Raise if a relative reference in *value* climbs above the root of its scope.
 
-    Called while a file is loaded, where *node_path* is the position within *that
-    file*, one segment per key or list index: a fragment may look at itself with dots,
+    Called while a file is loaded, where *node_path* is the position within that
+    file, one segment per key or list index: a fragment may look at itself with dots,
     but reaching outside takes ``::``, so what the fragment means cannot depend on how
     deep it is mounted. Checking here needs no mount prefix, which is why it also holds
     for a fragment appended by ``--config.<path>+``, whose index is not knowable yet.
@@ -2220,11 +2210,10 @@ def prefix_references(data: Any, prefix: _Path) -> Any:
 
     Called on one configuration file's own content, mounted at *prefix* inside the
     configuration, one segment per key or list index; every bare reference of the file
-    gets the same prefix.  Anchored
-    references — the configuration root (``${::foo}``) and node-relative ones
-    (``${.foo}``, ``${..foo}``) — are left untouched, the first because it does not
-    depend on the mount and the second because it moves with the node.  An empty
-    *prefix* returns *data* itself, unchanged.
+    gets the same prefix. Anchored references, to the configuration root (``${::foo}``) and
+    node-relative ones (``${.foo}``, ``${..foo}``), are left untouched: the first does not
+    depend on the mount and the second moves with the node. An empty *prefix* returns
+    *data* itself.
 
     Dev Notes:
         docs-dev/architecture/expressions/reference-anchoring.md#reference-anchoring

@@ -3,10 +3,6 @@
 
 """Type-aware construction of Python dataclasses from raw dicts.
 
-Builds typed instances from plain dicts, with union disambiguation (tag-based,
-structural, or leaf-coercion), nested dataclass support, and collection handling.
-Also exposes leaf-value coercion for scalar types.
-
 Values are expected to carry their final type already, as they do when loaded from
 YAML, TOML or JSON. Text is parsed into other types (``"8080"`` → ``8080``) only for
 the string tokens produced from command-line arguments and environment variables;

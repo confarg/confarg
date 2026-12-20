@@ -57,16 +57,16 @@ def register_leaf_type(
     ``Path``, ``Decimal`` and ``UUID`` are registered already; registering one of
     them again replaces how confarg reads and writes it.
 
-    ``tp`` must be a class confarg would otherwise not read itself. A ``NewType``
-    reads as its supertype and a generic alias such as ``tuple[int, int]`` as its
-    shape, so neither can be registered, and neither can a class confarg reads
-    itself: ``int``, ``str``, ``bool``, ``float``, ``None``, ``Any``, ``object``,
-    ``type``, an ``Enum``, a namedtuple, a builtin or abstract collection. A
-    subclass of a builtin can be: registering it makes it a leaf, read and written
-    through ``coerce`` and ``serialize`` rather than as the builtin it subclasses.
+    ``tp`` must be a class confarg does not read itself: not ``int``, ``str``,
+    ``bool``, ``float``, ``None``, ``Any``, ``object``, ``type``, an ``Enum``, a
+    namedtuple, or a builtin or abstract collection. A ``NewType`` reads as its
+    supertype and a generic alias such as ``tuple[int, int]`` as its shape, so
+    neither can be registered. A subclass of a builtin can be: registering it makes
+    it a leaf, read and written through ``coerce`` and ``serialize`` rather than as
+    the builtin it subclasses.
 
     Raises:
-        TypeError: If ``tp`` is a key no value would ever be coerced through.
+        TypeError: If ``tp`` is a type that cannot be registered.
 
     Example::
 
@@ -128,7 +128,7 @@ def unregister_scheme(scheme: str) -> None:
     A location naming the scheme afterwards is refused the way any unknown scheme is, with
     ``InvalidConfigFileError`` naming the schemes that remain -- from every channel, since the
     registry is global.  ``unregister_scheme("http")`` and ``unregister_scheme("https")`` are
-    therefore how an application forbids loading configuration over the network at all::
+    how an application forbids loading configuration over the network::
 
         confarg.unregister_scheme("http")
         confarg.unregister_scheme("https")
@@ -137,13 +137,11 @@ def unregister_scheme(scheme: str) -> None:
     The scheme name is matched case-insensitively and may be written with its separator
     (``"HTTP"``, ``"http:"`` and ``"http://"`` all name the same entry).
 
-    Removing a scheme is not how a handler is replaced -- pass the new reader to
-    :func:`register_scheme` instead, which overwrites in place.
+    To replace a handler, pass the new reader to :func:`register_scheme`, which overwrites in
+    place.
 
     Raises:
-        ValueError: If no reader is registered for the scheme. Removing what is not there is a
-            mistake worth hearing about rather than a silent no-op, because the usual cause is a
-            misspelled scheme name and the silent version leaves the scheme loadable.
+        ValueError: If no reader is registered for the scheme, as when its name is misspelled.
     """
     _unregister_scheme(scheme)
 

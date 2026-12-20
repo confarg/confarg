@@ -372,10 +372,8 @@ class TestCLIArgparse:
     def test_index_beside_name_sub_flag_builds_as_vanilla(self) -> None:
         """A --pair.0 beside --pair.x keeps both keys, and the later one wins at build (Q-1).
 
-        The collector used to re-key the index flag under its field name — name
-        winning over index, a collection-time priority vanilla never makes (BUG-65).
-        Vanilla stores both keys as spelled, in argv order, and construction reads them
-        as one position, the later write winning.
+        Every front-end stores both keys as spelled, in argv order, and construction reads them
+        as one position, the later write winning (BUG-65).
         """
         parser = argparse.ArgumentParser()
         populate_parser(WithPoint, parser)

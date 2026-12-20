@@ -13,13 +13,13 @@ where:
 
 Not to be answered before the release of v0.0.16; the version was 0.0.11 when this was filed.
 
-[Front-ends converge in three layers](../../architecture/design-decisions/front-ends-converge-in-three-layers.md#front-ends-converge-in-three-layers) keeps the host framework parsing confarg's flags, with confarg's loop reading the same argv after it, and keeps *one reader inside the host* as the fallback "if double reading keeps producing tickets".
+[Front-ends converge in three layers](../../architecture/design-decisions/front-ends-converge-in-three-layers.md#front-ends-converge-in-three-layers) keeps the host framework parsing confarg's flags, with confarg's loop reading the same argv after it, and keeps one reader inside the host as the fallback "if double reading keeps producing tickets".
 This ticket is the appointment to check that, and to settle the point for good.
 
 ## What to look at
 
 - The bugs filed since 2026-11-17 in which a token is read twice, dropped, or read by one grammar where the host bound it by another.
-  `jj log` over `docs-dev/todo/bugs/` since that date lists them, closed ones included.
+  The history of `docs-dev/todo/bugs/` since that date lists them, closed ones included.
 - Whether BUG-332 and BUG-346 closed by the rule the decision states, a count the loop is given before it reads, or needed a question about the host's own parameters after all.
   They closed together on 2026-11-24 by the count, each adapter reading it off the `nargs` it registers ([a flag is read by what the host bound to it](../../architecture/cli-adapters/model.md#a-flag-is-read-by-what-the-host-bound-to-it)), with one question to a host: where argparse ends a run, which its parser's `_parse_optional` answers, a tokenizer rule that depends on the Python version and on the option strings the host registered, not on any parameter's arity.
   They needed two more rules: every reader of argv stops at the first bare `--`, and a `--` click binds as an option's value is refused rather than followed.
@@ -27,9 +27,9 @@ This ticket is the appointment to check that, and to settle the point for good.
 
 ## The options
 
-- **Keep the three layers.**
+- Keep the three layers.
   Nothing changes; the *Rejected for now* paragraph of the note becomes *Rejected*, with the count beside it.
-- **One reader inside the host.**
+- One reader inside the host.
   The flags stay registered, for help and completion; the host's parse is wrapped so that confarg's loop takes its tokens out of argv first, and the host parses the rest.
 
 ## What is known about one reader
@@ -71,4 +71,4 @@ Its costs, as run:
 Not tested: cyclopts' completion; the flags registered from a scan of argv (only the static ones were registered); a class a `--config` file names changing how a flag below it is split; Python 3.13 to 3.15.
 The argparse hook, an instance attribute shadowing `parse_known_args`, is no documented extension point.
 
-Under one reader, the adapters' `bound_count`, `Registration.counts` and `ends_run`, `_sources.host_binds`, `_parse_cli`'s `host_binds` fence, `_RefusingBareAction`, `cli/_argv.py`, the choice gates and `_require_argv_spells` have no caller left *(inferred from what the prototype did not need)*.
+Under one reader, the adapters' `bound_count`, `Registration.counts` and `ends_run`, `_sources.host_binds`, `_parse_cli`'s `host_binds` fence, `_RefusingBareAction`, `cli/_argv.py`, the choice gates and `_require_argv_spells` have no caller left (inferred from what the prototype did not need).

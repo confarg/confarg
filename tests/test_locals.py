@@ -104,7 +104,7 @@ class TestLocalsFromIncludes:
 
 
 class TestLocalsRequireTypedFormats:
-    """Data files carry no types, so they may not *declare* local variables.
+    """Data files carry no types, so they may not declare local variables.
 
     Declaring a local is what gives it a type, and CSV/TSV cells load as
     ``_StrToken`` precisely because they have none of their own — they rely on a
@@ -147,7 +147,7 @@ class TestLocalsRequireTypedFormats:
 
 
 class TestLocalsDeclarationAndModification:
-    """A local is *declared* in a config file and *modified* from any channel.
+    """A local is declared in a config file and modified from any channel.
 
     Declaring is what gives a local its type, and only a self-describing file
     format carries one — so declaration stays file-only while modification has

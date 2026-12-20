@@ -4,7 +4,7 @@ One decision per file.
 Each entry: the decision, why, and what it costs.
 Precedents are cited where known.
 
-A decision lands here when a ticket closes and the answer turns out to be "we will not do that"; when it changes what the library *cannot* do, the boundary goes to [limitations](../limitations.md) instead.
+A decision lands here when a ticket closes and the answer turns out to be "we will not do that"; when it changes what the library cannot do, the boundary goes to [limitations](../limitations.md) instead.
 
 ## Shape of the library
 
@@ -89,8 +89,8 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [A call's value is read by construction](a-calls-value-is-read-by-construction.md) | as `build()` data is, on a typed field, an `Any` and a Callable: containers rebuilt, a built instance of what a node names taken as it is, a tag or an opener read as configuration written in its place, `${…}` kept as text |
 | [An `Any` node reads every opener](an-any-node-reads-every-opener.md) | `class:`, `classfn:`, `bind:` and `call:` build on an `Any` field at any depth, a bare string stays text; `dump()` writes the spec back when it reads back, untyped with a warning otherwise |
 | [Class names a subclass; call computes](class-names-a-subclass-call-computes.md) | `class:` on a typed field names a subclass of it, and an unrelated class is refused; `call:` computes a value the annotation accepts, so it is no way around the refusal |
-| [Bind yields a partial of its target](bind-yields-a-partial-of-its-target.md) | `bind:` is an opener whose `args` are its target's arguments; `fn:` and the `bind:` kwargs dict are removed outright, with no migration table |
-| [A computation's arguments nest under args](a-computations-arguments-nest-under-args.md) | `bind:` and `call:` hold their arguments under `args`, `class:` and `classfn:` their fields beside them; the escaped openers and the CLI's opener scan are gone |
+| [Bind yields a partial of its target](bind-yields-a-partial-of-its-target.md) | `bind:` is an opener whose `args` are its target's arguments; `fn` is an ordinary key, and a dict under `bind:` a target spec |
+| [A computation's arguments nest under args](a-computations-arguments-nest-under-args.md) | `bind:` and `call:` hold their arguments under `args`, `class:` and `classfn:` their fields beside them; no opener has an escaped form |
 | [A variadic parameter is a member named by it](a-variadic-parameter-is-a-member-named-by-it.md) | `*args` is a list and `**kwargs` a mapping under their own names, typed, on a struct and under `args` alike; an extra key beside the parameters is refused; `**kwargs: Unpack[TD]` is a `TD` |
 | [Classfn names an instance method](classfn-names-an-instance-method.md) | `classfn:` fields build the owner the path names; static and class methods need no owner; `call:` takes any callable spec as `bind:` does |
 | [Class names the type it builds](class-names-the-type-it-builds.md) | `class:` and a `classfn:` owner are built exactly as named, never through subclass dispatch; a Protocol class and a class calling a Protocol's stub `__init__` are refused |
@@ -112,12 +112,12 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [A registered leaf is never a struct variant](registered-leaf-is-never-a-struct-variant.md) | registration is a promise that the type is opaque to every implicit decision |
 | [The date and time types are built-in leaves](the-date-and-time-types-are-built-in-leaves.md) | `date`, `datetime`, `time`, `timedelta` and `timezone` read ISO 8601 text only, a file's native value as its text; a number is no time and no duration; `native_types` keeps a date native for a writer that holds one |
 | [Decimal and UUID are built-in leaves](decimal-and-uuid-are-built-in-leaves.md) | registered as `Path` is, so a type whose text is its value is never a struct of its constructor's parameters; a file's float reads through its `repr`, so every channel's `1.1` is one decimal |
-| [A descriptor-typed field takes what its setter takes](a-descriptor-typed-field-takes-what-its-setter-takes.md) | a field annotated by a data descriptor is set as `__set__`'s value and dumped as `__get__`'s return, as type checkers read it; FEAT-40's `Accepts` marker rejected |
+| [A descriptor-typed field takes what its setter takes](a-descriptor-typed-field-takes-what-its-setter-takes.md) | a field annotated by a data descriptor is set as `__set__`'s value and dumped as `__get__`'s return, as type checkers read it |
 | [A generic class is read as a type checker binds it](a-generic-class-is-read-as-a-type-checker-binds-it.md) | `Box[int]` is a struct whose `T` is an `int`; a bare one reads its PEP 696 default, else `Any`; a tag binds the class it names through its bases, and stays a dotted path |
 | [A struct's members are its constructor's parameters](a-structs-members-are-its-constructors-parameters.md) | a dataclass is set through its `__init__` as a plain class is: `init=False` is no member, an `InitVar` is one, a class taking nothing is a struct with no fields |
 | [An explicit tag opts a leaf back in](an-explicit-tag-opts-a-leaf-back-in.md) | …and the tag is the one thing that may take that promise back |
-| [A named node registers its class alone](a-named-node-registers-its-class-alone.md) | after a tag, help and completion list that class's fields and no sibling's, for a union too; untagged, only what the walk accepts; not built yet |
-| [A named tag is imported before registration](a-named-tag-is-imported-before-registration.md) | five readers of `__subclasses__()` agree because the import happens first |
+| [A named node registers its class alone](a-named-node-registers-its-class-alone.md) | after a tag, help and completion list that class's fields and no sibling's, for a union too; untagged, only what the walk accepts, a half not built yet |
+| [A named tag is imported before registration](a-named-tag-is-imported-before-registration.md) | every reader of `__subclasses__()` agrees because the import happens first |
 | [A namedtuple is a fixed-length sequence](namedtuple-is-a-fixed-length-sequence.md) | one classification, not three special cases |
 | [An index is spelled as `str()` writes it](an-index-is-spelled-as-str-writes-it.md) | every sequence and every channel read an index key by one rule, a file's `01` and a `True` key included |
 
@@ -129,7 +129,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [Dump round-trips at the built object](dump-round-trips-at-the-built-object.md) | not at the merged dict: a file's values are never re-interpreted |
 | [A stolen leaf dumps with its cast](a-stolen-leaf-dumps-with-its-cast.md) | `{__cast__, __value__}` exactly where the bare scalar would be taken back |
 | [Registered leaf types dump through a registered serializer](registered-leaf-serializer.md) | registration is two directions; `str` is only the default for the second |
-| [Dumped files carry raw UTF-8](dumped-files-carry-raw-utf-8.md) | non-ASCII text is written as it stands, escaped nowhere — what the TOML writer always did |
+| [Dumped files carry raw UTF-8](dumped-files-carry-raw-utf-8.md) | non-ASCII text is written as it stands, escaped in no format |
 | [A written file holds what its reader reads back](a-written-file-holds-what-its-reader-reads-back.md) | `dump_file` refuses, naming the path and before opening the file, a value its format does not hold; a key that is no string is written, in every format, as the text the merge meets it by |
 
 ## CLI front-ends
@@ -159,14 +159,15 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 
 | Decision | In one line |
 |---|---|
-| [Line endings are pinned in `.gitattributes`](line-endings-pinned-in-gitattributes.md) | LF for text, `-text` for the PNGs — and the pre-commit hook stays the enforcement, because jj ignores attributes |
+| [Line endings are pinned in `.gitattributes`](line-endings-pinned-in-gitattributes.md) | LF for text, `-text` for the PNGs — and the pre-commit hook stays the enforcement, because not every client reads it |
 | [Code carries an SPDX header, everything else is annotated in `REUSE.toml`](license-header-on-code-only.md) | MPL is per-file and the wheel ships `src/` alone; docs and examples keep their bytes, and `reuse lint` gates both |
 | [A lint rule is enabled, not hand-fixed](lint-holds-the-line.md) | banning a pattern is a config edit; `FURB118` and `PLW0717` stay selected, a deliberate deviation carries a `noqa` |
 | [Quoted code keeps the formatter's spacing](quoted-code-keeps-formatter-spacing.md) | one blank line between blocks in prose, the formatter's spacing inside a fenced code block |
 | [Some quoted blocks stay hand-copied](quoted-blocks-stay-hand-copied.md) | a bare expression, a staged variant, a run-time-written file: no honest source to quote, so the drift risk is accepted |
+| [Site pages lint as MkDocs](site-pages-lint-as-mkdocs.md) | rumdl's `mkdocs` flavor for `docs/` and `examples/`, which the site renders with Python-Markdown; the default flavor elsewhere |
 | [A ticket's fields live in YAML front matter](ticket-fields-in-front-matter.md) | bare values a script reads, qualifiers in comments; `where` is checked against the tree, `blocked_by` against the open tickets |
 | [A ticket carries a severity; its priority is derived](ticket-severity-and-work-order.md) | four rungs anchored to what a user meets, capped at `minor` for a ticket only an exotic configuration reaches; `index.py` orders work by severity inherited through `blocked_by`, then effort, and `--release` lists the bugs above `minor` that stand before a release |
 | [A bug ticket names the revision that introduced it](ticket-origin.md) | `introduced_by` and an `Origin:` paragraph, so a fix can go to the cause; the fixing revision keeps it as a trailer |
 | [Plans live under `todo/`](plans-live-under-todo.md) | beside the boards that cite them, not as a third top-level folder of `docs-dev/` |
-| [The board and anchor checks run as always-on pre-commit hooks](board-and-anchor-checks-run-in-pre-commit.md) | `ticket-boards` and `architecture-anchors` fail the commit, not a CI run nobody watches |
+| [The board and anchor checks run as always-on pre-commit hooks](board-and-anchor-checks-run-in-pre-commit.md) | `ticket-boards`, `architecture-anchors` and `architecture-names` fail the commit, not a CI run nobody watches |
 | [The ruff hook and the dev dependency carry one pin](one-ruff-pin.md) | ruff sits in the dev group pinned `==` to the hook's rev, so `uv run ruff` and the hook give one answer |

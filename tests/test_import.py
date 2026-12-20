@@ -4,7 +4,7 @@
 """Tests for _import_dotted (symbol import by dotted path) and dotted_name, its writer.
 
 Covers dotted module paths, chained getattr, the builtins fallback for bare
-names (regression: `type` fields with `--value int`), the error path, and the
+names (`type` fields with `--value int`), the error path, and the
 module a written path names.
 """
 
@@ -387,8 +387,8 @@ class TestAPathNamesTheModuleThatPublishesTheObject:
     def test_a_lazy_hook_that_fails_on_all_declares_none(self) -> None:
         """A hook raising for ``__all__`` declares none: the public names publish, its error unraised (BUG-282).
 
-        ``__all__`` was read with ``getattr``, shielded from an ``AttributeError`` alone, so a hook's
-        ``ImportError`` naming an optional dependency escaped every caller of ``dotted_name``.
+        Read with a ``getattr`` shielded from an ``AttributeError`` alone, a hook's ``ImportError``
+        naming an optional dependency would escape every caller of ``dotted_name``.
         """
         plugin = _import_dotted("bug279_optional.plugins.Plugin")
         assert dotted_name(plugin) == "bug279_optional.Plugin"

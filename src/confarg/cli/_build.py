@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""Build lists of FlagSpec from dataclass type information, for every CLI adapter.
+"""Build the FlagSpecs of a type's flags, for every CLI adapter.
 
-Must not import argparse (it is shared by all adapters) and imports ``_parse_cli``
-inside functions only.
+Shared by the adapters, it imports no framework, and imports ``_parse_cli`` inside functions
+only, against an import cycle.
 
 Dev Notes:
     docs-dev/architecture/cli-adapters/flag-model.md#framework-neutral-flag-model
@@ -102,17 +102,17 @@ from confarg.typedload._coerce import (
 )
 from confarg.typedload._construct import _is_typed_call, _reads_specs, opener_reader
 
+_log = logging.getLogger(__name__)
+
 
 def _scalar_cast_types_in_union(resolved: Any) -> list[type]:
     """Return the scalar cast types the union holds, to offer as explicit cast flags.
 
-    A cast is admitted only where the field's type holds it, so a multi-variant
-    union offers exactly the scalars it holds -- its own scalar variants, or all of
-    them beside ``Any``: the flags disambiguate the stealing among them, and
-    registration and vanilla's parse agree because both ask the one admission rule
-    (BUG-94). A cast word a variant reads as a member -- a struct's field (BUG-342), a
-    dict's key (BUG-344) -- is that member, as :func:`~confarg._parse_cli.detect_force_cast`
-    reads it, so it is no cast offered.
+    A cast is admitted only where the field's type holds it, so a multi-variant union offers
+    the scalars it holds, its own scalar variants or all of them beside ``Any``, whose flags
+    settle the stealing among them; registration and vanilla's parse ask the same admission
+    rule. A cast word a variant reads as a member, a struct's field or a dict's key, is that
+    member, as :func:`~confarg._parse_cli.detect_force_cast` reads it, so it is no cast offered.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags
@@ -174,10 +174,10 @@ def _flag_completer(tp: type[enum.Flag], none_words: list[str]) -> Callable[[str
 def _merge_or_append_spec(result: list[FlagSpec], by_name: dict[str, FlagSpec], spec: FlagSpec) -> None:
     """Append ``spec`` to ``result``, or merge its ``choices`` into a same-named earlier spec.
 
-    Union variants can each contribute a ``FlagSpec`` for the same field (e.g.
-    ``type: Literal["mariadb"]`` vs ``Literal["postgres"]``). When both the existing and
-    new spec carry ``choices``, union them (order-preserving); when either takes any value, so
-    does the merged spec, or a host would refuse what the other variant reads.
+    Union variants can each contribute a spec for the same field, ``type: Literal["mariadb"]``
+    and ``Literal["postgres"]``. When both specs carry ``choices``, the merged spec holds both
+    in order; when either takes any value, so does the merged spec, or a host would refuse
+    what the other variant reads.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/parity.md#a-choice-gate-admits-every-member-construction-reads
@@ -197,9 +197,9 @@ def _takes_multi_tokens(tp: Any) -> bool:
     """Return whether a flag for a field of type *tp* consumes tokens until the next flag.
 
     The two families vanilla's :func:`~confarg._parse_cli._consume_collection_or_scalar`
-    consumes greedily for, and the two it is therefore content with no token at all in: a
-    varlen collection, and a union with a sequence variant.  Asked of a *resolved* type, so
-    ``list[str] | None`` answers through its union.
+    consumes greedily for, and is therefore content with no token for: a varlen collection,
+    and a union with a sequence variant. Asked of a resolved type, so ``list[str] | None``
+    answers through its union.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
@@ -243,17 +243,16 @@ def _spec_arity(spec: FlagSpec) -> _Arity:
 def _shaped(spec: FlagSpec, tp: Any) -> FlagSpec:
     """Return *spec* with the token shape vanilla's loop consumes for a value of type *tp*.
 
-    The one decision of a flag's shape, asked of the type *as resolved* (``None`` when the
-    walk resolved none) by every flag that sets a value of that type -- a field, a
-    namedtuple's arity flag, a subkey or element, a class's field or a target's argument
-    typed by the name argv gives -- so one type registers one shape wherever it is
-    addressed (BUG-198):
+    The one decision of a flag's shape, asked of the type as resolved (``None`` when the walk
+    resolved none) by every flag that sets a value of that type: a field, a namedtuple's arity
+    flag, a subkey or element, a class's field or a target's argument typed by the name argv
+    gives. So one type registers one shape wherever it is addressed:
 
     * a multi-token type (:func:`_takes_multi_tokens`) takes a run and stands bare, a
       union with a sequence variant included, beside a struct variant too;
     * a fixed-arity type takes one token per position or one whole value, and refuses its
-      bare occurrence with the usage vanilla's loop spells for it (BUG-171);
-    * anything else takes one token (BUG-179).
+      bare occurrence with the usage vanilla's loop spells for it;
+    * anything else takes one token.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
@@ -277,15 +276,14 @@ def _shaped(spec: FlagSpec, tp: Any) -> FlagSpec:
 
 
 def _scalar_cast_parent_is_leaf(parent: Any) -> bool:
-    """Return whether a scalar force-cast lands on a plain leaf field (BUG-72).
+    """Return whether a scalar force-cast lands on a plain leaf field.
 
-    The registration half of the plain-field cast contract: a cast is admitted
-    only where the field's type holds it, and a plain leaf holds exactly its own
-    type, so the leaf's cast flag is the field's to take.  The parents that
-    answer False keep their own spellings: a struct's or namedtuple's sub-flags, a
-    collection's element indices, a dict's keys, a callable's openers, a registered
-    leaf's tag hatch, and a multi-variant union, whose cast flags are registered
-    statically for the union's own scalars.
+    The registration half of the plain-field cast contract: a cast is admitted only where the
+    field's type holds it, and a plain leaf holds its own type, so the leaf's cast flag is the
+    field's to take. The parents that answer False keep their own spellings: a struct's or
+    namedtuple's sub-flags, a collection's element indices, a dict's keys, a callable's
+    openers, a registered leaf's tag, and a multi-variant union, whose cast flags are
+    registered statically for the union's own scalars.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
@@ -353,12 +351,12 @@ def _leaf_spec(  # noqa: PLR0911 PLR0913 PLR0917
         # _is_varlen_collection above absorbed tuple[X, ...], so a tuple here is fixed-length.
         return dataclasses.replace(base, metavar=metavar or "VALUE")
 
-    # An optional field's none words are among its choices, or the host refuses the value that nulls it (BUG-352).
+    # An optional field's none words are among its choices, or the host refuses the value that nulls it.
     none_words = sorted(_NONE_TOKENS) if _allows_none(raw_type) else []
 
     if _is_literal(core) and _is_coercible_leaf(core):
-        # A Literal construction refuses offers no choice: confarg refuses its value itself, as
-        # vanilla does, rather than the framework naming members no value reads as.
+        # A Literal whose members construction refuses offers no choice: confarg refuses the value
+        # itself, as vanilla does, rather than the framework naming members no value reads as.
         choices = _with_none_words(_literal_cli_choices(_literal_values(core)), none_words)
         return dataclasses.replace(base, choices=choices)
 
@@ -389,8 +387,6 @@ def _class_name(tp: Any, generic: str) -> str:
 
 
 # An index spelling's own segment: ``0``, ``-1`` — either sign, digits only.
-_log = logging.getLogger(__name__)
-
 _INDEX_SEGMENT = re.compile(r"-?\d+")
 
 # What each opener builds from the flags around it, given what the spec yields. The flags are placeholders:
@@ -692,7 +688,7 @@ def _match_opener_suffix(key: str) -> tuple[str, str] | None:
 
 
 def _is_callable_field(target: object, field_flag: str) -> bool:
-    """Return True if the dotted ``field_flag`` resolves to a callable-typed field."""
+    """Return whether the dotted ``field_flag`` resolves to a callable-typed field."""
     from confarg._parse_cli import _resolve_field_type  # noqa: PLC0415  # import cycle
 
     resolved = _resolve_field_type(target, field_flag.split("."))
@@ -700,13 +696,12 @@ def _is_callable_field(target: object, field_flag: str) -> bool:
 
 
 def _opens_spec_at(target: object, field_flag: str, opener: str) -> bool:
-    """Return True if ``--<field_flag>.<opener>`` opens a spec at ``field_flag``.
+    """Return whether ``--<field_flag>.<opener>`` opens a spec at ``field_flag``.
 
-    The argv opener scan pattern-matches ``--<path>.bind/.class/.call`` against argv, so a
-    struct field literally named ``bind`` (or ``class``/``call``) would be misread as an
-    opener for its parent.  Asking the type walk keeps the scan from registering argument
-    flags below a path that holds no spec (BUG-30): any opener opens one on a callable
-    field, and ``call`` on a field that takes a typed call
+    The argv opener scan matches ``--<path>.bind/.class/.call`` against argv, which a struct
+    field named ``bind``, ``class`` or ``call`` matches too. Asking the type walk keeps the
+    scan from registering argument flags below a path that holds no spec: any opener opens one
+    on a callable field, and ``call`` on a field that takes a typed call
     (:func:`~confarg._parse_cli._opener_at`).
 
     Dev Notes:
@@ -721,15 +716,12 @@ def _collect_fn_paths_from_argv(
     argv: Sequence[str],
     target: object,
 ) -> dict[str, tuple[str, str]]:
-    """Scan argv for --<field>.bind/.class/.call/.classfn.
+    """Return ``{field_flag: (target_path, opener)}`` for the ``--<field>.bind/.class/.call/.classfn`` argv spells.
 
-    Returns {field_flag: (target_path, opener)}. CLI wins for duplicate keys.
-
-    A match is kept only when the opener opens a spec at ``field_flag`` in *target*
-    (:func:`_opens_spec_at`), so a plain struct field named like an opener
-    (``bind``/``class``/``call``) is a value, not an opener (BUG-30).  The whole-value
-    blob walk already applies this type-guided rule; the scan now agrees with it. argv is
-    split as the other scans split it (:func:`~confarg._tags.argv_key_values`).
+    The last occurrence of a field's opener wins. A match is kept only where the opener opens
+    a spec at ``field_flag`` in *target* (:func:`_opens_spec_at`), so a struct field named
+    like an opener is a value, as in the whole-value blob walk. argv is split as the other
+    scans split it (:func:`~confarg._tags.argv_key_values`).
     """
     found: dict[str, tuple[str, str]] = {}
     for key, val in argv_key_values(argv):
@@ -742,7 +734,7 @@ def _collect_fn_paths_from_argv(
 def _spec_openings(flag: str, sub: Any, *, typed: bool = False) -> dict[str, tuple[str, str]]:
     """Return {flag: (target_path, opener)} for the spec *sub* at *flag*, nested target specs included.
 
-    Checks the string shorthand (implicit "bind") and the opener construction reads the
+    Reads the string shorthand, an implicit ``bind``, and the opener construction reads the
     spec by (:func:`~confarg._callable.spec_opener`). A ``bind`` or ``call`` whose target is
     a spec of its own names two targets: the nested spec's, whose arguments sit below the
     opener (``--<flag>.bind.<field>``, ``--<flag>.bind.args.<param>``), and the callable that
@@ -777,13 +769,12 @@ def _fn_paths_at(positions: Iterable[tuple[tuple[str, ...], tuple[Any, ...], Any
 
     A spec is a value a field reads as one (:func:`_reads_as_spec`), or a ``call:`` filling
     a field of any other type (:func:`~confarg.typedload._construct._is_typed_call`), on any way
-    the walk reaches it. Returns {field_flag: (target_path, opener)}
-    (:func:`_spec_openings`), at the positions :func:`~confarg._tags.config_positions` walks
-    in a ``--config`` file and :func:`~confarg._tags.argv_document_positions` in argv. Both shapes
-    argv writes are read, as a file may spell a callable either way: a ``{``-prefixed blob,
-    and a bare string, the shorthand for ``{bind: <string>}``, which must buy the same
-    argument flags; a flag refining a spec is read in the spec it refines, as the loop nests
-    it.
+    the walk reaches it, at the positions :func:`~confarg._tags.config_positions` walks in a
+    ``--config`` file and :func:`~confarg._tags.argv_document_positions` in argv; keyed as
+    :func:`_spec_openings` keys them. Both shapes argv writes are read, as a file may spell a
+    callable either way: a ``{``-prefixed blob, and a bare string, the shorthand for
+    ``{bind: <string>}``, which must buy the same argument flags. A flag refining a spec is
+    read in the spec it refines, as the loop nests it.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
@@ -907,14 +898,13 @@ def _collect_namedtuple_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's c
 ) -> list[FlagSpec]:
     """Build FlagSpecs for a namedtuple field: its arity flag, then each field's flags.
 
-    Each field takes, under all three of its own keys — the name, the index, and the
-    negative index that counts from the end — the flags that field type takes as a
-    struct's field, because vanilla resolves a path through a namedtuple's fields as
-    through a struct's (BUG-68, BUG-112) and takes a fixed-length sequence's negative
-    indices as a tuple's (BUG-80).  Every index-spelled flag is hidden from help, so
-    each field's help names its position.  The arity flag is shaped by the field's type
-    *resolved*: ``Pt | None`` is a union with a sequence variant there, whose flag takes a
-    run and stands bare, its arity ``build()``'s to judge (BUG-79).
+    Each field takes, under its name, its index and its negative index, the flags its type
+    takes as a struct's field: vanilla resolves a path through a namedtuple's fields as
+    through a struct's, and takes a fixed-length sequence's negative indices as a tuple's.
+    Every index-spelled flag is hidden from help, so each field's help names its position. The
+    arity flag is shaped by the field's type as resolved: ``Pt | None`` is a union with a
+    sequence variant there, whose flag takes a run and stands bare, its arity ``build()``'s to
+    judge.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
@@ -988,10 +978,9 @@ def _whole_value_spec(
 ) -> FlagSpec:
     """Return the bare ``--<flag>`` spec assigning the whole field value in one token.
 
-    ``nargs=None``: the vanilla parser consumes exactly one token here and rejects a
-    second as a stray positional.  The metavar is ``JSON`` only where that token is
-    actually decoded as an object, so a field the predicate declines does not advertise
-    a syntax it will not honour.
+    ``nargs=None``: vanilla consumes one token here, and refuses a second as a stray
+    positional. The metavar is ``JSON`` only where that token is decoded as an object, so a
+    field the predicate declines advertises no syntax it does not honour.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
@@ -1021,8 +1010,7 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
 
     A cast word one of the variants holds as a member is that member, as
     :func:`~confarg._parse_cli.detect_force_cast` reads it: it gets no cast's flag
-    (:func:`_scalar_cast_types_in_union`), and a struct variant's member registers its own
-    (BUG-342).
+    (:func:`_scalar_cast_types_in_union`), and a struct variant's member registers its own.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/union-inheritance-and-cast-flags.md#union-inheritance-and-cast-flags
@@ -1033,8 +1021,8 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
         # The bare flag first: a whole variant object carries its own discriminator.
         # A sequence variant beside the structs makes it take a run, which vanilla's
         # loop consumes for any union with one.
-        # The cast flags of the scalars the union holds, as the other union branches
-        # register them: vanilla's detect_force_cast takes them here too (BUG-299).
+        # The cast flags of the scalars the union holds, as the other union branches register
+        # them: vanilla's detect_force_cast takes them here too.
         whole = _shaped(_whole_value_spec(flag, resolved, help_text, group, group_description), resolved)
         tag = _build_class_key_spec(
             flag,
@@ -1074,10 +1062,9 @@ def _union_field_specs(  # noqa: PLR0913, PLR0917  # _specs_for_field's context
             _union_cast_flag_specs(flag, _scalar_cast_types_in_union(resolved), group, group_description),
         )
         return [*seq_specs, *openers]
-    # Any other multi-variant leaf union (str | type, int | float, str | Path, …)
-    # is a single scalar flag. Register it unconditionally so the field is
-    # accepted; add the force-cast escape hatches for the union's own scalars,
-    # which the one admission rule lets through (BUG-94).
+    # Any other multi-variant leaf union (str | type, int | float, str | Path, …) is one
+    # scalar flag, beside the cast flags of the union's own scalars, which the admission rule
+    # lets through.
     return [
         FlagSpec(
             name=flag,
@@ -1141,11 +1128,10 @@ def _specs_for_field(  # noqa: PLR0911, PLR0913, PLR0917  # one return per kind,
             # each --<flag>.<key> found in argv is registered dynamically alongside it.
             return [_whole_value_spec(flag, resolved, help_text, group, group_description)]
         case _:
-            # A taggable leaf registers as the leaf it is until a tag opens it, which the
-            # dynamic flags follow. `tuple[X, Y] | None` is a union with a sequence variant
-            # as resolved, so its flag takes the run that union's own flag takes, its arity
-            # deferred to build() as vanilla's `_union_seq_value` defers it (BUG-79); a plain
-            # `tuple[X, Y]` refuses its bare occurrence.
+            # A taggable leaf registers as the leaf it is until a tag opens it, which the dynamic
+            # flags follow. `tuple[X, Y] | None` is a union with a sequence variant as resolved, so
+            # its flag takes the run that union's flag takes, its arity deferred to build() as
+            # vanilla's `_union_seq_value` defers it; a plain `tuple[X, Y]` refuses its bare occurrence.
             return [_build_leaf_spec(flag, raw_type, core, help_text, group, group_description)]
 
 
@@ -1186,9 +1172,9 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
 ) -> list[FlagSpec]:
     """Recursively build FlagSpecs for all fields of a struct type.
 
-    *descent* is where the walk stands; ``None`` starts it at *target*, the root. A struct
-    is registered once per prefix and place of the walk: the variants of a union each
-    holding the next union reach it again, which forked the walk at every level (BUG-260).
+    *descent* is where the walk stands; ``None`` starts it at *target*, the root. A struct is
+    registered once per prefix and place of the walk: the variants of a union each holding the
+    next union reach it again, and would fork the walk at every level.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-already-on-the-path-is-not-entered.md#a-node-already-on-the-path-is-not-entered
@@ -1230,8 +1216,8 @@ def _collect_struct_specs(  # noqa: C901  # a root call starts its own descent
             ),
         )
 
-    # Handle inheritance-based dispatch: if this struct demands its tag, register
-    # a --class selector and the fields of the classes its tags name, else of every subclass.
+    # A struct demanding its tag registers a --class selector and the fields of the classes
+    # its tags name, else of every subclass.
     if _demands_tag(tp):
         all_subs = _struct_subclasses(tp)  # recursive, for tab-completion paths
         tag_name = f"{prefix}.{_defaults.CLASS_KEY}" if prefix else _defaults.CLASS_KEY
@@ -1275,13 +1261,13 @@ def _tag_registered_classes(tp: Any, prefix: str, descent: _Descent) -> list[tup
     The classes the configuration's tags name there (*descent*'s ``named_tags``, by field path),
     as :func:`~confarg._naming.tag_named_class` reads each for the parse, and no other:
     construction builds the class named, so a sibling's or a subclass's flags would be offered
-    and refused (BUG-360). argv restating the tag names one class after another, and types the
-    flags written under each by it, so each registers. A structural implementer of a Protocol
+    and refused. argv restating the tag names one class after another, and types the flags
+    written under each by it, so each registers. A structural implementer of a Protocol
     inherits nothing, so only the tag finds it. A tag naming *tp* itself registers no class
-    below it, *tp*'s own flags being the ones registered: listed, it registered them again
-    without end (BUG-358); it is compared by equality, as a generic base binds afresh to a type
-    equal to *tp*. Each named class is walked with the tags naming it alone, which name that
-    class itself there, so no class below it registers.
+    below it, *tp*'s own flags being the ones registered, or they would register again without
+    end; it is compared by equality, as a generic base binds afresh to a type equal to *tp*.
+    Each named class is walked with the tags naming it alone, which name that class itself
+    there, so no class below it registers.
 
     Where a tag names no class (no import, no subclass, an expression), the parse's walk folds
     the subclasses, so *tp*'s direct subclasses register, beside what the other tags name.
@@ -1308,7 +1294,7 @@ def _tag_registered_variants(
 
     The variants the configuration's tags select there, as :func:`~confarg._naming.named_variant`
     reads each for the parse, each walked with the tags selecting it; none for a tag selecting
-    the variant that reads specs. Every variant where a tag selects none (BUG-360).
+    the variant that reads specs; every variant where no tag selects one.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-named-node-registers-its-class-alone.md#a-named-node-registers-its-class-alone
@@ -1348,23 +1334,21 @@ def _copied_specs(specs: list[FlagSpec]) -> list[FlagSpec]:
     return [dataclasses.replace(spec, choices=None if spec.choices is None else list(spec.choices)) for spec in specs]
 
 
-def _config_file_spec(name: str, config_flag: str, note: str) -> FlagSpec:
+def _config_file_spec(name: str, note: str) -> FlagSpec:
     """Build the FlagSpec of a ``--<config_flag>[.<subpath>][+]`` config-file flag.
 
-    The one shape every config-file flag registers: zero *or* more paths, refusing a bare
+    The one shape every config-file flag registers: zero or more paths, refusing a bare
     occurrence with the message vanilla's loop raises for it.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
     """
-    from confarg._parse_cli import _missing_config_path_msg  # noqa: PLC0415  # import cycle
-
     return FlagSpec(
         name=name,
         nargs="*",
         metavar="FILE",
         note=note,
-        bare_error=_missing_config_path_msg(config_flag),
+        config_file=True,
     )
 
 
@@ -1387,7 +1371,7 @@ def _collect_subconfig_specs(target: Any, config_flag: str) -> list[FlagSpec]:
 
     The entries are read off the walk that checks a mount
     (:func:`~confarg._parse_cli._check_mount_subpath`): the names a node declares
-    (:func:`~confarg._parse_cli._member_names` -- a union's variants' and a subclass's
+    (:func:`~confarg._parse_cli._member_names`, a union's variants' and a subclass's
     included), each typed by every branch the walk takes to it
     (:func:`~confarg._parse_cli._field_types`), so ``--help`` lists no mount point the parse
     refuses. A path is listed where every branch reaches a node that holds a fragment
@@ -1429,7 +1413,7 @@ def _collect_subconfig_specs(target: Any, config_flag: str) -> list[FlagSpec]:
                     # The node's own flags are per-variant, so the reader cannot guess the
                     # tag from --help without this line.
                     help_text += f" Its top level must name the chosen variant with the '{_defaults.CLASS_KEY}' key."
-                result.append(_config_file_spec(f"{config_flag}.{subpath}", config_flag, help_text))
+                result.append(_config_file_spec(f"{config_flag}.{subpath}", help_text))
             below = descent.into(".".join(subpath_parts), sub_ends)
             if below is not None:
                 visit(subpath_parts, sub_ends, below)
@@ -1442,13 +1426,11 @@ def _whole_root_spec(target: Any) -> FlagSpec:
     """Build the nameless FlagSpec for a root target set whole, a non-struct or a mixed one (:class:`RootKind`).
 
     :func:`~confarg.cli._prefix.apply_prefix` turns the empty name into the bare
-    ``--<cli_prefix>`` flag -- the only CLI spelling a non-struct root has -- and drops
-    the spec entirely when no prefix is set.
-
-    The spec is the one a field of the root's type gets, shape included, because vanilla's
-    loop consumes the root's value as it consumes such a field's (BUG-177): a ``list[int]``
-    root takes the run ``--xs 1 2`` takes, and a mixed root, ``int | A``, the one JSON token
-    ``--x`` of that type takes (BUG-266).
+    ``--<cli_prefix>`` flag, the only CLI spelling a non-struct root has, and drops the spec
+    when no prefix is set. The spec is the one a field of the root's type gets, shape included,
+    as vanilla's loop consumes the root's value as such a field's: a ``list[int]`` root takes
+    the run ``--xs 1 2`` takes, and a mixed root, ``int | A``, the one JSON token ``--x`` of
+    that type takes.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/cli-prefix.md#cli_prefix
@@ -1470,33 +1452,24 @@ def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring con
     config_subkeys: bool = True,
     below: MergeDict | None = None,
 ) -> list[FlagSpec]:
-    """Build the collection of static CLI flags for a dataclass type.
+    """Build the static CLI flags of a dataclass type: a :class:`~confarg.cli.FlagSpec` per flag.
 
-    Walks the type structure to produce :class:`~confarg.cli.argparse.FlagSpec` objects
-    for every field that can be represented as a CLI flag.  The result is
-    framework-agnostic and can be loaded into any CLI adapter.
+    The specs are framework-agnostic: any CLI adapter loads them.
 
     Args:
         target: The dataclass type whose fields to describe.
-        argv: The CLI argument list, read only to import the classes it names by
-            the class key before the type walk -- a subclass is invisible to the walk
-            until its module has run.  It never adds a flag of its own: ``()`` (the
-            default) and ``argv=[]`` still describe exactly the declared type.
-        cli_prefix: Namespace every flag lives under, so ``--<prefix>.<field>``
-            distinguishes configuration flags from the host framework's own.
-            ``""`` (the default) registers bare field names.  A target set whole,
-            a non-struct or a mixed one, is registered as the bare ``--<prefix>`` flag,
-            which it has not without a prefix -- as in vanilla.
-        config_flag: Name of the config-file flag (default ``"config"``).
-            Pass ``""`` to omit config-file flag specs.
-        config_subkeys: Whether to register ``--<config_flag>.<path>`` flags for
-            every mount point of the target, at any depth (default ``True``).
-            Set to ``False`` to expose only the root ``--<config_flag>`` flag.
+        argv: The CLI argument list, read only to import the classes it names by the class
+            key before the type walk: a subclass is invisible to the walk until its module
+            has run. It adds no flag of its own: ``()`` and ``[]`` describe the declared type.
+        cli_prefix: Namespace every flag lives under, so ``--<prefix>.<field>`` tells
+            configuration flags from the host framework's own; ``""`` registers bare field
+            names. A target set whole, a non-struct or a mixed one, is registered as the bare
+            ``--<prefix>`` flag, and has none without a prefix, as in vanilla.
+        config_flag: Name of the config-file flag; ``""`` registers none.
+        config_subkeys: Whether to register ``--<config_flag>.<path>`` flags for every mount
+            point of the target, at any depth, beside the root ``--<config_flag>``.
         below: What the layers below argv hold, merged; the classes its tags name are
             imported, as argv's are. ``None`` reads argv's ``--config`` files for them.
-
-    Returns:
-        A list of :class:`~confarg.cli.argparse.FlagSpec` objects, one per CLI flag.
     """
     # Imported here: a module-level import would create an import cycle with _parse_cli.
     from confarg._parse_cli import _locals_keys  # noqa: PLC0415
@@ -1512,7 +1485,6 @@ def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring con
         flags.append(
             _config_file_spec(
                 config_flag,
-                config_flag,
                 "Config file(s) to merge at lowest priority (below env vars and CLI flags). "
                 "Multiple files are merged left-to-right; later files override earlier ones. "
                 "Supports TOML, YAML, and JSON. "
@@ -1523,12 +1495,10 @@ def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring con
         if config_subkeys:
             flags.extend(_collect_subconfig_specs(target, config_flag))
             for key in _locals_keys(target):
-                # --config.<locals> FILE declares locals from the CLI; not a real field,
-                # so _collect_subconfig_specs does not emit it.
+                # --config.<locals> FILE declares locals from the CLI: no field, so no mount point lists it.
                 flags.append(
                     _config_file_spec(
                         f"{config_flag}.{key}",
-                        config_flag,
                         f"Config file(s) declaring local variables in the {key!r} namespace.",
                     ),
                 )
@@ -1539,7 +1509,7 @@ def build_static_flags(  # noqa: PLR0913 — one keyword per knob, mirroring con
 def _collect_config_argv_specs(argv: Sequence[str], config_flag: str) -> list[FlagSpec]:
     """Build FlagSpecs for ``--<config_flag>.<subpath>[+]`` flags found in argv.
 
-    Covers the deeper subpaths and ``+`` append flags that static registration does not.
+    The deeper subpaths and ``+`` append flags static registration does not cover.
     """
     from confarg._parse_cli import _config_subpath  # noqa: PLC0415  # import cycle
 
@@ -1558,7 +1528,6 @@ def _collect_config_argv_specs(argv: Sequence[str], config_flag: str) -> list[Fl
         specs.append(
             _config_file_spec(
                 name,
-                config_flag,
                 f"Config file(s) whose contents are {action} the '{subpath.rstrip('+')}' field path.",
             ),
         )
@@ -1574,20 +1543,17 @@ def _collect_callable_key_argv_specs(
 
     The signature-driven specs run first and win, so this pass only catches what no
     signature describes: a key of a nested ``bind`` target spec, and an argument the named
-    target does not carry — or that names no target at all, the field having no opener
-    anywhere (BUG-28). Below a field of any other type the spec is a typed call: its
-    ``call`` and ``args`` keys and what is below them. A key that opens a spec, a typed
-    call's ``call``, a nested target's opener or an ``Any`` node's, is described as the
-    opener it is (:func:`~confarg._parse_cli._opener_reader_at`).
-    The vanilla parser accepts any key below a callable field (:func:`~confarg._parse_cli._addresses_callable_key`), so
-    registration follows the same rule and hands the token to the collector as a plain
-    string; whether the kwarg is acceptable is construction's answer to give, identically
-    in all five front-ends.
+    target does not carry, or that names no target at all, the field having no opener
+    anywhere. Below a field of any other type the spec is a typed call: its ``call`` and
+    ``args`` keys and what is below them. A key that opens a spec, a typed call's ``call``, a
+    nested target's opener or an ``Any`` node's, is described as the opener it is
+    (:func:`~confarg._parse_cli._opener_reader_at`). Vanilla accepts any key below a callable
+    field (:func:`~confarg._parse_cli._addresses_callable_key`), and so does registration:
+    whether the target takes the argument is construction's answer, alike in all five
+    front-ends.
 
-    Append and delete flags are skipped: they take no value, or a variable number of them,
-    and :func:`_collect_patch_argv_specs` already registers every one of them in the shape
-    its mode demands.  Claiming ``--f.<key>-`` here made all three adapters ask for an
-    argument the delete flag does not take (BUG-29).
+    Append and delete flags are skipped: :func:`_collect_patch_argv_specs` registers each in
+    the shape its mode demands, a delete taking no value.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
@@ -1631,24 +1597,21 @@ def _collect_leaf_tag_argv_specs(
 ) -> list[FlagSpec]:
     """Build FlagSpecs for the flat tagged-leaf flags (``--<leaf>.class``, ``--<leaf>.<param>``) typed in argv.
 
-    An explicit ``class`` tag opens a registered leaf and builds it from its
-    ``__init__`` parameters; the flat spelling of that hatch is what the environment
-    says with ``PFX_<FIELD>__CLASS`` / ``PFX_<FIELD>__<PARAM>``, and vanilla accepts it
-    because its type walk treats a registered leaf structurally -- the tag segment
-    through the class key rule, a parameter through the leaf's ``__init__`` fields.
-    Registration accepts exactly what that walk accepts: a flag naming no tag and no
-    parameter stays unregistered, for the framework to reject as vanilla's
-    ``no_such_field`` does.  A registered leaf that *is* the target answers too, at the
-    empty prefix (BUG-71): the root has no field to descend from, and its tag flag's
-    only segment is the tag -- the walk answers that segment whatever the target.
+    An explicit ``class`` tag opens a registered leaf and builds it from its ``__init__``
+    parameters. The flat spelling is the environment's ``PFX_<FIELD>__CLASS`` and
+    ``PFX_<FIELD>__<PARAM>``, which vanilla accepts as its type walk treats a registered leaf
+    structurally: the tag segment through the class key rule, a parameter through the leaf's
+    ``__init__`` fields. Registration accepts what that walk accepts: a flag naming no tag and
+    no parameter stays unregistered, for the framework to refuse as vanilla's
+    ``no_such_field`` does. A registered leaf that is the target answers too, at the empty
+    prefix, its tag flag's only segment being the tag.
 
-    Registered only when typed, like a typed call's opener, and for the same reason: a
-    registered leaf's ordinary spelling is its scalar, and one flag per ``__init__``
-    parameter would clutter ``--help`` for the escape hatch
-    (docs-dev/architecture/design-decisions/an-explicit-tag-opts-a-leaf-back-in.md#an-explicit-tag-opts-a-leaf-back-in).
+    Registered only when typed, like a typed call's opener: a registered leaf's ordinary
+    spelling is its scalar, and one flag per ``__init__`` parameter would clutter ``--help``.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
+        docs-dev/architecture/design-decisions/an-explicit-tag-opts-a-leaf-back-in.md#an-explicit-tag-opts-a-leaf-back-in
     """
     # Imported here: a module-level import would create an import cycle with _parse_cli.
     from confarg._parse_cli import (  # noqa: PLC0415
@@ -1665,15 +1628,13 @@ def _collect_leaf_tag_argv_specs(
         key = tok[2:]
         _path, append_mode, delete_mode = _parse_flag_mode(key)
         if append_mode or delete_mode or key in existing_names:
-            # Patch flags are registered by _collect_patch_argv_specs, in the shape
-            # their mode demands.
+            # Patch flags are registered by _collect_patch_argv_specs, in the shape their mode demands.
             continue
         parts = key.split(".")
-        # Which prefix of the path names a registered leaf? The walk's own answer: the
-        # shortest one a way accepting the whole path stood on a registered leaf at,
-        # the walk having forked at every union on the way (``UUID | None``). Stone 0 is
-        # the root target itself (BUG-71); a struct field answers no -- its sub-flags are
-        # registered statically.
+        # The prefix of the path naming a registered leaf is the walk's own answer: the shortest
+        # one a way accepting the whole path stood on a registered leaf at, the walk forking at
+        # every union on the way (``UUID | None``). Stone 0 is the root target itself; a struct
+        # field answers no, its sub-flags being registered statically.
         found = min(
             (
                 (k, e.stone.node)
@@ -1717,14 +1678,12 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
 ) -> list[FlagSpec]:
     """Build FlagSpecs, hidden from ``--help``, for collection-patch flags found in argv.
 
-    Scans for list index/append/delete and dict-subkey flags
-    (``--field.N``, ``--field+``, ``--field.N-``, ``--field.key``) whose dotted
-    path the *target* type confirms reaches a list, tuple, set, or dict, plus ``.json``
-    casts.  Their values are written from argv by ``_parse_cli``, like every flag's.
-    Delete flags register value-less (``nargs=0``); an append registers
-    ``nargs="*"`` and ``stands_bare``, since it takes zero *or* more items, and a subkey or
-    element flag inherits its arity and ``stands_bare`` from the type it addresses --
-    multi-token when a field flag of that type would be (``--map.k`` on a
+    The list index, append and delete flags and the dict-subkey flags (``--field.N``,
+    ``--field+``, ``--field.N-``, ``--field.key``) whose dotted path *target* confirms reaches
+    a list, tuple, set or dict, and the ``.json`` casts. A delete registers value-less
+    (``nargs=0``); an append registers ``nargs="*"`` and ``stands_bare``, as it takes zero or
+    more items; a subkey or element flag takes its arity and ``stands_bare`` from the type it
+    addresses: a run where a field flag of that type takes one (``--map.k`` on a
     ``dict[str, list[int]]``), one token on a scalar (``--map.k`` on a ``dict[str, int]``).
 
     Dev Notes:
@@ -1745,8 +1704,7 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
         detect_force_cast,
     )
 
-    # Same graft the vanilla parser uses, so `--<key>.<name>` registers through
-    # the identical path as any other dict subkey.
+    # The graft vanilla uses, so `--<key>.<name>` registers as any other dict subkey.
     target = _walk_target(target, _locals_keys(target))
 
     specs: list[FlagSpec] = []
@@ -1771,10 +1729,9 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
                 )
                 continue
             if force_cast and not _registered_when_typed(target, path):
-                # A scalar cast on a plain leaf field (--host.str): registered only
-                # when typed, like `.json`, so `--help` stays clean (BUG-72). Struct,
-                # collection, dict, callable and registered-leaf parents keep their
-                # own spellings, and their cast spelling stays refused (BUG-93).
+                # A scalar cast on a plain leaf field (--host.str) is registered only when typed, like
+                # `.json`. Struct, collection, dict, callable and registered-leaf parents keep their own
+                # spellings, and their cast spelling stays refused.
                 at = _resolve_field_type(target, path)
                 if at is not None and _scalar_cast_parent_is_leaf(at):
                     existing_names.add(key)
@@ -1801,10 +1758,9 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
                 ),
             )
         elif append_mode:
-            # nargs="*" and yet legal with no item at all: the shape no clicklike option
-            # can express, so `stands_bare` tells the adapters to drop the bare
-            # occurrences from the argv their framework parses
-            # (docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare).
+            # nargs="*" and legal with no item: the shape no clicklike option can express, so
+            # `stands_bare` has the adapters drop the bare occurrences from the argv their framework
+            # parses (docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare).
             specs.append(
                 FlagSpec(
                     name=key,
@@ -1824,10 +1780,9 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
                 ),
             )
         else:
-            # A subkey or element flag has the shape a field flag of the type it addresses
-            # has: a run, a fixed count, or one token, which leaves the token after its
-            # value a stray (BUG-179, BUG-198,
-            # docs-dev/architecture/cli-adapters/collection-patch-parity.md#collection-patch-parity).
+            # A subkey or element flag has the shape a field flag of the type it addresses has:
+            # a run, a fixed count, or one token, which leaves the token after its value a stray
+            # (docs-dev/architecture/cli-adapters/collection-patch-parity.md#collection-patch-parity).
             at = _resolve_field_type(target, path)
             element = FlagSpec(
                 name=key,
@@ -1836,7 +1791,7 @@ def _collect_patch_argv_specs(  # noqa: C901, PLR0912  # one branch per flag kin
             )
             specs.append(_shaped(element, at))
     # Registered only because argv spells it: help would merely echo the argv back, so it
-    # lists none of them, whatever the kind or the node they patch (Q-2).
+    # lists none of them, whatever the kind or the node they patch.
     for spec in specs:
         spec.hidden = True
     return specs
@@ -1933,7 +1888,7 @@ def widen_static(static: list[FlagSpec], dynamic: list[FlagSpec]) -> tuple[list[
     flag wider (``x: int`` widened to ``list[int]`` by the subclass a tag names), and vanilla's
     loop then consumes the wider run (:func:`_collect_loop_typed_specs`). Every loader keeps the
     first spec of a name, so the static flag takes the dynamic spec's shape, its name, group and
-    help kept, and the dynamic spec is dropped (BUG-272).
+    help kept, and the dynamic spec is dropped.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#the-adapters
@@ -1967,13 +1922,10 @@ def registered_flags(
     argv-derived ones, widened as :func:`widen_static` says. Every loader keeps the first spec of a
     name, so loading this list once registers what loading the two halves in turn does.
 
-    Args:
-        target: The type whose fields to register.
-        options: The caller's resolved options; ``argv``, ``cli_prefix`` and ``config_flag`` are read.
-        below: What the layers below argv hold, merged (:func:`~confarg.cli._sources.registration_inputs`).
-        config_subkeys: Whether to register the ``--<config_flag>.<path>`` flags of every mount point.
-        quiet: Whether a failing dynamic scan is logged rather than warned: a shell completing a line
-            would show the warning on the terminal, mid-line (:func:`build_dynamic_flags`).
+    *options* are the caller's resolved options, of which ``argv``, ``cli_prefix`` and
+    ``config_flag`` are read; *below* is what the layers below argv hold, merged
+    (:func:`~confarg.cli._sources.registration_inputs`). *quiet* logs a failing dynamic scan
+    rather than warning: a shell completing a line would show the warning mid-line.
     """
     cli_prefix = options.cli_prefix or ""
     static = build_static_flags(
@@ -2047,44 +1999,33 @@ def build_dynamic_flags(
     config_flag: str = _defaults.CONFIG_FLAG,
     below: MergeDict | None = None,
 ) -> list[FlagSpec]:
-    """Build CLI flags discoverable only from argv.
+    """Build the CLI flags only argv and the sources below it reveal, as :class:`~confarg.cli.FlagSpec`.
 
-    Scans ``argv`` and any config files it references for ``--<field>.bind``,
-    ``--<field>.class``, and ``--<field>.call`` tokens.  For each found path, imports
-    the target and generates :class:`~confarg.cli.argparse.FlagSpec` objects for its
-    parameters (``--<field>.<param>``: the target's arguments).
+    For each ``--<field>.bind``, ``.class`` or ``.call`` that ``argv`` or a config file it
+    names spells, the target is imported and its arguments registered, ``--<field>.<param>``.
+    Registered too, as ``argv`` spells them: the ``--<config_flag>.<subpath>[+]`` flags at any
+    depth; the collection-patch flags (``--field.N``, ``--field+``, ``--field.N-``,
+    ``--field.key``) and ``.json`` casts; the flat tagged-leaf flags (``--<leaf>.class``,
+    ``--<leaf>.<param>``); the class-key flags the walk reaches by its fallback
+    (``--<path>.class``) at any other path; and the flags below a node the static walk did
+    not enter, being on its path already (``--child.child.a`` on a type that holds itself).
 
-    Also registers a spec for every ``--<config_flag>.<subpath>[+]`` token found
-    in ``argv``, so scoped and append config-file flags at any depth are accepted
-    by the host framework (duplicates of static flags are skipped at load time).
-
-    Also registers the collection-patch flags (``--field.N``, ``--field+``,
-    ``--field.N-``, ``--field.key``) and ``.json`` casts found in ``argv``, the
-    flat tagged-leaf flags (``--<leaf>.class``, ``--<leaf>.<param>``), the union-tag
-    flags the walk reaches by its fallback (``--<path>.class``) at any other path, and
-    the flags below a node the static walk did not enter because it was already on the
-    path (``--child.child.a`` on a type that holds itself).
-
-    Registration is best-effort: no exception escapes into ``populate_*``.  A failure
-    returns no dynamic flag and emits a :class:`~confarg.exceptions.ConfargWarning`
-    naming it, since otherwise the only symptom is the host framework later rejecting a
-    flag that should exist.  Turn it into an error with
+    No exception escapes into ``populate_*``: a failure registers no dynamic flag and emits a
+    :class:`~confarg.exceptions.ConfargWarning` naming it, the only other symptom being the
+    host framework refusing a flag that should exist. Turn it into an error with
     ``warnings.filterwarnings("error", ConfargWarning)``.
 
     Args:
         target: The top-level dataclass type.
-        argv: The CLI argument list seen so far (e.g. ``sys.argv[1:]`` at
-            completion time, or the full argv at parse time).
-        cli_prefix: Namespace the flags live under.  argv is stripped of it before
-            the scan, so the dotted paths resolve against *target*, and the specs
-            are renamed back into the namespace on the way out.
+        argv: The CLI argument list seen so far: the words before the cursor while
+            completing, the whole argv on a run.
+        cli_prefix: Namespace the flags live under. argv is stripped of it before the scan,
+            so the dotted paths resolve against *target*, and the specs are renamed back into
+            it on the way out.
         config_flag: Name of the config-file flag.
         below: What the layers below argv hold, merged
             (:func:`confarg._pipeline.below_argv`): the classes they name type the flags
             below. ``None`` reads argv's ``--config`` files for them.
-
-    Returns:
-        A list of additional :class:`~confarg.cli.argparse.FlagSpec` objects.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags
@@ -2115,13 +2056,12 @@ def _dynamic_flags(
 
     The caller says how a failure is reported: a warning on a run, a debug log while completing.
     """
-    # Strip first: the scans below resolve dotted paths against *target*, which
-    # knows nothing of the prefix (docs-dev/architecture/cli-parsing/cli-prefix.md#cli_prefix).
+    # Strip first: the scans below resolve dotted paths against *target*, which knows no prefix
+    # (docs-dev/architecture/cli-parsing/cli-prefix.md#cli_prefix).
     argv_list = strip_argv_prefix(argv, cli_prefix)
-    # A subclass is invisible to the walks below until its module has run, and the
-    # tag is the only thing that says which module that is
-    # (docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md).
-    # Read once, for the import and the walks below alike.
+    # A subclass is invisible to the walks below until its module has run, which only the tag
+    # names (docs-dev/architecture/design-decisions/a-named-tag-is-imported-before-registration.md).
+    # Read once, for the import and the walks alike.
     if below is None:
         below = _partial_config_from_argv(argv_list, config_flag) if config_flag else {}
     config_dict = below

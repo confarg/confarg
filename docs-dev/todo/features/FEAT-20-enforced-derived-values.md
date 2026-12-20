@@ -13,7 +13,7 @@ blocked_by: [FEAT-19]
 
 # FEAT-20 — Derived values that cannot be made inconsistent
 
-[FEAT-19](FEAT-19-app-declared-defaults.md) gives an application a way to *default* one node's field from another's.
+[FEAT-19](FEAT-19-app-declared-defaults.md) gives an application a way to default one node's field from another's.
 Sometimes the equality is not a convenience but an invariant: a training run whose `data.batch_size` and `model.batch_size` disagree is not a configuration with an unusual value in it, it is a configuration that cannot run.
 A default cannot say that — it is overridable by construction, and overriding exactly one of the two is what breaks the invariant.
 
@@ -39,7 +39,7 @@ That is the stronger guarantee and it fails earlier, at parse time, but it costs
 
 | | Read-only | Default + assertion |
 |---|---|---|
-| Where it can be enforced | `merge()` only — refusing a write means knowing a source wrote it, and only `_merge_sources` holds the three source dicts apart | `build()` **and** `from_dict()`: comparing two resolved values needs no provenance |
+| Where it can be enforced | `merge()` only — refusing a write means knowing a source wrote it, and only `_merge_sources` holds the three source dicts apart | `build()` and `from_dict()`: comparing two resolved values needs no provenance |
 | A hand-assembled dict | unprotected | protected |
 | `dump()` → `load()` | breaks — the dump writes the derived path, which the reload then refuses, so `dump()` would have to learn to omit derived fields ([01](../../architecture/pipeline/api-seams.md#round-trips)) | unchanged: the dumped values agree, so the assertion passes |
 | A correct but redundant value in a file | refused | kept, which is often how a configuration is meant to read |

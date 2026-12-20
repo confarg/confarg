@@ -43,12 +43,10 @@ def loads(
         json.JSONDecodeError: If *text* is no JSON, for the caller to report or fall back on.
         UnicodeDecodeError: If *text* is bytes that no JSON encoding decodes.
         ConfargError: Of the class *error*, if an object writes one key twice.
-
-    Dev Notes:
-        The decoder hands an object's pairs to the hook with no position and no parent, so the
-        first object found writing a key twice is only noted; its path is looked up once the
-        whole value is decoded, which a value writing every key once never pays for.
     """
+    # The decoder hands an object's pairs to the hook with no position and no parent, so the
+    # first object found writing a key twice is only noted; its path is looked up once the
+    # whole value is decoded, which a value writing every key once never pays for.
     twice: list[tuple[dict[str, Any], str]] = []
 
     def build(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

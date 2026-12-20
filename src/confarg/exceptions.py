@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""Exception and warning classes."""
+"""Exception and warning classes.
+
+``dictexpr`` depends on nothing else of confarg, so this module imports only
+``_defaults`` when it loads: a factory takes each type, key and value it names
+already spelled.
+"""
 
 from __future__ import annotations
 
@@ -368,17 +373,28 @@ class ConfargError(Exception):
     def missing_value(cls, token: str, usage: tuple[str, ...] = (_defaults.VALUE_PLACEHOLDER,)) -> ConfargError:
         """Return the error for a value-taking flag that argv left without its value.
 
-        The one spelling of the message, for every site that raises it: every
-        value-consuming branch of the vanilla parser, and the adapters' own check for a
-        multi-token flag the framework never saw. *usage* holds the shapes the flag takes,
-        as ``_parse_cli._usage_shapes`` spells them; each is laid out as a whole invocation,
-        the alternatives ``|``-separated (``--x <value> <value> | --x <json>``).
+        One wording on vanilla and the adapters alike. *usage* holds the shapes the flag
+        takes, as ``_parse_cli._usage_shapes`` spells them; each is laid out as a whole
+        invocation, the alternatives ``|``-separated (``--x <value> <value> | --x <json>``).
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-whole-value-flag-needs-its-value.md#a-whole-value-flag-needs-its-value
         """
         spelled = " | ".join(f"{token} {shape}" for shape in usage)
         return cls(f"Missing value for {token!r}. Usage: {spelled}")
+
+    @classmethod
+    def missing_config_path(cls, flag: str) -> ConfargError:
+        """Return the error for a config-file flag argv left without its path, *flag* spelled as typed.
+
+        The one spelling of the message: vanilla's loop raises it, and an adapter refuses a
+        bare occurrence with it (``FlagSpec.bare_refusal``). The flag is named with its
+        ``cli_prefix`` (``--cfg.config.db``), since a host may own the unprefixed ``--config``.
+
+        Dev Notes:
+            docs-dev/architecture/cli-adapters/a-flag-that-stands-bare.md#a-flag-that-stands-bare
+        """
+        return cls(f"Missing file path after {flag}. Usage: {flag} /path/to/config.yaml")
 
     @classmethod
     def unresolved_expression(cls, path: FieldPath, expression: str) -> ConfargError:
@@ -399,10 +415,8 @@ class ConfargError(Exception):
     def root_cast_not_object(cls, flag: str, value: Any) -> ConfargError:
         """Return an error for a whole-configuration JSON cast that decoded to a non-mapping.
 
-        Spelled once for the two channels that accept one -- ``--json`` and ``<PREFIX>_JSON``,
-        asked by :func:`~confarg._cast.root_cast_folds` -- which differ only in how *flag* is written.
-        *value* is always JSON the cast just decoded, so it is never a channel token and
-        ``type()`` names it correctly on its own.
+        One wording for ``--json`` and ``<PREFIX>_JSON``, which differ only in *flag*.
+        *value* is decoded JSON, never a channel token, so ``type()`` names it.
         """
         return cls(f"{flag} for a structured target must be a JSON object, got {type(value).__name__}.")
 
@@ -484,11 +498,9 @@ class ConfargError(Exception):
     def no_such_mount_point(cls, spelling: str, owner: str, valid: Sequence[str] | None) -> ConfargError:
         """Return the error for a mount flag whose subpath names no field of the target.
 
-        The one spelling for the sites that intercept a mount flag — vanilla's scan, the
-        adapters' rescan and the environment's config handler — which differ only in
-        *spelling*: ``--config.dbb`` on argv, ``CONFARG_CONFIG__DBB`` in the environment.
-        *valid* lists the field names the subpath could have named, or ``None`` when the node
-        it descends to holds none.
+        One wording on argv and in the environment, which differ only in *spelling*:
+        ``--config.dbb``, ``CONFARG_CONFIG__DBB``. *valid* lists the field names the subpath
+        could have named, or ``None`` when the node it descends to holds none.
         """
         if valid is None:
             return cls(f"{spelling} names no field of {owner} to mount a config file at: it holds no nested fields.")
@@ -499,9 +511,9 @@ class ConfargError(Exception):
         """Return the error for the append mount of the config pointer naming no field to append to.
 
         ``--config+`` and ``<PREFIX>_CONFIG+`` append to nothing, the root being no list a file
-        lands in: one reason, spelled once for the two channels that differ only in *subject*,
-        what they call the mount (``--config+``, ``Environment variable 'APP_CONFIG+'``), and
-        in the *remedy* they offer (``--config.fieldname+ /path/to/file``).
+        lands in. The two channels differ only in *subject*, what they call the mount
+        (``--config+``, ``Environment variable 'APP_CONFIG+'``), and in the *remedy* they offer
+        (``--config.fieldname+ /path/to/file``).
         """
         return cls(f"{subject} requires a field path to append to. Use {remedy}.")
 
@@ -521,8 +533,8 @@ class ConfargError(Exception):
     def reserved_key(cls, spelling: str, key: str) -> ConfargError:
         """Return the error for a flag, a variable or a mount point naming a key confarg reserves.
 
-        The one spelling for the CLI's loop, the environment and the mount check, which differ
-        only in *spelling*: ``--d.__base__``, ``APP_d.__base__``, ``--config.d.__base__``.
+        The three differ only in *spelling*: ``--d.__base__``, ``APP_d.__base__``,
+        ``--config.d.__base__``.
 
         Dev Notes:
             docs-dev/architecture/config-files/reserved-keys.md#reserved-file-only-keys
@@ -680,8 +692,8 @@ class MissingFieldError(ConfargError):
     def __init__(self, path: FieldPath, field_type: str, *, descriptor: str = "") -> None:
         """Record the field at construction path *path*, ``()`` the target itself, of the type *field_type* spells.
 
-        *field_type* is the type as every message names it, which the caller spells
-        (``_types._spell_type``): this module imports nothing from confarg. *descriptor* names
+        *field_type* is the type as every message names it, spelled by the caller
+        (``_types._spell_type``). *descriptor* names
         the data descriptor a dataclass field defaults to, which is why it has no default.
         """
         super().__init__(path, field_type)
@@ -744,9 +756,8 @@ class MissingFieldError(ConfargError):
 class SymbolImportError(ConfargError):
     """Raised when a dotted import path cannot be resolved.
 
-    Distinct from :class:`TypeCoercionError` because the problem is with the
-    import path itself (typo, missing module, attribute not found), not with a
-    value that failed type conversion.
+    Not a :class:`TypeCoercionError`: the fault is in the path or its module, not in
+    a value's type.
     """
 
     @classmethod
@@ -764,7 +775,7 @@ class SymbolImportError(ConfargError):
 class SymbolNotFoundError(SymbolImportError):
     """Raised when nothing answers to a dotted import path: no such module or attribute, or no path at all.
 
-    A :class:`SymbolImportError` that is *not* this subclass comes from a module that does exist
+    A :class:`SymbolImportError` that is not this subclass comes from a module that does exist
     but fails while it is imported, a broken dependency or a circular import, as
     ``ModuleNotFoundError`` is the ``ImportError`` that says a module is absent.
 
@@ -850,10 +861,8 @@ class TypeCoercionError(ConfargError):
     def wrong_shape(cls, src: str, value: Any, what: str, accepted: str, path: str) -> TypeCoercionError:
         """Return the error for raw data no constructor of *what* accepts on shape.
 
-        The one spelling for every shape refusal in construction, the sites differing only in
-        *what* is being built and the *accepted* shapes. *src* is the value's type as text —
-        ``_src_type(value)`` — passed in rather than computed, this module importing nothing
-        from ``confarg``.
+        Every shape refusal in construction, differing only in *what* is being built and the
+        *accepted* shapes. *src* is the value's type as text (``_src_type(value)``).
 
         Dev Notes:
             docs-dev/architecture/design-decisions/messages-live-on-exceptions.md#a-user-facing-message-lives-on-the-exception-that-raises-it
@@ -964,8 +973,7 @@ class TypeCoercionError(ConfargError):
         """Return the error for a cast whose type the field's type does not hold.
 
         The one refusal for a pin that would place a value the field does not accept.
-        *cast* names the pinned type and *field* the field's type, both spelled by the
-        caller — this module importing nothing from ``confarg``.
+        *cast* names the pinned type and *field* the field's type.
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds
@@ -980,8 +988,7 @@ class TypeCoercionError(ConfargError):
         """Return the error for a list op whose key holds no list: the base, or the indices a delete reads.
 
         *key* is the reserved key a file writes the op with; *what* is what it must hold.
-        *src* is the value's type as text, passed in rather than computed, this module
-        importing nothing from ``confarg``; the value is never a token, as only a file writes
+        *src* is the value's type as text; the value is never a token, as only a file writes
         the key.
         """
         return cls(f"Cannot patch the list at {_spelled_where(path)}: {key!r} must hold {what}, got {src} {value!r}")
@@ -991,8 +998,7 @@ class TypeCoercionError(ConfargError):
         """Return the error for an index of a list whose patch is a bare node delete.
 
         A file's ``"N": {__unset__: true}`` would leave nothing in the slot; the list deletes an
-        index by *delete_key*. The keys are passed in, this module importing nothing from
-        ``confarg``.
+        index by *delete_key*.
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-file-spells-an-op-in-its-value.md#where-a-delete-has-no-meaning
@@ -1007,8 +1013,7 @@ class TypeCoercionError(ConfargError):
         """Return the error for a list delete (*key*) on a fixed-length sequence, which unsets a position in place.
 
         *what* names the type as the message reads it, a fixed tuple or a namedtuple; *unset_key*
-        is the reserved key a file unsets a position with, passed in, this module importing
-        nothing from ``confarg``.
+        is the reserved key a file unsets a position with.
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-fixed-length-delete-unsets-a-position.md#a-fixed-length-delete-unsets-a-position
@@ -1032,9 +1037,8 @@ class TypeCoercionError(ConfargError):
     def not_a_subclass(cls, name: Any, parent: str, path: str, *, twin: str | None = None) -> TypeCoercionError:
         """Return the error for a class that is not a subclass of the target type.
 
-        *name* arrives as the text the caller names the class by — a dotted name, or the
-        string the user typed — and *parent* as a dotted name, both passed in rather than
-        computed, this module importing nothing from ``confarg``. *twin* names the running
+        *name* is the text the caller names the class by, a dotted name or the string the
+        user typed, and *parent* a dotted name. *twin* names the running
         script's class that *name* is a copy of, when it is one (:func:`_a_copy_of_the_script`).
 
         Dev Notes:
@@ -1367,9 +1371,9 @@ class TypeCoercionError(ConfargError):
     ) -> TypeCoercionError:
         """Return the error for a class tag on a typed field that names no subclass of the field's type.
 
-        *call* is the spelling of the ``call`` directive in the spec's mode, passed in because this
-        module imports nothing from ``confarg``. The message names it to say what it does: it
-        computes a value the field's type accepts, so it is no way to build the refused class.
+        *call* is the spelling of the ``call`` directive in the spec's mode. The message names it
+        to say what it does: it computes a value the field's type accepts, so it is no way to
+        build the refused class.
         *twin* is as for :meth:`not_a_subclass`.
 
         Dev Notes:
@@ -1462,8 +1466,7 @@ class InvalidConfigFileError(ConfargError):
     def misplaced_unset(cls, unset_key: str, loc: Any, path: Sequence[str], reason: str) -> InvalidConfigFileError:
         """Return the error for a file's node delete written where it has no meaning.
 
-        *unset_key* is the reserved key the file wrote, passed in because this module imports
-        nothing from ``confarg``; *path* is the node's position in the document *loc*, one
+        *unset_key* is the reserved key the file wrote; *path* is the node's position in the document *loc*, one
         segment per key or list index, and *reason* says why no delete stands there.
 
         Dev Notes:
@@ -1615,9 +1618,8 @@ class UnknownArgumentError(ConfargError):
     def unexpected_positional(cls, token: str) -> UnknownArgumentError:
         """Return an error for an argv token no flag consumed.
 
-        Raised wherever a token run ends before argv does: by the vanilla scan when it
-        meets a bare word, and by the adapters when a fixed-arity flag was handed more
-        tokens than its arity takes -- the same surplus, named the same way.
+        A bare word on vanilla's argv and a token an adapter's host bound to a flag past its
+        arity are the same surplus, named alike.
         """
         return cls(
             f"Unexpected positional argument: {token!r}. All arguments must be named flags (e.g. --fieldname value)."
@@ -1628,9 +1630,9 @@ class UnknownArgumentError(ConfargError):
 class LocalsError(ConfargError):
     """Raised for misuse of the reserved local-variables namespace.
 
-    Local variables may only be *declared* in a self-describing configuration file
-    (YAML, TOML, JSON), which fixes their type; they may be *modified* from any
-    channel, but only to a value of that type. Setting an undeclared local, adding or
+    Local variables are declared only in a self-describing configuration file
+    (YAML, TOML, JSON), which fixes their type; any channel may modify them, but
+    only to a value of that type. Setting an undeclared local, adding or
     removing one from the environment or command line, or declaring the same
     namespace under both ``locals`` and ``_locals`` raises this error.
 
@@ -1820,11 +1822,11 @@ class ExpressionEvalError(ConfargError):
 class ConfargWarning(UserWarning):
     """Emitted for non-fatal configuration issues.
 
-    Currently raised when an environment variable matches the configured prefix
-    but does not correspond to any known field on the target type, when dynamic
-    CLI flag registration fails (the flags are skipped, not the parse), when a
-    dumped value will not read back as its own variant, and when a number too large for
-    a float reads as infinity (:class:`FloatOverflowWarning`). Convert to errors in your test-suite via::
+    These are an environment variable under the prefix that names no field, an
+    adapter flag that cannot be registered (the flag is skipped, not the parse), a
+    dumped value that will not read back as its own variant, and a number too large for a
+    float, read as infinity (:class:`FloatOverflowWarning`). Turn it into an error in
+    a test suite with::
 
         warnings.filterwarnings("error", category=confarg.exceptions.ConfargWarning)
     """

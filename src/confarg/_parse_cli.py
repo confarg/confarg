@@ -4,8 +4,7 @@
 """Vanilla command-line parsing, shaped by the target type.
 
 Also hosts helpers shared with the env parser and the CLI adapters: the type walk,
-force-cast detection, the local-variables name derivation, the ``--config`` scan and the
-patch-only parse used by the adapters.
+force-cast detection, the local-variables name derivation and the ``--config`` scan.
 
 Dev Notes:
     docs-dev/architecture/cli-parsing/README.md
@@ -115,13 +114,13 @@ NamingView = Callable[[tuple[str, ...]], Any]
 
 
 def _advance_field_type(tp: Any, part: str) -> Any | None:  # noqa: PLR0911  # one return per kind
-    """Advance one step into tp along path segment part. Returns new type or None.
+    """Return the type one step into *tp* along the segment *part* reaches, or None.
 
     Dispatches on :func:`~confarg.typedload._coerce._type_kind`, as construction does. A
     registered leaf with ``__init__`` parameters is walked as a struct: an explicit class
     tag may still open it. An open-ended sequence is entered only by an index as ``str()``
     writes one (:func:`~confarg.dictexpr._expressions._list_index`): any other key below it
-    would reach the merge as one of its own list-patch keys (BUG-170).
+    would reach the merge as one of its own list-patch keys.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/collection-patches.md#a-segment-below-a-sequence-is-an-index
@@ -217,7 +216,7 @@ _SEQUENCE_KINDS = frozenset(
 
 #: The kinds a collection patch stands on: the merge reads every key below one as an index,
 #: an op or a dict key. A namedtuple is none of them: the static walk lists its own fields
-#: and indices (BUG-157). A keyed ``Any`` is a ``dict[Any, Any]``, whose keys no walk lists.
+#: and indices. A keyed ``Any`` is a ``dict[Any, Any]``, whose keys no walk lists.
 _COLLECTION_KINDS = frozenset(
     {_TypeKind.LIST, _TypeKind.SET, _TypeKind.FROZENSET, _TypeKind.TUPLE, _TypeKind.DICT, _TypeKind.ANY},
 )
@@ -299,7 +298,7 @@ def _unnamed_spec_step(stone: _Stone, part: str, depth: int) -> Any:
     Below a Callable or an ``Any``, an object opener's value is a dotted-path leaf, a
     computation opener's a target spec of its own, and ``args`` the arguments of a target no
     opener names, untyped at any depth. Any other key below a Callable is a field of a class
-    no opener names yet, untyped at any depth too (BUG-233); below an ``Any`` it is an ``Any``
+    no opener names yet, untyped at any depth too; below an ``Any`` it is an ``Any``
     node. Below a field that takes a typed call (:func:`_opens_spec_subtree`), ``call`` is a
     target and ``args`` untyped.
 
@@ -338,26 +337,17 @@ def _walk_path(
     variant, so the walk forks there, in variant order; but the ways that land on the same
     state go on as one, so a union met at every level costs the walk a step per variant, not
     a branch per choice of variants. A way that refuses a segment ends there, and a path
-    ending *on* a union-typed node ends on that union, unexpanded. Every question about a
-    path is asked of the walk: :func:`_field_types` reads its ends, the predicates over a
-    path -- :func:`_addresses_callable_key`, :func:`_is_collection_patch_path` -- the
-    stones its edges stood on, and :func:`_is_dict_at_path` those on the ways that end
-    as it counts (:meth:`_Walk.edges_on_ways`).
+    ending on a union-typed node ends on that union, unexpanded. Every question about a
+    path is asked of the walk.
 
-    A node whose data names a class (*named*) types the segment below it by that class
+    A node whose data names a class (*named*, None to type the path by the declared types
+    alone) types the segment below it by that class
     (:func:`~confarg._naming.named_child`), and a union naming one of its variants walks
     that variant alone (:func:`~confarg._naming.named_variant`). A segment names the union
     tag only when no real member of that exact spelling exists at its position; a field
-    named like the tag is that field, and the tag's value is a leaf.
-
-    Args:
-        target: The root type to start resolution from.
-        parts: A list of path segments to follow.
-        tag_fallback: Whether a segment no member reaches may still name the class key.
-            Off, the walk answers members only, which is how
-            :func:`_names_class_key_by_fallback` tells the two apart.
-        named: What the data the path is typed against names at each node; None types
-            the path by the declared types alone.
+    named like the tag is that field, and the tag's value is a leaf. With *tag_fallback*
+    off, no segment names the tag: the walk answers members only, which is how
+    :func:`_names_class_key_by_fallback` tells the two apart.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/type-guided-parsing.md#one-walk-many-questions
@@ -467,14 +457,8 @@ def _field_types(
 
     One type per way of :func:`_walk_path` that accepts the whole path, each type once, in
     variant order; an empty list means no way accepts it. :func:`_resolve_field_type` folds
-    the list into the single type a value is coerced by; a caller that asks what each
-    branch holds at a node -- the env channel spelling the next segment -- reads it whole.
-
-    Args:
-        target: The root type to start resolution from.
-        parts: A list of path segments to follow.
-        tag_fallback: Whether a segment no member reaches may still name the class key.
-        named: What the data the path is typed against names at each node (:func:`_walk_path`).
+    the list into the single type a value is coerced by; the environment, spelling the next
+    segment, reads it whole. *tag_fallback* and *named* are :func:`_walk_path`'s.
     """
     return _walk_path(target, parts, tag_fallback=tag_fallback, named=named).ends()
 
@@ -500,17 +484,7 @@ def _resolve_field_type(
 ) -> Any | None:
     """Return the type a value at the dotted path *parts* is coerced by, None if no branch accepts it.
 
-    The fold (:func:`_common_type`) of :func:`_field_types` over the branches that accept
-    the path.
-
-    Args:
-        target: The root type to start resolution from.
-        parts: A list of path segments to follow.
-        tag_fallback: Whether a segment no member reaches may still name the class key.
-        named: What the data the path is typed against names at each node (:func:`_walk_path`).
-
-    Returns:
-        The resolved type at the end of the path, or None if the path is invalid.
+    The fold (:func:`_common_type`) of :func:`_field_types`, whose arguments it takes.
     """
     return _common_type(_field_types(target, parts, tag_fallback=tag_fallback, named=named))
 
@@ -531,13 +505,13 @@ def _names_class_key_by_fallback(target: Any, parts: list[str], named: NamingVie
 
 
 def _addresses_callable_key(target: Any, parts: list[str], named: NamingView | None = None) -> bool:
-    """Return True if the dotted path names a key *inside* a callable spec.
+    """Return True if the dotted path names a key inside a callable spec.
 
     Below a ``Callable`` field, everything is one answer, because everything below it is
     one dict the parser writes verbatim: an opener, a key of a nested target spec, an
-    argument under ``args``, or a field of a ``class`` no signature names.  Which of those a
-    key *is* — and whether it is acceptable — the opener decides at construction, and a path
-    does not see the opener.  Below a field of any other type, the spec is a typed call: its
+    argument under ``args``, or a field of a ``class`` no signature names. Which of those a
+    key is, and whether it is acceptable, the opener decides at construction, and a path
+    does not see the opener. Below a field of any other type, the spec is a typed call: its
     ``call`` and ``args`` keys and what is below them (:func:`_opens_spec_subtree`).
 
     The adapters register a flag on this answer alone, so the caller must strip an
@@ -569,7 +543,7 @@ def _opener_reader_at(target: Any, parts: list[str], named: NamingView | None = 
     opened: below a node that reads specs, or a field that takes a typed call
     (:func:`_opens_spec_subtree`), never at the root for a typed call, nor in a subtree whose
     keys it reads as written, the arguments of a target no opener names. A field named like
-    an opener is no opener of its parent (BUG-30).
+    an opener is no opener of its parent.
 
     Dev Notes:
         docs-dev/architecture/callables.md#cli
@@ -614,7 +588,7 @@ def _registered_when_typed(target: Any, parts: list[str], named: NamingView | No
 
     A collection patch (:func:`_is_collection_patch_path`), or a class key the walk
     reaches by its fallback (:func:`_names_class_key_by_fallback`) -- whatever the parent, as
-    vanilla's tag rule answers whatever the parent.  The static walk lists neither, so
+    vanilla's tag rule answers whatever the parent. The static walk lists neither, so
     the argv scan registers them, and the loop that writes the adapters' CLI channel
     writes them as it writes any flag, in the order argv spells it.
 
@@ -632,8 +606,7 @@ def _path_unknown(target: Any, parts: list[str], named: NamingView | None = None
     """Return True when *parts* names no node a flag can write: vanilla refuses it as unknown.
 
     A path the walk resolves is a member; a path below a dict-typed node is a key the dict
-    takes, whatever it spells.  The delete handler, the unknown-field handler and the
-    adapters' skip of the host's own flags all ask this one question.
+    takes, whatever it spells.
     """
     return _resolve_field_type(target, parts, named=named) is None and not _is_dict_at_path(
         target,
@@ -643,22 +616,14 @@ def _path_unknown(target: Any, parts: list[str], named: NamingView | None = None
 
 
 def _is_dict_at_path(target: Any, parts: list[str], named: NamingView | None = None) -> bool:
-    """Check if any way of the walk stands on a dict at a non-empty proper prefix of the path.
+    """Return True if any way of the walk stands on a dict at a non-empty proper prefix of *parts*.
 
     The node a way stands on, not the type the prefix reaches: a field typed
     ``dict[str, Any] | None`` or ``dict[str, Any] | Inner`` reaches the union, and its dict
-    variant takes what is below as a key, as a plain dict field and the environment do
-    (BUG-158). A way that refuses the path at a sequence below the dict takes nothing
+    variant takes what is below as a key, as a plain dict field and the environment do. A
+    way that refuses the path at a sequence below the dict takes nothing
     (:func:`_refuses_at_a_sequence`): its segment is no key of the dict but a patch key of
-    the sequence, which the merge would read as its own (BUG-170).
-
-    Args:
-        target: The root type to start resolution from.
-        parts: A list of path segments to check.
-        named: What the data the path is typed against names at each node (:func:`_walk_path`).
-
-    Returns:
-        True if a way stands on a dict type at any non-empty proper prefix of parts.
+    the sequence, which the merge would read as its own. *named* is :func:`_walk_path`'s.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/type-guided-parsing.md#one-walk-many-questions
@@ -691,10 +656,10 @@ def _unreached(
 
     Asked only when vanilla's loop refuses the path (:func:`_path_unknown`): by that loop for
     an unknown flag, and by the environment for a variable below its first segment, so a
-    flag and a variable of one path are refused for one cause (BUG-265). A last segment
+    flag and a variable of one path are refused for one cause. A last segment
     naming nothing (:data:`_NAMELESS_SEGMENTS`) is a missing name; a segment a way of the walk
     refuses standing on a sequence (:func:`_refuses_at_a_sequence`) names no element, which
-    stored would reach the merge as a list-patch key (BUG-170), the shallowest one where
+    stored would reach the merge as a list-patch key, the shallowest one where
     several ways refuse so; any other path names no member, its last segment at fault.
 
     Dev Notes:
@@ -751,7 +716,7 @@ def _delete_index(target: Any, parts: list[str], named: NamingView | None = None
     (``XS__1-``) alike. A segment spelling no index as ``str()`` writes one
     (:func:`~confarg.dictexpr._expressions._list_index`) is a key. One spelling an index is a
     key where every branch of the walk taking the path stands on a dict, a struct or a
-    fixed-length sequence, whose position a delete unsets in place (BUG-243), and an index
+    fixed-length sequence, whose position a delete unsets in place, and an index
     anywhere else: a list, a set or a variadic tuple, a node no type describes (an ``Any``, a
     callable's spec), or a union whose branches disagree.
 
@@ -839,7 +804,7 @@ def _locals_keys(target: Any) -> tuple[str, ...]:
 
 
 def _locals_keys_nested(*types: Any) -> tuple[str, ...]:
-    """Names addressing a local-variables namespace at a node *inside* the target, which may be any of *types*.
+    """Names addressing a local-variables namespace at a node inside the target, which may be any of *types*.
 
     A name no class the node may build claims as a real member
     (:func:`_segment_names_real_field`), whatever class its tag names: every variant of a
@@ -904,8 +869,7 @@ def _step_states(states: list[_WalkState], part: str, depth: int, naming: Any) -
 def _locals_keys_reached(states: list[_WalkState], target: Any, *, depth: int) -> tuple[str, ...]:
     """Names addressing a namespace at a node the walk reaches in *states*, at *depth* below *target*'s root.
 
-    The one question every consumer (stripping, the declaration scan, the env parser) asks
-    at a node, carrying the walk down to it by :func:`_step_states`. The root's are
+    The one question asked at a node, carrying the walk down to it by :func:`_step_states`. The root's are
     :func:`_locals_keys`. Below it, the names no type a state reaches claims
     (:func:`_locals_keys_nested`); none where the node is no position of the target, or where
     a way reaches it below a spec or an untyped token, which holds no namespace.
@@ -939,14 +903,13 @@ def detect_force_cast(
     """Decide whether ``path``'s trailing segment is a force-cast suffix.
 
     Returns ``(path_without_cast, cast_name)`` when the last segment is one of
-    :data:`~confarg._cast.FORCE_CAST_NAMES`, it does not name a real field/key of
-    the parent (real field wins), and the parent's type holds the cast's type —
-    a cast naming anything else would place a value the field does not accept,
-    so the key keeps its path and the walk refuses it as unknown, exactly as the
-    adapters' registration never offers it.  Otherwise ``(path, None)``.  A
-    root-level cast (no parent to attach to) is a cast only for ``--json``
-    (whole-config injection, empty returned path); root-level scalar casts have
-    no struct to attach to and are ignored.
+    :data:`~confarg._cast.FORCE_CAST_NAMES`, it names no real field or key of the parent
+    (real field wins), and, for a scalar cast, a branch of the parent's type holds the
+    cast's type: a cast naming anything else would place a value the field does not
+    accept, so the key keeps its path and the walk refuses it as unknown, as the adapters'
+    registration never offers it. Otherwise ``(path, None)``. At the root only ``json`` is
+    a cast, injecting the whole configuration (empty path returned); a scalar cast word
+    there keeps its path.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-cast-names-a-type-the-field-holds.md#a-cast-names-a-type-the-field-holds
@@ -955,9 +918,7 @@ def detect_force_cast(
         return path, None
     parent = path[:-1]
     if not parent:
-        # Root-level cast: only `--json` is meaningful (inject the whole config as a
-        # JSON object); scalar casts have no struct to attach to. A real root field
-        # named `json` still wins, mirroring the nested rule below.
+        # A real root field named `json` wins, as a nested one does.
         root_naming = None if named is None else named(())
         if path[-1] == JSON_CAST_NAME and not _segment_names_real_field(target, path[-1], root_naming):
             return [], path[-1]
@@ -968,7 +929,7 @@ def detect_force_cast(
     if parent_type is None or _segment_names_real_field(parent_type, path[-1], naming):
         return path, None
     # Each branch is asked what it holds, never the fold: branches that disagree fold to
-    # `str`, which holds no other cast, where the variant construction picks may (BUG-214).
+    # `str`, which holds no other cast, where the variant construction picks may.
     cast_tp = SCALAR_CAST_TYPES.get(path[-1])
     if cast_tp is not None and not any(holds_the_cast(t, cast_tp) for t in branch_types):
         return path, None
@@ -1064,7 +1025,7 @@ class HostBound:
     #: The index after the last token the host bound to the occurrence.
     end: int
     #: The host bound an exact count of several tokens: a fixed-arity flag's positions, read one
-    #: by one, never as a whole value (BUG-346).
+    #: by one, never as a whole value.
     positions: bool = False
 
 
@@ -1074,17 +1035,10 @@ type HostBinds = Callable[[Sequence[str], int, str, Any], HostBound]
 
 
 def _looks_like_flag(token: str) -> bool:
-    """Check whether a token looks like a CLI flag (--word).
+    """True if *token* looks like a CLI flag: ``--`` followed by a letter or underscore.
 
-    A flag must start with ``--`` followed by a letter or underscore. Bare
-    ``--`` and tokens like ``--:`` or ``--3`` are not flags.  A token that came from
-    the value half of ``--key=value`` is never a flag, however it is spelled.
-
-    Args:
-        token: The CLI token to check.
-
-    Returns:
-        True if the token looks like a CLI flag.
+    A bare ``--``, ``--:`` or ``--3`` is no flag, and neither is the value half of
+    ``--key=value``, however it is spelled.
     """
     if isinstance(token, _EqValue):
         return False
@@ -1113,7 +1067,7 @@ def _require_value(
     and the next token being another flag are the same failure, so every value-consuming
     branch asks it here instead of spelling the test again -- including the fixed-arity
     branch, which asks it once per positional token
-    (:func:`_consume_fixed_tuple_args`).  *usage* returns the shapes
+    (:func:`_consume_fixed_tuple_args`). *usage* returns the shapes
     :meth:`ConfargError.missing_value` spells; it is called only on the refusal, since every
     scalar token passes through here and the spelling costs thirty times the test.
 
@@ -1148,7 +1102,7 @@ def _usage_shapes(tp: Any) -> tuple[str, ...]:
     JSON token fills, ``<json>``; anything else ``<value>``, a callable and a registered
     leaf included, whose ordinary spelling is one plain token. The one spelling, for
     vanilla's loop and for the spec a front-end refuses a bare occurrence from
-    (:attr:`~confarg.cli.FlagSpec.usage`), so the two cannot disagree (BUG-171, BUG-176).
+    (:attr:`~confarg.cli.FlagSpec.usage`), so the two cannot disagree.
 
     Args:
         tp: The type the flag sets, as resolved, ``Optional`` kept.
@@ -1180,8 +1134,8 @@ def _variant_usage(tp: Any) -> str:
 def _check_reserved_key_conflict(target: Any, name: str, detail: str) -> None:
     """Raise ConfargError if the reserved name *name* is also a top-level field of *target*.
 
-    Used for every reserved top-level name. *detail* supplies the name-specific
-    explanation and remedy. A falsy *name* means the feature is disabled.
+    *detail* supplies the name-specific explanation and remedy. A falsy *name* means the
+    feature is disabled.
     """
     if not name:
         return
@@ -1215,10 +1169,9 @@ def _reserved_segment(path: Sequence[str]) -> str | None:
 
 
 def _check_config_flag_conflict(target: Any, config_flag: str, cli_prefix: str) -> None:
-    """Raise ConfargError if config_flag matches a top-level field name of target.
+    """Raise ConfargError if *config_flag* is also a top-level field name of *target*.
 
-    When config_flag shadows a field name the user can never set that field via
-    --{config_flag}, because the parser intercepts it as a file-path argument.
+    The parser intercepts ``--<config_flag>`` as a file path, so no flag could set that field.
     """
     flag_display = f"--{cli_prefix}.{config_flag}" if cli_prefix else f"--{config_flag}"
     _check_reserved_key_conflict(
@@ -1240,8 +1193,7 @@ def _normalize_eq_args(args: Sequence[str]) -> list[str]:
 
     The value half comes back as an :class:`_EqValue`, so a value that itself looks
     like a flag (``--key=--value``) survives every later flag-check, and re-running
-    this over an already-normalized argv -- which the adapters do -- splits it no
-    further.
+    this over a split argv splits it no further.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
@@ -1338,7 +1290,7 @@ def _walk_target(target: Any, locals_keys: tuple[str, ...]) -> Any:
     """Return the target to resolve dotted paths against, with the locals namespace grafted on.
 
     A non-struct root is set whole, from ``__root__``, so no dotted path reaches into its
-    value: its walk target is the locals namespace beside it, alone. Use the result *only*
+    value: its walk target is the locals namespace beside it, alone. Use the result only
     for path resolution; classify the root (scalar vs struct) and check config-flag
     conflicts against the real ``target``. *locals_keys* must come from
     :func:`_locals_keys`: grafting a name that is also a real field silently routes
@@ -1360,8 +1312,8 @@ def _addresses_key(key: str, reserved: str) -> bool:
 
     That is, the bare name or any dotted path beneath it, with or without a trailing merge
     suffix: ``--config``, ``--config.db``, ``--config.dbs+`` and a bare ``--config+`` all
-    address the config flag. The last of them is a mistake, but it is a mistake *about this
-    flag*, so it is intercepted here and reported by the one error that explains it rather
+    address the config flag. The last of them is a mistake, but it is a mistake about this
+    flag, so it is intercepted here and reported by the one error that explains it rather
     than looking like an unknown flag. A falsy *reserved* never matches.
     """
     if not reserved:
@@ -1377,7 +1329,7 @@ def _config_subpath(key: str, config_flag: str) -> str:
     ``db``, ``config.dbs+`` addresses ``dbs+``. A trailing merge suffix is carried through
     rather than stripped, because what appending means is the pipeline's call, not the scan's.
     Both vanilla's scan and the adapters' re-scan read it from here, so they cannot
-    disagree by accident.
+    disagree.
     """
     if key.startswith(config_flag + "."):
         return key.removeprefix(f"{config_flag}.")
@@ -1406,7 +1358,7 @@ def _check_mount_subpath(target: Any, subpath: str, spelling: str) -> None:
     """Raise when a config-flag mount subpath names no node of *target*.
 
     The check the flag's interception runs once the type walk is available: the flag is
-    intercepted *before* field lookup, so a misspelled subpath would otherwise mount a whole
+    intercepted before field lookup, so a misspelled subpath would otherwise mount a whole
     file at a key nobody declared and surface much later as an unknown-field error from
     ``build()``. A trailing merge suffix is stripped first; the empty subpath is the root and
     always valid. A path is accepted at whatever depth it resolves — dict keys and sequence
@@ -1445,11 +1397,6 @@ def _check_mount_subpath(target: Any, subpath: str, spelling: str) -> None:
         raise ConfargError.no_such_mount_point(spelling, name, valid)
 
 
-def _missing_config_path_msg(config_flag: str) -> str:
-    """Build the error a --config[.subpath] occurrence with no path token after it raises."""
-    return f"Missing file path after --{config_flag}. Usage: --{config_flag} /path/to/config.yaml"
-
-
 def _consume_config_paths(args: Sequence[str], i: int, key: str, config_flag: str) -> tuple[int, list[tuple[str, str]]]:
     """Consume config-location tokens for a --config[.subpath] flag.
 
@@ -1463,13 +1410,13 @@ def _consume_config_paths(args: Sequence[str], i: int, key: str, config_flag: st
             holds *key*, where the mount subpath cannot tell ``--config+`` from ``--config.+``.
     """
     subpath = _config_subpath(key, config_flag)
+    typed = args[i]
     i += 1
     if i >= len(args) or _looks_like_flag(args[i]):
-        raise ConfargError(_missing_config_path_msg(config_flag))
+        raise ConfargError.missing_config_path(typed)
     field = subpath.removesuffix(APPEND_SUFFIX)
     if field != subpath and (not field or field.endswith(".")):
-        typed = f"--{key}"
-        remedy = f"--{config_flag}.fieldname{APPEND_SUFFIX} /path/to/file"
+        remedy = f"{typed.removesuffix(key)}{config_flag}.fieldname{APPEND_SUFFIX} /path/to/file"
         raise ConfargError.append_names_no_field(typed, remedy)
     paths, i = _value_run(args, i)
     return i, [(subpath, path) for path in paths]
@@ -1479,8 +1426,8 @@ def _parse_flag_mode(key: str) -> tuple[list[str], bool, bool]:
     """Decode append/delete mode flags from a flag key.
 
     Returns ``(path, append_mode, delete_mode)``, the suffix dropped from *path*. Whether a
-    delete removes an index or a key is the type's to say (:func:`_delete_index`), and
-    force-cast suffixes are *not* decoded here either; see :func:`detect_force_cast`.
+    delete removes an index or a key is the type's to say (:func:`_delete_index`), and a
+    force-cast suffix is :func:`detect_force_cast`'s to decode.
     """
     path = key.split(".") if key else []
 
@@ -1498,7 +1445,7 @@ class _ParseCtx:
 
     argv: Sequence[str]
     target: Any
-    #: Where ``data`` stands, which reads the identity of each key a flag writes (BUG-244).
+    #: Where ``data`` stands, which reads the identity of each key a flag writes.
     at: MergeAt = field(default_factory=MergeAt)
     #: Where the merge stands at the root of the real target, whose whole value the bare flag writes.
     root_at: MergeAt = field(default_factory=MergeAt)
@@ -1536,7 +1483,7 @@ class _ParseCtx:
         """Write *value* at *path*; the empty path is a root set whole, whose value ``__root__`` holds.
 
         The bare flag of a root set whole, a non-struct or a mixed one (:class:`RootKind`),
-        consumes its value as a field flag of its type does (BUG-177), through the same
+        consumes its value as a field flag of its type does, through the same
         handlers, so the one write they make lands it there.
 
         Dev Notes:
@@ -1598,7 +1545,7 @@ def _handle_delete_token(ctx: _ParseCtx, token: str, path: list[str]) -> None:
     else:
         # A whole-field delete ends the value at this path, so a later multi-token occurrence
         # starts a new list rather than extending the one the delete just discarded. An index
-        # delete is a patch *within* the list and leaves the accumulation alone.
+        # delete is a patch within the list and leaves the accumulation alone.
         _forget_tokens_below(ctx, path)
         ctx.write(path, DICT_DELETE)
 
@@ -1648,7 +1595,7 @@ def _append_element_type(ends: list[Any]) -> Any | None:
     into its variants, never of their fold: a ``+`` appends wherever a branch holds a list, a
     set or a variadic tuple, as ``--xs.<i>`` patches wherever a branch holds a sequence, so
     ``list[int] | None`` and ``list[int] | str`` take ``--xs+`` as a file's ``__append__``
-    already did (D4). The items are coerced by the fold of those branches' element types.
+    does. The items are coerced by the fold of those branches' element types.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/collection-patches.md#an-append-reaches-every-sequence-variant
@@ -1667,7 +1614,7 @@ def _appended_element_type(
 ) -> Any:
     """Return the type an item appended at *path* is coerced by, or refuse the append.
 
-    The one check of an append's path, for a flag and a variable alike (FEAT-18). *spelling*
+    The one check of an append's path, for a flag and a variable alike. *spelling*
     is the flag or the variable as its channel writes it, and *ft* the field's type, as the
     message names them; what the append reaches is asked of the walk
     (:func:`_append_element_type`).
@@ -1717,7 +1664,7 @@ def _consume_fixed_tuple_args(  # noqa: PLR0913, PLR0917  # token only names the
 
     Every one of them is required: a fixed arity is not a shape a bare flag is reserved
     for, so argv running short -- or reaching the next flag -- is a missing value and not
-    a shorter tuple (BUG-43), whose usage spells every position (BUG-171).
+    a shorter tuple, whose usage spells every position.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#token-consumption
@@ -1775,7 +1722,7 @@ def _run_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequence[str |
       ``_UnionSeqToken`` so that, if every scalar variant rejects it, ``construct`` can still
       fall back to filling the sequence variant as a one-element list (so ``--input hello``
       for ``bool | list[str]`` becomes ``['hello']``). A single none word the union reads as
-      ``None`` is stored bare too, so ``--xs none`` nulls a ``list[int] | None`` (BUG-163).
+      ``None`` is stored bare too, so ``--xs none`` nulls a ``list[int] | None``.
       Otherwise the tokens form a list and tuple/list/set disambiguation is deferred to
       ``construct``, each item read as JSON where a type the sequence variants hold at its
       position reads the shape it opens (:func:`_union_item_type`), as a list's item is.
@@ -1809,7 +1756,7 @@ def _run_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequence[str |
 def _positions_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequence[str | int]) -> list[Any]:
     """Read each of *tokens* as the position of the fixed-length sequence *ft* it stands at, never as a whole value.
 
-    The tokens a host bound to a fixed-arity flag are its positions (BUG-346), so this asks
+    The tokens a host bound to a fixed-arity flag are its positions, so this asks
     no whole-value question; a run shorter than the arity reads the positions it has.
 
     Dev Notes:
@@ -1863,7 +1810,7 @@ def _handle_root_cast(ctx: _ParseCtx, i: int, token: str, *, kind: RootKind, cas
     per-field CLI flags win) once the whole argv is parsed by :func:`~confarg._cast.fold_root_json`.
     A value that sets the root whole is stored under ``__root__``, written in argv order like
     the bare ``--<cli_prefix>`` flag, so of the two the last typed wins: it ends the run the
-    bare flag accumulated, as a field's cast ends its flag's.  Invalid JSON raises via
+    bare flag accumulated, as a field's cast ends its flag's. Invalid JSON raises via
     :func:`resolve_forced_value`.
 
     Dev Notes:
@@ -1912,9 +1859,9 @@ def _handle_unknown_field(
     """Handle a flag whose field path could not be resolved.
 
     A path below a dict is a key, which takes its value as any value-taking flag does
-    (:func:`_require_value`, BUG-161); the new index is returned. No declaration types the
+    (:func:`_require_value`); the new index is returned. No declaration types the
     key, so its append is :func:`_handle_append_token`'s to refuse, as for an ``Any`` value
-    one segment up (BUG-166). Otherwise always raises UnknownArgumentError, for the cause
+    one segment up. Otherwise always raises UnknownArgumentError, for the cause
     :func:`_unreached` gives, which the environment refuses the variable of that path for.
 
     Dev Notes:
@@ -2038,12 +1985,12 @@ def _accepts_object_value(ft: Any) -> bool:
     The one test behind every whole-value flag, and behind the env channel's ``{``-led
     value: it decides what the vanilla parser decodes, which bare ``--<field>`` flags the
     CLI adapters register and decode, and which environment variable holds a blob, so the
-    four can never disagree.  Pass the field type as resolved, *without* unwrapping
+    four can never disagree. Pass the field type as resolved, without unwrapping
     ``Optional``: the union arm answers for the optional spellings, so ``dict[str, str]``
     and ``dict[str, str] | None`` take the same token, and so do ``Callable[..., T]``
     and ``Callable[..., T] | None``.
 
-    A *struct* is either spelling of one -- a dataclass or a plain class -- because the
+    A struct is either spelling of one -- a dataclass or a plain class -- because the
     blob is taken apart into fields, and construction takes both apart the same way.
 
     Dev Notes:
@@ -2058,7 +2005,7 @@ def _takes_whole_value(ft: Any | None, value: str) -> bool:
     The one answer for the loop that decodes it and for the scan that reads argv ahead of
     it, the adapters' whole-value scan (``_tags._argv_writes``). A
     ``{``-led value at a field :func:`_accepts_object_value` refuses is text, as the loop
-    stores it, so it opens nothing (BUG-216). *ft* is None at a path no branch accepts.
+    stores it, so it opens nothing. *ft* is None at a path no branch accepts.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
@@ -2089,14 +2036,14 @@ def _open_callable_shorthand(
     """Open a bare-string callable value into its dict form before *path* descends into it.
 
     ``--fn pkg.func`` is the shorthand for ``--fn.bind pkg.func``, so a later
-    ``--fn.<param>`` must refine the target the shorthand named, not erase it.  This is
+    ``--fn.<param>`` must refine the target the shorthand named, not erase it. This is
     the one place that decides it, for every channel: the CLI parse loop and the env parse
     loop both call it before they store, so ``FN=pkg.func`` plus ``FN__SEP=-`` reads
     the same as the two flags.
 
-    A segment that names an *opener* is not a refinement but a second spelling of the
-    target, so it replaces the shorthand rather than joining it — the rule that already
-    makes an opener flag beat the whole-value blob it sits next to.  A field with no such
+    A segment that names an opener is not a refinement but a second spelling of the
+    target, so it replaces the shorthand rather than joining it, the rule that also
+    makes an opener flag beat the whole-value blob it sits next to. A field with no such
     shorthand is left alone: its scalar means nothing, and :func:`~confarg._merge._set_nested`
     replaces it.
 
@@ -2186,9 +2133,9 @@ def _argv_named_nodes(  # noqa: C901  # one lexical scan of argv, per spelling o
     below a node argv writes anyway. A flag outside *cli_prefix* is the host's, or refused
     by the loop: it marks nothing. A value is decoded as the loop decodes it
     (:func:`~confarg._cast.decode_json`); one it would refuse marks its node alone, the
-    refusal being the loop's (BUG-262). A trailing cast word writes its node whole only where
+    refusal being the loop's. A trailing cast word writes its node whole only where
     :func:`detect_force_cast` reads it as a cast at *target*, typed by what *below* names:
-    a member of the class a lower layer names there is a key below the node (BUG-340).
+    a member of the class a lower layer names there is a key below the node.
     *argv* is split as the loop splits it (:func:`_normalize_eq_args`), whether or not its
     caller split it already.
 
@@ -2357,16 +2304,11 @@ def before_separator(argv: Sequence[str]) -> list[str]:
     argparse, click, typer and cyclopts give what follows a bare ``--`` to the application's
     positionals, so every reader of argv on an adapter -- registration's scans, the ``--config``
     scan, vanilla's loop and the check of the parse result -- stops there, and so does
-    :func:`confarg.load_known`, which hands the ``--`` and what follows back.  A ``--`` that is
-    the value half of ``--key=--`` is one token, never the separator.  A host that took the
+    :func:`confarg.load_known`, which hands the ``--`` and what follows back. A ``--`` that is
+    the value half of ``--key=--`` is one token, never the separator. A host that took the
     ``--`` as an option's value (click's ``--host --``) is not followed: confarg reads the
-    option with no value, and refuses a confarg flag so spelled.
-
-    Args:
-        argv: The tokens the user typed, in order.
-
-    Returns:
-        The tokens before the first bare ``--``; all of *argv* when it holds none.
+    option with no value, and refuses a confarg flag so spelled. All of *argv* is returned
+    when it holds no bare ``--``.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/front-ends-converge-in-three-layers.md#meaning
@@ -2406,22 +2348,22 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         config_flag: The flag name used to specify config files.
         host_parsed: The argv holds a host framework's parameters beside confarg's flags:
             one the host already parsed for an adapter, or one :func:`confarg.load_known`
-            reads ahead of the application's own parser.  A token the host owns -- a
+            reads ahead of the application's own parser. A token the host owns -- a
             positional or subcommand token no flag consumes, a flag outside *cli_prefix*,
             or, with no prefix, a flag whose first segment names no member of *target* --
-            is skipped with its values instead of refused.  The value half of a confarg
+            is skipped with its values instead of refused. The value half of a confarg
             flag's ``--key=value`` is that flag's, never the host's, so one the flag
             does not take is refused as in vanilla, and so is a merge suffix on the bare
-            prefix (``--<prefix>+``), which names the root.  Everything in confarg's
+            prefix (``--<prefix>+``), which names the root. Everything in confarg's
             namespace is parsed exactly as vanilla parses it, so the adapters' CLI
             channel is this loop's own output.
         host_binds: Asked, for each confarg flag, what the host bound to it: the flag's
             name as typed, its ``+``, ``-`` or cast suffix and no *cli_prefix* (the name
-            registration records), and the type the loop consumes for.  The flag is read
+            registration records), and the type the loop consumes for. The flag is read
             from those tokens alone, so one the host gave to its own parameter is never
-            read as the flag's value (BUG-332), one the host bound to the flag and the
+            read as the flag's value, one the host bound to the flag and the
             loop leaves is the stray vanilla refuses, and an exact count of several tokens
-            is a fixed-arity flag's positions (BUG-346).  ``None`` for vanilla, whose own
+            is a fixed-arity flag's positions. ``None`` for vanilla, whose own
             loop refuses every stray at the top.
         below: What the layers below argv hold, merged: a node argv names nowhere is
             typed by the class they name there (:meth:`_ParseCtx.naming`).
@@ -2438,7 +2380,8 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
 
     Raises:
         UnknownArgumentError: If an unrecognized argument is encountered.
-        ConfargError: If a config flag is missing its path argument or conflicts with a field name.
+        ConfargError: If a flag's value is missing or refused, or a config flag is missing its
+            path or conflicts with a field name.
     """
     _check_config_flag_conflict(target, config_flag, cli_prefix)
     argv = _normalize_eq_args(argv)
@@ -2464,7 +2407,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
     i = 0
 
     def fence(start: int, name: str, tp: Any) -> HostBound | None:
-        """Show the handlers only the tokens from *start* the host bound to the flag *name* (BUG-332)."""
+        """Show the handlers only the tokens from *start* the host bound to the flag *name*."""
         if host_binds is None:
             return None
         bound = host_binds(argv, start, name, tp)
@@ -2475,14 +2418,14 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
         """Show the handlers all of argv again, refusing a value the host bound to the flag and the flag left."""
         ctx.argv, ctx.positions = argv, False
         if bound is not None and at < bound.end and not _looks_like_flag(argv[at]):
-            # No positional of the host's: the stray vanilla refuses (BUG-179, BUG-345).
+            # No positional of the host's: the stray vanilla refuses.
             raise UnknownArgumentError.unexpected_positional(argv[at])
 
     while i < len(argv):
         token = argv[i]
         if not _looks_like_flag(token):
             # The value half of a `--key=value` is that flag's by construction, never the host's:
-            # left over, it is the stray vanilla refuses (BUG-347).
+            # left over, it is the stray vanilla refuses.
             if host_parsed and not (isinstance(token, _EqValue) and i and _looks_like_flag(argv[i - 1])):
                 if handed_back is not None:
                     handed_back.append(i)
@@ -2565,7 +2508,7 @@ def _parse_cli(  # noqa: C901, PLR0912, PLR0913, PLR0915  # single argv parse lo
                 continue
             ft = _resolve_type(ft)
         else:
-            # A root set whole takes what a field flag of its type takes (BUG-177).
+            # A root set whole takes what a field flag of its type takes.
             ft = target_r
         i += 1
 

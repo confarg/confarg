@@ -47,7 +47,7 @@ class TestBasicInclude:
     """Tests for basic __include__ functionality."""
 
     def test_yaml_include_basic(self, tmp_path: Path) -> None:
-        """Test that a YAML file includes another YAML file."""
+        """A YAML file includes another YAML file."""
         write(tmp_path, "base.yaml", "port: 5432\nuser: admin\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: ./base.yaml\n")
 
@@ -55,7 +55,7 @@ class TestBasicInclude:
         assert result == {"port": 5432, "user": "admin"}
 
     def test_json_include_basic(self, tmp_path: Path) -> None:
-        """Test that a JSON file includes another JSON file."""
+        """A JSON file includes another JSON file."""
         write(tmp_path, "base.json", '{"port": 5432, "user": "admin"}')
         write(tmp_path, "config.json", f'{{"{INCLUDE_KEY}": "./base.json"}}')
 
@@ -63,7 +63,7 @@ class TestBasicInclude:
         assert result == {"port": 5432, "user": "admin"}
 
     def test_toml_include_basic(self, tmp_path: Path) -> None:
-        """Test that a TOML file includes another TOML file."""
+        """A TOML file includes another TOML file."""
         write(tmp_path, "base.toml", 'port = 5432\nuser = "admin"\n')
         write(tmp_path, "config.toml", f'{INCLUDE_KEY} = "./base.toml"\n')
 
@@ -71,7 +71,7 @@ class TestBasicInclude:
         assert result == {"port": 5432, "user": "admin"}
 
     def test_include_nested_under_key(self, tmp_path: Path) -> None:
-        """Test that an included file can be nested under a specific key."""
+        """An included file can be nested under a specific key."""
         write(tmp_path, "db.yaml", "host: localhost\nport: 5432\n")
         write(tmp_path, "config.yaml", f"database:\n  {INCLUDE_KEY}: ./db.yaml\nname: myapp\n")
 
@@ -85,10 +85,10 @@ class TestBasicInclude:
 
 
 class TestSiblingOverride:
-    """Tests that sibling keys override included file content."""
+    """Sibling keys override included file content."""
 
     def test_sibling_wins_over_included(self, tmp_path: Path) -> None:
-        """Test that a sibling key overrides the same key from an included file."""
+        """A sibling key overrides the same key from an included file."""
         write(tmp_path, "base.yaml", "host: base_host\nport: 5432\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: ./base.yaml\nhost: override_host\n")
 
@@ -97,7 +97,7 @@ class TestSiblingOverride:
         assert result["port"] == 5432
 
     def test_included_keys_not_in_siblings_are_present(self, tmp_path: Path) -> None:
-        """Test that included keys not in siblings are still present in the result."""
+        """Included keys not in siblings are still present in the result."""
         write(tmp_path, "base.yaml", "host: base_host\nport: 5432\nuser: admin\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: ./base.yaml\nport: 9999\n")
 
@@ -179,7 +179,7 @@ class TestRelativePaths:
     """Tests for relative path resolution in __include__."""
 
     def test_include_resolves_relative_to_including_file(self, tmp_path: Path) -> None:
-        """Test that include paths are resolved relative to the including file."""
+        """Include paths are resolved relative to the including file."""
         subdir = tmp_path / "sub"
         subdir.mkdir()
         write(subdir, "db.yaml", "host: subhost\n")
@@ -189,7 +189,7 @@ class TestRelativePaths:
         assert result == {"database": {"host": "subhost"}}
 
     def test_include_in_subdir_resolves_relative_to_subdir(self, tmp_path: Path) -> None:
-        """Test that include paths in a subdirectory are resolved relative to that subdirectory."""
+        """Include paths in a subdirectory are resolved relative to that subdirectory."""
         subdir = tmp_path / "sub"
         subdir.mkdir()
         write(subdir, "db.yaml", "host: subhost\n")
@@ -209,7 +209,7 @@ class TestRecursiveIncludes:
     """Tests for chained/recursive __include__ directives."""
 
     def test_recursive_include(self, tmp_path: Path) -> None:
-        """Test that chained includes (a→b→c) merge all content correctly."""
+        """Chained includes (a→b→c) merge all content correctly."""
         write(tmp_path, "c.yaml", "z: 3\n")
         write(tmp_path, "b.yaml", f"{INCLUDE_KEY}: ./c.yaml\ny: 2\n")
         write(tmp_path, "a.yaml", f"{INCLUDE_KEY}: ./b.yaml\nx: 1\n")
@@ -218,7 +218,7 @@ class TestRecursiveIncludes:
         assert result == {"x": 1, "y": 2, "z": 3}
 
     def test_recursive_include_nested_under_key(self, tmp_path: Path) -> None:
-        """Test that recursive includes nested under keys work correctly."""
+        """Recursive includes nested under keys work correctly."""
         write(tmp_path, "leaf.yaml", "value: 42\n")
         write(tmp_path, "middle.yaml", f"item:\n  {INCLUDE_KEY}: ./leaf.yaml\n")
         write(tmp_path, "top.yaml", f"section:\n  {INCLUDE_KEY}: ./middle.yaml\n")
@@ -236,13 +236,13 @@ class TestCycleDetection:
     """Tests for circular include detection."""
 
     def test_direct_self_include(self, tmp_path: Path) -> None:
-        """Test that a file including itself raises ConfargError."""
+        """A file including itself raises ConfargError."""
         p = write(tmp_path, "self.yaml", f"{INCLUDE_KEY}: ./self.yaml\n")
         with pytest.raises(ConfargError, match=r"[Cc]ircular"):
             _load_file(p)
 
     def test_indirect_cycle(self, tmp_path: Path) -> None:
-        """Test that an indirect cycle (a→b→a) raises ConfargError."""
+        """An indirect cycle (a→b→a) raises ConfargError."""
         write(tmp_path, "a.yaml", f"{INCLUDE_KEY}: ./b.yaml\n")
         write(tmp_path, "b.yaml", f"{INCLUDE_KEY}: ./a.yaml\n")
         with pytest.raises(ConfargError, match=r"[Cc]ircular"):
@@ -258,13 +258,13 @@ class TestErrorCases:
     """Tests for error cases in __include__ processing."""
 
     def test_non_string_include_value(self, tmp_path: Path) -> None:
-        """Test that a non-string __include__ value raises ConfargError."""
+        """A non-string __include__ value raises ConfargError."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: 42\n")
         with pytest.raises(ConfargError, match="path"):
             _load_file(tmp_path / "config.yaml")
 
     def test_included_file_not_found(self, tmp_path: Path) -> None:
-        """Test that a missing included file raises InvalidConfigFileError."""
+        """A missing included file raises InvalidConfigFileError."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: ./missing.yaml\n")
         with pytest.raises(InvalidConfigFileError, match="not found"):
             _load_file(tmp_path / "config.yaml")
@@ -300,7 +300,7 @@ class TestPureIncludeNonDict:
     """Tests for __include__ when the included file is not a dict."""
 
     def test_pure_include_list_file(self, tmp_path: Path) -> None:
-        """Test that a list YAML file can be included under a key."""
+        """A list YAML file can be included under a key."""
         write(tmp_path, "hosts.yaml", "- a.com\n- b.com\n")
         write(tmp_path, "config.yaml", "allowed_hosts:\n  __include__: ./hosts.yaml\n")
 
@@ -308,7 +308,7 @@ class TestPureIncludeNonDict:
         assert result == {"allowed_hosts": ["a.com", "b.com"]}
 
     def test_pure_include_scalar_yaml(self, tmp_path: Path) -> None:
-        """Test that a scalar YAML file can be included under a key."""
+        """A scalar YAML file can be included under a key."""
         write(tmp_path, "val.yaml", "42\n")
         write(tmp_path, "config.yaml", "timeout:\n  __include__: ./val.yaml\n")
 
@@ -316,7 +316,7 @@ class TestPureIncludeNonDict:
         assert result == {"timeout": 42}
 
     def test_pure_include_scalar_json(self, tmp_path: Path) -> None:
-        """Test that a top-level scalar JSON include raises ConfargError."""
+        """A top-level scalar JSON include raises ConfargError."""
         write(tmp_path, "val.json", "99")
         write(tmp_path, "config.json", f'{{"{INCLUDE_KEY}": "./val.json"}}')
         # top-level pure include of a scalar must error (root must be dict)
@@ -350,7 +350,7 @@ class TestListItemInclude:
     """Tests for list-item __include__: the included content is always one element."""
 
     def test_list_file_is_one_element_yaml(self, tmp_path: Path) -> None:
-        """Test that a YAML list file lands as one element, not spliced (only + splices)."""
+        """A YAML list file lands as one element, not spliced (only + splices)."""
         write(tmp_path, "extra.yaml", "- auth\n- audit\n")
         write(
             tmp_path,
@@ -362,7 +362,7 @@ class TestListItemInclude:
         assert result == {"plugins": ["core", ["auth", "audit"], "debug"]}
 
     def test_list_file_is_one_element_json(self, tmp_path: Path) -> None:
-        """Test that a JSON list file lands as one element, not spliced (only + splices)."""
+        """A JSON list file lands as one element, not spliced (only + splices)."""
         write(tmp_path, "extra.json", '["auth", "audit"]')
         write(
             tmp_path,
@@ -374,7 +374,7 @@ class TestListItemInclude:
         assert result == {"plugins": ["core", ["auth", "audit"], "debug"]}
 
     def test_list_item_substitution_dict(self, tmp_path: Path) -> None:
-        """Test that a dict file include in a list becomes a single dict element."""
+        """A dict file include in a list becomes a single dict element."""
         write(tmp_path, "item.yaml", "name: myitem\nvalue: 1\n")
         write(tmp_path, "config.yaml", "items:\n  - __include__: ./item.yaml\n")
 
@@ -382,7 +382,7 @@ class TestListItemInclude:
         assert result == {"items": [{"name": "myitem", "value": 1}]}
 
     def test_list_item_substitution_scalar(self, tmp_path: Path) -> None:
-        """Test that a scalar file include in a list becomes a single scalar element."""
+        """A scalar file include in a list becomes a single scalar element."""
         write(tmp_path, "val.yaml", "hello\n")
         write(tmp_path, "config.yaml", "tags:\n  - first\n  - __include__: ./val.yaml\n")
 
@@ -390,7 +390,7 @@ class TestListItemInclude:
         assert result == {"tags": ["first", "hello"]}
 
     def test_list_item_with_siblings_and_dict_include(self, tmp_path: Path) -> None:
-        """Test that siblings override included dict fields in a list item."""
+        """Siblings override included dict fields in a list item."""
         write(tmp_path, "base.yaml", "x: 1\ny: 2\n")
         write(
             tmp_path,
@@ -411,14 +411,14 @@ class TestSiblingNonDictError:
     """Tests for errors when siblings accompany a non-dict include."""
 
     def test_dict_context_sibling_with_list_include(self, tmp_path: Path) -> None:
-        """Test that sibling keys alongside a list include raise ConfargError."""
+        """Sibling keys alongside a list include raise ConfargError."""
         write(tmp_path, "list.yaml", "- a\n- b\n")
         write(tmp_path, "config.yaml", f"section:\n  {INCLUDE_KEY}: ./list.yaml\n  extra: key\n")
         with pytest.raises(ConfargError, match="sibling"):
             _load_file(tmp_path / "config.yaml")
 
     def test_list_item_sibling_with_list_include(self, tmp_path: Path) -> None:
-        """Test that a list item with sibling keys alongside a list include raises ConfargError."""
+        """A list item with sibling keys alongside a list include raises ConfargError."""
         write(tmp_path, "list.yaml", "- a\n- b\n")
         write(
             tmp_path,
@@ -438,7 +438,7 @@ class TestRecursiveThroughLists:
     """Tests for recursive includes that pass through lists."""
 
     def test_recursive_include_via_list(self, tmp_path: Path) -> None:
-        """Test that a list file included inside a list file is resolved, as one element."""
+        """A list file included inside a list file is resolved, as one element."""
         write(tmp_path, "leaf.yaml", "- c\n- d\n")
         write(tmp_path, "middle.yaml", "- a\n- b\n- __include__: ./leaf.yaml\n")
         write(tmp_path, "config.yaml", "items:\n  __include__: ./middle.yaml\n")
@@ -447,7 +447,7 @@ class TestRecursiveThroughLists:
         assert result == {"items": ["a", "b", ["c", "d"]]}
 
     def test_splice_items_that_contain_includes(self, tmp_path: Path) -> None:
-        """Test that spliced list items that themselves contain includes are resolved."""
+        """Spliced list items that themselves contain includes are resolved."""
         write(tmp_path, "extra.yaml", "value: 42\n")
         write(tmp_path, "items.yaml", "- name: first\n- __include__: ./extra.yaml\n")
         write(tmp_path, "config.yaml", "things:\n  __include__: ./items.yaml\n")
@@ -465,7 +465,7 @@ class TestIntegrationPriorityOrdering:
     """Integration tests that merge() respects priority ordering with __include__."""
 
     def test_cli_overrides_included_file(self, loader, tmp_path: Path) -> None:
-        """Test that CLI arguments override values from an included file."""
+        """CLI arguments override values from an included file."""
         write(tmp_path, "db.yaml", "host: file_host\nport: 5432\n")
         write(tmp_path, "config.yaml", f"db:\n  {INCLUDE_KEY}: ./db.yaml\nname: myapp\n")
 
@@ -479,7 +479,7 @@ class TestIntegrationPriorityOrdering:
         assert result.name == "myapp"
 
     def test_env_overrides_included_file(self, loader, tmp_path: Path) -> None:
-        """Test that env vars override values from an included file."""
+        """Env vars override values from an included file."""
         write(tmp_path, "db.yaml", "host: file_host\nport: 5432\n")
         write(tmp_path, "config.yaml", f"db:\n  {INCLUDE_KEY}: ./db.yaml\n")
 
@@ -503,7 +503,7 @@ class TestIncludeList:
     """Tests for a list-valued __include__, where later entries override earlier ones."""
 
     def test_later_entry_wins_on_shared_keys(self, tmp_path: Path) -> None:
-        """Test that the last entry naming a key supplies its value."""
+        """The last entry naming a key supplies its value."""
         write(tmp_path, "a.yaml", "host: a_host\nport: 1\n")
         write(tmp_path, "b.yaml", "host: b_host\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}:\n  - ./a.yaml\n  - ./b.yaml\n")
@@ -511,7 +511,7 @@ class TestIncludeList:
         assert _load_file(tmp_path / "config.yaml") == {"host": "b_host", "port": 1}
 
     def test_keys_unique_to_an_earlier_entry_survive(self, tmp_path: Path) -> None:
-        """Test that a key only the first entry defines is kept."""
+        """A key only the first entry defines is kept."""
         write(tmp_path, "a.yaml", "host: a_host\nonly_a: 1\n")
         write(tmp_path, "b.yaml", "host: b_host\nonly_b: 2\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: [./a.yaml, ./b.yaml]\n")
@@ -519,7 +519,7 @@ class TestIncludeList:
         assert _load_file(tmp_path / "config.yaml") == {"host": "b_host", "only_a": 1, "only_b": 2}
 
     def test_nested_dicts_deep_merge_across_entries(self, tmp_path: Path) -> None:
-        """Test that nested mappings merge rather than replace wholesale."""
+        """Nested mappings merge rather than replace wholesale."""
         write(tmp_path, "a.yaml", "db:\n  name: adb\n  pool: 5\n")
         write(tmp_path, "b.yaml", "db:\n  name: bdb\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: [./a.yaml, ./b.yaml]\n")
@@ -527,7 +527,7 @@ class TestIncludeList:
         assert _load_file(tmp_path / "config.yaml") == {"db": {"name": "bdb", "pool": 5}}
 
     def test_three_entries_fold_left_to_right(self, tmp_path: Path) -> None:
-        """Test that entries are applied in order, the last one winning."""
+        """Entries are applied in order, the last one winning."""
         for name in ("a", "b", "c"):
             write(tmp_path, f"{name}.yaml", f"host: {name}_host\n{name}: 1\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: [./a.yaml, ./b.yaml, ./c.yaml]\n")
@@ -536,7 +536,7 @@ class TestIncludeList:
         assert result == {"host": "c_host", "a": 1, "b": 1, "c": 1}
 
     def test_single_entry_list_matches_scalar_form(self, tmp_path: Path) -> None:
-        """Test that a one-element list behaves exactly like a plain string include."""
+        """A one-element list behaves exactly like a plain string include."""
         write(tmp_path, "a.yaml", "host: a_host\n")
         write(tmp_path, "scalar.yaml", f"{INCLUDE_KEY}: ./a.yaml\n")
         write(tmp_path, "listed.yaml", f"{INCLUDE_KEY}: [./a.yaml]\n")
@@ -544,7 +544,7 @@ class TestIncludeList:
         assert _load_file(tmp_path / "listed.yaml") == _load_file(tmp_path / "scalar.yaml")
 
     def test_siblings_beat_every_entry(self, tmp_path: Path) -> None:
-        """Test that sibling keys override the whole include stack."""
+        """Sibling keys override the whole include stack."""
         write(tmp_path, "a.yaml", "host: a_host\nport: 1\n")
         write(tmp_path, "b.yaml", "host: b_host\n")
         write(
@@ -556,7 +556,7 @@ class TestIncludeList:
         assert _load_file(tmp_path / "config.yaml") == {"host": "sibling_host", "port": 1}
 
     def test_mixed_formats_in_one_list(self, tmp_path: Path) -> None:
-        """Test that a list may mix YAML, JSON and TOML entries."""
+        """A list may mix YAML, JSON and TOML entries."""
         write(tmp_path, "a.yaml", "host: a_host\nport: 1\n")
         write(tmp_path, "b.json", '{"host": "b_host", "extra": true}')
         write(tmp_path, "c.toml", 'host = "c_host"\n')
@@ -566,7 +566,7 @@ class TestIncludeList:
         assert result == {"host": "c_host", "port": 1, "extra": True}
 
     def test_append_composes_across_entries(self, tmp_path: Path) -> None:
-        """Test that a later entry's ``__append__`` appends to a list an earlier entry defined."""
+        """A later entry's ``__append__`` appends to a list an earlier entry defined."""
         write(tmp_path, "a.yaml", "plugins:\n  - core\n")
         write(tmp_path, "b.yaml", "plugins:\n  __append__: [auth]\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: [./a.yaml, ./b.yaml]\n")
@@ -574,7 +574,7 @@ class TestIncludeList:
         assert _load_file(tmp_path / "config.yaml") == {"plugins": ["core", "auth"]}
 
     def test_per_entry_options_are_honoured(self, tmp_path: Path) -> None:
-        """Test that each entry keeps its own per-format options."""
+        """Each entry keeps its own per-format options."""
         write(tmp_path, "hosts.csv", "a.com\nb.com\n")
         write(tmp_path, "base.yaml", "allowed: []\n")
         write(
@@ -586,14 +586,14 @@ class TestIncludeList:
         assert _load_file(tmp_path / "config.yaml") == {"allowed": ["a.com", "b.com"]}
 
     def test_same_file_twice_is_not_a_cycle(self, tmp_path: Path) -> None:
-        """Test that repeating a file in one list is legal — entries are layers, not nesting."""
+        """Repeating a file in one list is legal — entries are layers, not nesting."""
         write(tmp_path, "a.yaml", "host: a_host\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: [./a.yaml, ./a.yaml]\n")
 
         assert _load_file(tmp_path / "config.yaml") == {"host": "a_host"}
 
     def test_genuine_cycle_still_raises(self, tmp_path: Path) -> None:
-        """Test that a cycle reached through the list form is still detected."""
+        """A cycle reached through the list form is still detected."""
         write(tmp_path, "c1.yaml", f"{INCLUDE_KEY}: [./c2.yaml]\n")
         write(tmp_path, "c2.yaml", f"{INCLUDE_KEY}: [./c1.yaml]\n")
 
@@ -616,7 +616,7 @@ class TestIncludeList:
         assert reported == str(tmp_path / "c1.yaml")
 
     def test_missing_entry_reports_the_file(self, tmp_path: Path) -> None:
-        """Test that a missing file in the list raises with its path."""
+        """A missing file in the list raises with its path."""
         write(tmp_path, "a.yaml", "host: a_host\n")
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: [./a.yaml, ./missing.yaml]\n")
 
@@ -633,7 +633,7 @@ class TestIncludeListCsvReplaces:
     """A CSV/TSV entry contributes a value, so it replaces what earlier entries produced."""
 
     def test_later_csv_replaces_earlier_csv_columns_wholesale(self, tmp_path: Path) -> None:
-        """Test that a later column-oriented CSV replaces the earlier one, disjoint columns included."""
+        """A later column-oriented CSV replaces the earlier one, disjoint columns included."""
         write(tmp_path, "x.csv", "ts,value\n01,1\n02,2\n")
         write(tmp_path, "y.csv", "ts,weight\n03,9\n")
         write(
@@ -648,7 +648,7 @@ class TestIncludeListCsvReplaces:
         assert _load_file(tmp_path / "config.yaml") == {"m": {"ts": ["03"], "weight": ["9"]}}
 
     def test_later_csv_replaces_an_earlier_mapping(self, tmp_path: Path) -> None:
-        """Test that a CSV entry discards a mapping laid down by an earlier entry."""
+        """A CSV entry discards a mapping laid down by an earlier entry."""
         write(tmp_path, "base.yaml", "ts: [old]\nnote: hi\n")
         write(tmp_path, "x.csv", "ts,value\n01,1\n")
         write(
@@ -660,7 +660,7 @@ class TestIncludeListCsvReplaces:
         assert _load_file(tmp_path / "config.yaml") == {"m": {"ts": ["01"], "value": ["1"]}}
 
     def test_row_oriented_csv_entries_replace(self, tmp_path: Path) -> None:
-        """Test that the last row-oriented CSV supplies the rows."""
+        """The last row-oriented CSV supplies the rows."""
         write(tmp_path, "a.csv", "name\nalice\n")
         write(tmp_path, "b.csv", "name\nbob\n")
         write(tmp_path, "config.yaml", f"names:\n  {INCLUDE_KEY}: [./a.csv, ./b.csv]\n")
@@ -668,7 +668,7 @@ class TestIncludeListCsvReplaces:
         assert _load_file(tmp_path / "config.yaml") == {"names": ["bob"]}
 
     def test_mapping_after_a_csv_still_deep_merges(self, tmp_path: Path) -> None:
-        """Test that a mapping entry following a CSV merges into it."""
+        """A mapping entry following a CSV merges into it."""
         write(tmp_path, "x.csv", "ts,value\n01,1\n")
         write(tmp_path, "extra.yaml", "note: hi\n")
         write(
@@ -690,7 +690,7 @@ class TestIncludeListInListItem:
     """In a list item the entries fold to one value, which is then the one element."""
 
     def test_entries_fold_to_one_element(self, tmp_path: Path) -> None:
-        """Test that list files layer into one list, which becomes one element."""
+        """List files layer into one list, which becomes one element."""
         write(tmp_path, "l1.yaml", "- auth\n- audit\n")
         write(tmp_path, "l2.yaml", "- debug\n")
         write(
@@ -702,7 +702,7 @@ class TestIncludeListInListItem:
         assert _load_file(tmp_path / "config.yaml") == {"plugins": ["core", ["debug"]]}
 
     def test_dict_entries_fold_to_one_element(self, tmp_path: Path) -> None:
-        """Test that mapping entries merge into a single appended element."""
+        """Mapping entries merge into a single appended element."""
         write(tmp_path, "m1.yaml", "x: 1\ny: 2\n")
         write(tmp_path, "m2.yaml", "y: 99\n")
         write(
@@ -714,7 +714,7 @@ class TestIncludeListInListItem:
         assert _load_file(tmp_path / "config.yaml") == {"items": [{"x": 1, "y": 99}]}
 
     def test_siblings_override_the_folded_element(self, tmp_path: Path) -> None:
-        """Test that sibling keys in a list item still beat the whole stack."""
+        """Sibling keys in a list item still beat the whole stack."""
         write(tmp_path, "m1.yaml", "x: 1\ny: 2\n")
         write(tmp_path, "m2.yaml", "y: 99\n")
         write(
@@ -730,35 +730,35 @@ class TestIncludeListErrors:
     """Error cases specific to the list form."""
 
     def test_empty_list_raises(self, tmp_path: Path) -> None:
-        """Test that an empty include list raises rather than silently erasing the node."""
+        """An empty include list raises rather than silently erasing the node."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: []\n")
 
         with pytest.raises(ConfargError, match="at least one path"):
             _load_file(tmp_path / "config.yaml")
 
     def test_nested_list_raises(self, tmp_path: Path) -> None:
-        """Test that a list nested inside the include list raises."""
+        """A list nested inside the include list raises."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}:\n  - [./a.yaml]\n")
 
         with pytest.raises(ConfargError, match="path"):
             _load_file(tmp_path / "config.yaml")
 
     def test_non_string_entry_raises(self, tmp_path: Path) -> None:
-        """Test that a non-string, non-dict entry raises."""
+        """A non-string, non-dict entry raises."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}: [./a.yaml, 42]\n")
 
         with pytest.raises(ConfargError, match="path"):
             _load_file(tmp_path / "config.yaml")
 
     def test_entry_dict_without_path_raises(self, tmp_path: Path) -> None:
-        """Test that a dict entry missing 'path' raises."""
+        """A dict entry missing 'path' raises."""
         write(tmp_path, "config.yaml", f"{INCLUDE_KEY}:\n  - orient: rows\n")
 
         with pytest.raises(ConfargError, match="'path'"):
             _load_file(tmp_path / "config.yaml")
 
     def test_list_with_siblings_and_non_dict_result_raises(self, tmp_path: Path) -> None:
-        """Test that sibling keys alongside a list-producing stack still raise."""
+        """Sibling keys alongside a list-producing stack still raise."""
         write(tmp_path, "l1.yaml", "- a\n")
         write(tmp_path, "l2.yaml", "- b\n")
         write(
@@ -910,8 +910,7 @@ def _load_over_base(tmp_path: Path, top: str, *, base: bool = True) -> _Layered:
 class TestDeleteBesideAnInclude:
     """A delete in any part of a document deletes in the files below it too (BUG-227).
 
-    The parts were merged as layers, so a delete was spent on the part below it and dropped,
-    and the lower file's value came back.
+    The parts are no layers, so a delete is not spent on the part below it.
     """
 
     @pytest.mark.parametrize(

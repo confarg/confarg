@@ -378,7 +378,7 @@ class TestBuildCallableSpecs:
     def test_collect_struct_specs_callable_registers_identity_flags_only(self) -> None:
         """A Callable field registers only its identity flags; no return-type-derived factory flags.
 
-        The implicit return-type factory form was removed: factory kwargs are supplied via
+        Factory kwargs are supplied via
         'bind:' siblings (registered dynamically once --field.bind is in argv), not statically from
         the return type's fields.
         """

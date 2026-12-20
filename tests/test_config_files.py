@@ -353,7 +353,7 @@ class TestAYamlKeyIsItsText:
             _load_yaml(tmp_path, "s: {!!int 1: 5}\n")
 
     def test_a_quoted_key_is_unchanged(self, tmp_path: Path) -> None:
-        """A quoted key was text already."""
+        """A quoted key is text already."""
         assert _load_yaml(tmp_path, "a: {'1': 5, \"off\": 6}\n").a == {"1": 5, "off": 6}
 
     def test_a_merge_key_still_merges(self, tmp_path: Path) -> None:

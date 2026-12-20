@@ -34,28 +34,21 @@ from confarg.cli._sources import (
 )
 from confarg.dictexpr import contains_expression
 
-# Maps id(app) to confarg metadata {command, name_map, stands_bare}.
-# Keyed by id rather than the App object because App is unhashable (attrs frozen).
-# Values hold a reference to the app itself to prevent id reuse after GC.
+# What confarg registered on each app, keyed by id(app): an App is unhashable (attrs frozen).
 _app_meta: dict[int, dict[str, Any]] = {}
 
 
 def _make_literal(choices: list[str]) -> Any:
-    """Build Literal[c1, c2, ...] at runtime from a list of strings.
-
-    ``Literal[tuple(choices)]`` is equivalent to ``Literal[c1, c2, ...]`` because
-    Python's multi-item subscript syntax also passes a tuple to ``__getitem__``.
-    """
+    """Build ``Literal[c1, c2, ...]`` from *choices*: a subscript of several items passes a tuple too."""
     return Literal[tuple(choices)]  # ty: ignore[invalid-type-form]  # dynamic Literal construction at runtime; equivalent to Literal[c1, c2, ...]
 
 
 def _expression_tolerant_convert(type_: Any, tokens: Any) -> Any:
     """Convert choice tokens, passing unresolved ``${...}`` expressions through untouched.
 
-    Installed as the parameter's ``converter`` while the ``Literal`` annotation stays in
-    place for help (``[choices: a, b]``).  Non-expression tokens go to
-    :func:`cyclopts.convert`, so a real out-of-domain value still fails with cyclopts'
-    own error.  ``build()`` validates the resolved expression.
+    Installed as the parameter's ``converter``, the ``Literal`` annotation kept for help
+    (``[choices: a, b]``). Any other token goes to :func:`cyclopts.convert`, so a value out of
+    the domain fails with cyclopts' own error. ``build()`` validates the resolved expression.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/parity.md#expression-tolerant-choice-gates
@@ -69,9 +62,9 @@ class _ExpressionTolerantPydantic:
     """``Annotated`` metadata passing an unresolved ``${...}`` value through pydantic's check.
 
     cyclopts re-validates every converted value against the annotation through pydantic
-    whenever ``pydantic`` is imported.  This object implements pydantic's
-    ``__get_pydantic_core_schema__`` hook, so confarg imports nothing from pydantic, and
-    pydantic only calls it when it is loaded.  Any other value is validated as before.
+    whenever ``pydantic`` is imported. This object implements pydantic's
+    ``__get_pydantic_core_schema__`` hook, which pydantic calls only when loaded, so confarg
+    imports nothing from it. Any other value is validated as the annotation says.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/parity.md#expression-tolerant-choice-gates
@@ -95,9 +88,9 @@ def _escape_char(c: str) -> str:
 def _pyname(name: str) -> str:
     """Map a CLI flag name to a valid Python identifier, distinct names to distinct ones.
 
-    ASCII letters and digits are kept and every other character is escaped, ``_``
-    included; a leading digit and the first letter of a keyword are escaped too.
-    The name_map restores the CLI name.
+    ASCII letters and digits are kept and every other character is escaped, ``_`` included; a
+    leading digit and the first letter of a keyword are escaped too. The name map restores the
+    CLI name.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/framework-specifics.md#cyclopts-parameter-names
@@ -111,9 +104,8 @@ def _pyname(name: str) -> str:
 def _option_name(name: str) -> str:
     """Spell the CLI flag *name* as the cyclopts ``Parameter`` name that registers it as typed.
 
-    Cyclopts reads a trailing ``*`` as its own flattening syntax and strips one, with the
-    dots before it, so a name ending in ``*`` gets one more for cyclopts to strip
-    (BUG-180).
+    Cyclopts reads a trailing ``*`` as its own flattening syntax and strips one, with the dots
+    before it, so a name ending in ``*`` gets one more for cyclopts to strip.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/framework-specifics.md#cyclopts-parameter-names
@@ -144,34 +136,31 @@ def _spec_to_inspect_param(  # noqa: C901, PLR0912  # one branch per nargs shape
 ) -> inspect.Parameter:
     """Convert one FlagSpec to a keyword-only inspect.Parameter.
 
-    *help_escape* turns plain text into the app's help format, for what confarg writes
-    into the help: the spec's note and the metavar standing in front of it. *groups* holds
-    the cyclopts group of each group name already met, so specs sharing a name share one
-    group: cyclopts refuses two distinct groups of one name (BUG-114), which two subclasses
-    declaring a struct field of the same name give, each describing it as its own struct.
+    *help_escape* turns plain text into the app's help format, for what confarg writes into the
+    help: the spec's note and the metavar in front of it. *groups* holds the cyclopts group of
+    each group name already met, so specs sharing a name share one group: cyclopts refuses two
+    groups of one name, which two subclasses declaring a struct field of the same name give.
     """
     escape = help_escape or str
     py_name = _pyname(spec.name)
 
-    # Build cyclopts Parameter kwargs
     param_kwargs: dict[str, Any] = {
         "name": _option_name(spec.name),
         "required": False,
         "show_default": False,
-        # Suppress --no-* (bool) and --empty-* (iterable) negative flags.
-        # All our fields are Optional[str/list]; confarg handles coercion.
+        # No --no-* (bool) or --empty-* (iterable) negative flag: confarg reads every value.
         "negative": (),
     }
     if spec.hidden:
-        # A hidden flag is accepted but kept out of --help (BUG-80).
+        # A hidden flag is accepted but kept out of --help.
         param_kwargs["show"] = False
 
     if spec.value_less:
-        # Value-less flag (e.g. a list/dict delete --field.N-): a boolean switch.
+        # A value-less flag (a delete, --field.N-) is a boolean switch.
         if help_text := spec.rendered_help(help_escape):
             param_kwargs["help"] = help_text
-        # A delete repeated is the same delete, and its value never reaches a parse
-        # result the collector reads, so cyclopts may keep only the last occurrence
+        # A delete repeated is the same delete, which the merge reads off argv, so cyclopts may
+        # keep only the last occurrence
         # (docs-dev/architecture/cli-adapters/collection-patch-parity.md#collection-patch-parity).
         param_kwargs["allow_repeating"] = True
         cyclopts_param = CycloptsParam(**param_kwargs)
@@ -182,11 +171,10 @@ def _spec_to_inspect_param(  # noqa: C901, PLR0912  # one branch per nargs shape
             annotation=Annotated[bool, cyclopts_param],
         )
 
-    # Determine the Python type annotation (confarg handles actual coercion)
+    # The annotation shapes the tokens cyclopts binds; confarg coerces the values.
     if spec.choices:
         inner: Any = _make_literal(spec.choices)
-        # Bypass cyclopts' own Literal enforcement for expression tokens; the
-        # annotation is kept so help still renders "[choices: a, b]".
+        # An expression token bypasses cyclopts' Literal check; help still renders "[choices: a, b]".
         param_kwargs["converter"] = _expression_tolerant_convert
     elif spec.takes_a_run or isinstance(spec.nargs, int):
         inner = list[str]
@@ -195,8 +183,7 @@ def _spec_to_inspect_param(  # noqa: C901, PLR0912  # one branch per nargs shape
 
     annotation_type = inner | None
 
-    # Cyclopts has no `metavar` parameter; prefix the type name into help text
-    # so users can see the expected type (e.g. "(INT) (default: 8080)").
+    # Cyclopts has no `metavar`, so the type name heads the help: "(INT) (default: 8080)".
     help_parts: list[str] = []
     if spec.metavar and not spec.choices:
         help_parts.append(escape(f"({spec.metavar})"))
@@ -205,10 +192,10 @@ def _spec_to_inspect_param(  # noqa: C901, PLR0912  # one branch per nargs shape
     if help_parts:
         param_kwargs["help"] = " ".join(help_parts)
     if spec.takes_a_run or spec.whole_value:
-        # `whole_value`: consume_multiple accepts both the positional form and the single
-        # whole-value token, where n_tokens would fix the count and reject the latter
-        # (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).  What
-        # a repeat means is read off argv by vanilla's loop, not off what cyclopts binds.
+        # `whole_value`: consume_multiple accepts the positions and the one whole-value token,
+        # where n_tokens would fix the count and refuse the latter
+        # (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags). What a
+        # repeat means is read off argv by vanilla's loop, not off what cyclopts binds.
         param_kwargs["consume_multiple"] = True
     elif isinstance(spec.nargs, int):
         param_kwargs["n_tokens"] = spec.nargs
@@ -245,16 +232,13 @@ def load_flags_into_app(
 ) -> None:
     """Register a list of :class:`~confarg.cli.FlagSpec` objects on a cyclopts :class:`~cyclopts.App`.
 
-    Because cyclopts is signature-driven, this generates a synthetic default
-    function whose :class:`inspect.Signature` encodes all flags and registers it
-    via ``app.default()``.  The synthetic function, a
-    ``{py_identifier: dotted_cli_name}`` name map and the names of the flags that may
-    stand bare are recorded in the module-level ``_app_meta`` registry (keyed by
-    ``id(app)``) so that :func:`from_app` can extract parsed values.
+    cyclopts reads parameters off a signature, so this registers a function whose
+    :class:`inspect.Signature` holds every flag as ``app.default()``. The function, the
+    ``{py_identifier: dotted_cli_name}`` name map and the flags whose bare occurrence is
+    dropped or refused are recorded in ``_app_meta``, where :func:`merge_app` reads them.
 
     Args:
-        flags: The specs to register, typically from
-            :func:`~confarg.cli.build_static_flags`.
+        flags: The specs to register, typically from :func:`~confarg.cli.build_static_flags`.
         app: The cyclopts :class:`~cyclopts.App` to populate.
     """
     params: list[inspect.Parameter] = []
@@ -266,8 +250,7 @@ def load_flags_into_app(
     for spec in flags:
         param = _spec_to_inspect_param(spec, escape, groups)
         if param.name in name_map:
-            # Same flag spec'd twice (e.g. static + dynamic): first wins, like
-            # load_flags_into_parser's silent skip of already-registered dests.
+            # The same flag twice, static and dynamic: the first wins, as in every loader.
             continue
         params.append(param)
         name_map[param.name] = spec.name
@@ -285,8 +268,7 @@ def load_flags_into_app(
         # confarg's own command, registered again: replaced, never the host's.
         app.default_command = None
     app.default(__confarg_command__)
-    # Store metadata keyed by id(app); include a reference to app to prevent
-    # id reuse if a different App is allocated at the same address after GC.
+    # app_ref keeps the app alive, so no other App takes its id.
     _app_meta[id(app)] = {
         "app_ref": app,
         "command": __confarg_command__,
@@ -309,12 +291,8 @@ def populate_app(
 ) -> None:
     """Register fields of a dataclass type as options on a cyclopts :class:`~cyclopts.App`.
 
-    Generates a synthetic default function whose signature encodes all
-    dataclass fields — including a ``--<config_flag>`` option for config files —
-    and registers it via :func:`load_flags_into_app`.
-
-    Use :func:`from_app` after parsing to obtain the fully merged dataclass
-    instance.
+    The options, a ``--<config_flag>`` one for config files included, are loaded with
+    :func:`load_flags_into_app`; :func:`from_app` then parses and constructs the target.
 
     Args:
         target: The dataclass type whose fields to register.
@@ -328,7 +306,7 @@ def populate_app(
             refuse one passed to them that differs: cyclopts splits the command line by
             the types they give the options. The classes ``files``, the environment and
             the ``--config`` files name type the options below the nodes they name.
-            ``argv`` is scanned to register the argv-derived dynamic parameters --
+            ``argv`` is scanned to register the argv-derived dynamic parameters:
             ``--<field>.<param>`` for a callable spec, ``--<config_flag>.<subpath>[+]``
             mounts, list-index / append / delete / dict-subkey patches; it defaults to
             ``sys.argv[1:]``. ``cli_prefix`` is the namespace every confarg option lives
@@ -342,7 +320,7 @@ def populate_app(
     cli_prefix = options.cli_prefix or ""
     flags = registered_flags(target, options, below, config_subkeys=config_subkeys)
     load_flags_into_app(flags, app)
-    # load_flags_into_app has just (re)created this entry; merge_app reads the prefix and
-    # what registration read back from it, since cyclopts hands the very same App to the merge step.
+    # load_flags_into_app has just created this entry; merge_app, handed the same App, reads
+    # the prefix and what registration read from it.
     _app_meta[id(app)][PREFIX_ATTR] = cli_prefix
     _app_meta[id(app)][REGISTRATION_ATTR] = Registration(sources, bound_counts(flags, cli_prefix, bound_count), target)

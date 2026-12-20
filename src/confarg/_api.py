@@ -54,39 +54,34 @@ def merge(target: type | TypeAliasType | UnionType, **opts: Unpack[MergeOptions]
     """Collect and merge configuration from all sources into a raw dict.
 
     Sources are merged in priority order: config files (lowest), then
-    environment variables, then CLI arguments (highest). No expression
-    resolution and no dataclass construction are performed — the returned
-    dict reflects the config input exactly as written, with ${...}
-    expression strings preserved.
+    environment variables, then CLI arguments (highest). Nothing is resolved or
+    constructed: the dict holds the input as written, ``${...}`` expressions
+    included.
 
-    The returned dict is **unvalidated**: it is not guaranteed to be
-    constructible into ``target``. Type validation and coercion happen in
-    ``build()`` (or the one-shot ``load()``), which raises ``TypeCoercionError``
-    / ``MissingFieldError`` for data that cannot be built. CLI parsing rejects
-    only the cases it can prove wrong at parse time (e.g. a missing value); a
-    config file or env var carrying ``"abc"`` for an ``int`` field merges
-    cleanly here and fails later, in ``build()``.
+    The dict is not validated against ``target``: ``build()`` (or ``load()``)
+    coerces it, raising ``TypeCoercionError`` or ``MissingFieldError`` for data
+    that cannot be built. CLI parsing refuses only what it can prove wrong at
+    parse time, such as a missing value, so a config file or env var carrying
+    ``"abc"`` for an ``int`` field merges here and fails in ``build()``.
 
     Args:
         target: The dataclass type (or scalar type) used to guide CLI parsing.
         **opts: The sources to read and how to read them; see :class:`MergeOptions`.
 
     Returns:
-        A plain dict of the merged configuration, with expression strings intact. A list
-        operation that only ``build()`` can apply stays in it, keyed by a
-        :class:`confarg.ListOp`.
+        A plain dict of the merged configuration. A list operation that only ``build()``
+        can apply stays in it, keyed by a :class:`confarg.ListOp`.
 
     Config file loading order:
-        All config files share the same priority level (below inline env vars and
-        CLI args).  Within that level they are loaded left-to-right so that later
-        sources win on conflict.  The full sequence is:
+        All config files share one priority level, below inline env vars and CLI args,
+        and load in this order, a later file winning on conflict:
 
         1. ``files`` — in the order given.
         2. ``env_config`` — the single global path named by that env var (if set).
-        3. ``<env_prefix><CONFIG_FLAG>[__<subpath>]`` env vars — sorted lexicographically by their
-           env var name, which is equivalent to sorting by subpath depth (shallower paths first).
-           With ``env_prefix="MYAPP_"``, a global ``MYAPP_CONFIG=file`` therefore loads before
-           ``MYAPP_CONFIG__DB=db.yaml``, which loads before ``MYAPP_CONFIG__DB__HOST=host.yaml``.
+        3. ``<env_prefix><CONFIG_FLAG>[__<subpath>]`` env vars — sorted by subpath, so a node's
+           file loads before the files mounted below it: with ``env_prefix="MYAPP_"``,
+           ``MYAPP_CONFIG=file`` loads before ``MYAPP_CONFIG__DB=db.yaml``, which loads before
+           ``MYAPP_CONFIG__DB__HOST=host.yaml``.
         4. CLI ``--config`` / ``--config.subpath`` flags — in left-to-right order.
 
     Raises:
@@ -142,10 +137,9 @@ def merge_known(
 
     Raises:
         ValueError: If *cli_prefix* is empty.
-        InvalidConfigFileError: As :func:`merge` raises it.
         UnknownArgumentError: If a flag under *cli_prefix* names no field, or a token under
             it is refused as :func:`merge` refuses it.
-        ConfargError: If a flag or a variable writes deeper than 64 levels.
+        ConfargError: Anything else :func:`merge` raises.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/reading-beside-a-host.md#reading-beside-a-host
@@ -181,17 +175,10 @@ def load_known[T](
 
     Raises:
         ValueError: If *cli_prefix* is empty.
-        MissingFieldError: If a required field is not provided by any source.
-        TypeCoercionError: If a value cannot be coerced to the target type.
-        InvalidConfigFileError: As :func:`load` raises it.
         UnknownArgumentError: If a flag under *cli_prefix* names no field, or a token under
             it is refused as :func:`load` refuses it.
-        ConfargError: As :func:`load` raises it.
-        AmbiguousUnionError: If a Union cannot be disambiguated.
-        CircularReferenceError: If expression references form a cycle.
-        UnsafeExpressionError: As :func:`load` raises it.
-        MissingReferenceError: If an expression references a field that does not exist.
-        ExpressionEvalError: If an expression fails at runtime.
+        ConfargError: Any other error :func:`load` raises; a constructor's own exception
+            propagates as it does from :func:`build`.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/reading-beside-a-host.md#reading-beside-a-host
@@ -302,18 +289,18 @@ def build[T](
     Use this as the second step after ``merge()``, or to load configuration
     from a dict you have assembled yourself.
 
+    No constructor runs while the configuration holds an error: every one is found first
+    (:func:`check` finds them alone), and raised by itself, or together in a
+    ``ConfargErrorGroup`` where there are several. What a constructor then raises
+    propagates: a ``TypeError`` as the ``TypeCoercionError`` it is chained to, anything else
+    as it is, with a note naming the class and where it was built.
+
     Args:
         target: The dataclass type (or scalar type) to construct.
         data: The raw config dict (e.g. the output of ``merge()``).
 
     Returns:
         An instance of the target type.
-
-    No constructor runs while the configuration holds an error: every one is found first
-    (:func:`check` finds them alone), and raised by itself, or together in a
-    ``ConfargErrorGroup`` where there are several. What a constructor then raises
-    propagates: a ``TypeError`` as the ``TypeCoercionError`` it is chained to, anything else
-    as it is, with a note naming the class and where it was built.
 
     Raises:
         ConfargErrorGroup: If the configuration holds several of the errors below, each one of its exceptions.
@@ -391,8 +378,8 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> Me
             raise
         raise refusal from miss
     resolved = drop_untouched(resolved, laid.untouched)
-    # An expression standing for a value copies it where it is written, so the tree can be deeper
-    # now; a default nothing touched is left out, as construction never walks it.
+    # An expression standing for a value copies it where it is written, so the resolved tree can be
+    # deeper than *data*; a default nothing touched is left out, as construction never walks it.
     refuse_overflow(resolved, f"resolve the expressions of {_spell_type(target_r)}")
     return resolved
 
@@ -426,7 +413,7 @@ def _construct_resolved_once(target_r: Any, resolved: MergeDict) -> Any:
             return _tc(target_r, raw)
     if not resolved:
         # No channel supplied anything, so the root is built from {}: a guess a defaulted
-        # field takes too, its refusal the missing root (BUG-184).
+        # field takes too, its refusal the missing root.
         return build_from_nothing(lambda: _tc(target_r, resolved), target_r, ())
     return _tc(target_r, resolved)
 
@@ -440,9 +427,8 @@ def _in_root_value(error: MissingFieldError) -> MissingFieldError:
 def _build_for_cli(target: Any, data: MergeDict, cli_prefix: str, copies: Copies) -> Any:
     """Return :func:`build`'s result, a ``MissingFieldError`` naming its flag under *cli_prefix*.
 
-    The front-ends that parsed the command line build through it -- :func:`load` and the
-    adapters' ``from_*`` -- since :func:`build` knows no prefix; *copies* is the budget their
-    merge charged.
+    :func:`build` knows no prefix, so a front-end that parsed the command line builds through
+    this; *copies* is the budget its merge charged.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#a-missing-fields-remedy-is-spelled-as-the-cli-spells-it
@@ -496,15 +482,14 @@ def resolve(
         be *data* itself: inspect or dump it, do not edit it in place.
 
     Raises:
-        ConfargError: If a patch the merge left pending does not apply over a default.
         CircularReferenceError: If expression references form a cycle.
         UnsafeExpressionError: If an expression contains disallowed constructs, or a reference takes the
             configuration past 100 000 copied positions.
         MissingReferenceError: If an expression references a field that does not exist.
         ExpressionEvalError: If an expression fails at runtime.
-        ConfargError: If *data* nests deeper than 64 levels, holds itself, or shares parts
-            copying more than 100 000 positions, or what its expressions resolve to nests deeper.
-
+        ConfargError: If a patch the merge left pending does not apply over a default, or *data*
+            nests deeper than 64 levels, holds itself, or shares parts copying more than 100 000
+            positions, or what its expressions resolve to nests deeper.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer
@@ -527,8 +512,8 @@ def from_dict[T](
 ) -> T:
     """Construct a typed object from an already-resolved config dict.
 
-    Unlike ``build()``, this does NOT resolve ``${...}`` expressions — call
-    ``resolve()`` first if needed. It reads an escape as the text it spells, as
+    Unlike ``build()``, it resolves no ``${...}`` expression: call ``resolve()``
+    first if needed. It reads an escape as the text it spells, as
     resolution does, so ``"$${x}"`` builds ``"${x}"``: the dicts ``resolve()`` and ``dump()``
     return read back as the text they hold. A ``${...}`` in a value it builds is refused,
     since its text is not what ``build()`` would build; one only a local variable holds is
@@ -568,9 +553,8 @@ def load(target: object, **opts: Unpack[MergeOptions]) -> Any: ...
 def load[T](target: type[T] | TypeAliasType | UnionType, **opts: Unpack[MergeOptions]) -> T:
     """Merge configuration from all sources and construct the target type.
 
-    Convenience wrapper for ``merge()`` + ``build()``. For more control —
-    e.g. to inspect or save the raw merged dict — call those directly.
-    See ``merge()`` for source priority and config file loading order.
+    ``merge()`` then ``build()``; call them apart to inspect or save the merged
+    dict. ``merge()`` gives the source priority and the config file loading order.
 
     Args:
         target: The dataclass type (or scalar type) to load configuration into.
@@ -684,8 +668,7 @@ def dump_file(
     or ``resolve()``). A dict is written as it stands, so the dict ``merge()``
     returns keeps its ``${...}`` expressions and ``call:`` specs, and the one ``resolve()``
     returns its escaped text; an instance is written as ``dump()`` serializes it, as the
-    values it holds. The output
-    format is determined by the file extension (.toml, .yaml, .yml, .json).
+    values it holds. The file extension picks the format (.toml, .yaml, .yml, .json).
 
     A value of a registered leaf type is written as its text, except for the types the
     format holds natively: a YAML or a TOML file writes a ``date`` and a ``datetime`` as its

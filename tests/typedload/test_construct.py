@@ -500,9 +500,8 @@ class _TypeStealTarget:
 class TestUnionTypeRefStealing:
     """A type-ref variant participates in the stealing rule, taking priority over str.
 
-    Regression: _coerce_scalar_variants coerced each variant with _coerce_leaf, which
-    cannot build a type ref, so str always stole a str | type union. It now delegates
-    to the canonical scalar constructor, letting `type` win.
+    _coerce_scalar_variants delegates to the canonical scalar constructor, which builds a
+    type ref, so `type` wins over str.
     """
 
     def test_bare_builtin_steals_over_str(self) -> None:
@@ -770,7 +769,7 @@ class TestAnAmbiguityInsideAVariantEndsTheWalk:
         ],
     )
     def test_no_later_variant_takes_the_value(self, data: dict[str, Any], where: str) -> None:
-        """The ambiguity is raised as itself, at its own path, where the next variant used to take the value."""
+        """The ambiguity is raised as itself, at its own path, not taken by the next variant."""
         with pytest.raises(AmbiguousUnionError, match=re.escape(f"Ambiguous union at '{where}'")):
             confarg.build(_Pets, data)
 
@@ -1075,8 +1074,8 @@ class _BasePt(NamedTuple):
 class TestReplaceBaseIsAList:
     """The ``__base__`` key a patch carries holds the base list, or construction refuses it (BUG-170).
 
-    Only a file can still write the key itself. Its value was read with ``list()``, so an int
-    escaped as a raw ``TypeError`` and a string was split into its characters.
+    Only a file can write the key itself. Its value is not read with ``list()``, which would let an
+    int escape as a raw ``TypeError`` and split a string into its characters.
     """
 
     @pytest.mark.parametrize(
@@ -1205,8 +1204,7 @@ class TestPlainSpellingOfAListOpOnASequence:
     """A plain-string list-op key in ``build()`` data is refused from both targets alike (BUG-209).
 
     The merged dict holds the ops as markers, so the plain spelling is a data key no channel
-    can produce. Against a default it was skipped as a stray and the base it spelled never
-    entered; without one it was refused as the non-integer patch key it is.
+    can produce, refused as the non-integer patch key it is, with a default or without.
     """
 
     @pytest.mark.parametrize("key", sorted(MERGE_OP_KEYS))
@@ -1228,11 +1226,7 @@ class TestPlainSpellingOfAListOpOnASequence:
         assert errors[0] == errors[1]
 
     def test_a_non_reserved_stray_is_refused_like_a_file_bases(self) -> None:
-        """A stray over a default is refused as over a lower file's list: the default is that base (FEAT-37).
-
-        It was tolerated while ``_resolve_tuple_partial`` patched the default in place, the
-        skip that dropped BUG-209's plain spelling, BUG-210's pin and BUG-221's marker.
-        """
+        """A stray over a default is refused as over a lower file's list: the default is that base (FEAT-37)."""
         errors = []
         for target, data in (
             (_TupleWithDefault, {"u": {"0": 9, "z": 5}}),
@@ -1406,8 +1400,8 @@ class TestAUnionWithoutNoneTakesNoNone:
     """A native ``None`` meets a union's variants as any value does (BUG-298).
 
     Only a union holding ``None`` takes it outright, as ``construct()`` does before any variant
-    is asked; any other union took it unasked, so a file's ``null`` loaded into ``int | str``
-    where a lone ``str`` field refuses it.
+    is asked; any other union asks its variants, so a file's ``null`` is refused by ``int | str``
+    as by a lone ``str`` field.
     """
 
     @pytest.mark.parametrize(
@@ -1764,7 +1758,7 @@ class TestAClassBuiltByACNewReadsNoSignature:
     """A class whose ``__new__`` is written in C reads no signature, so it is no struct, on every Python (BUG-306).
 
     CPython gives such a class a text signature from one release to the next, ``datetime``
-    on 3.15, and a text signature carries no annotation: reading it made a tag open the
+    on 3.15, and a text signature carries no annotation: reading it would make a tag open the
     class on some interpreters only, and argv's text reach its parameters untyped.
     """
 
@@ -1912,8 +1906,8 @@ class _Instances:
 class TestABuiltInstanceIsTakenAsItIs:
     """A node takes a value that already is what it names, in a caller's data too (BUG-293).
 
-    A struct node refused every value but a dict, so an instance a caller's ``build()`` data
-    held was refused, and a union took it nowhere.
+    A struct node takes an instance a caller's ``build()`` data holds, not only a dict, and so
+    does a union.
     """
 
     @pytest.mark.parametrize("api", [confarg.build, confarg.from_dict], ids=["build", "from_dict"])
@@ -2000,8 +1994,8 @@ class _UnderAProtocol:
 class TestAProtocolHoldsItsImplementers:
     """A Protocol that ``isinstance`` cannot ask holds what implements it, by its conformance (BUG-293, FEAT-57).
 
-    Asking ``_holds`` of every value that is no dict raised Python's own ``TypeError`` for a
-    file's scalar under such a Protocol, where construction had refused it cleanly.
+    ``_holds`` is not asked of a file's scalar under such a Protocol, where it would raise Python's
+    own ``TypeError``: construction refuses the scalar cleanly.
     """
 
     def test_a_union_still_reads_its_other_variant(self) -> None:
@@ -2116,8 +2110,8 @@ class _StructsToldApartByValue:
 class TestAStructMatchReadsAValueAsItsFieldTypesUnion:
     """A key's value tells struct variants apart as the union of their field types reads it (BUG-361, BUG-351).
 
-    The match read a file's ``1`` as no ``float``, though a ``float`` field builds it, and
-    kept every variant whose field took a value whatever its rank.
+    A file's ``1`` matches a ``float`` field, which builds it, and a variant whose field takes the
+    value at a lower rank is not kept.
     """
 
     @pytest.mark.parametrize(

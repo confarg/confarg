@@ -224,7 +224,7 @@ def _nullary() -> int:
 class _InitBind:
     """Callable class whose __init__ takes a parameter named 'bind'.
 
-    Beside class:, every other key is a field, so the 'bind' argument is settable *while* an
+    Beside class:, every other key is a field, so the 'bind' argument is settable while an
     outer bind: partially applies __call__.
     """
 
@@ -615,7 +615,7 @@ class TestBareString:
         assert result.fn(4) == 5
 
     def test_bare_class_requiring_args_is_deferred(self) -> None:
-        """A bare class whose ctor needs args no longer raises; construction is deferred."""
+        """A bare class whose ctor needs args does not raise; construction is deferred."""
         result = confarg.load(
             WithBareCallable,
             argv=["--fn", f"{_MOD}._Multiplier"],
@@ -780,7 +780,7 @@ class TestBindDictForm:
         assert result.fn(x=3) == 7
 
     def test_kwargs_dict_under_bind_is_refused(self, tmp_json: Any) -> None:
-        """The removed bind: kwargs dict reads as a target spec with no opener, refused one key below."""
+        """A bind: kwargs dict reads as a target spec with no opener, refused one key below."""
         cfg = tmp_json(json.dumps({"fn": {"bind": {"y": 3}}}))
         with pytest.raises(TypeCoercionError, match=r"at 'fn\.bind' must specify one of"):
             confarg.load(WithBareCallable, argv=[], env={}, files=[cfg])
@@ -1268,7 +1268,7 @@ class TestSignatureChecking:
         _check_callable_signature(_double, Callable[..., int], "field")
 
     def test_varargs_skipped(self) -> None:
-        """Test that *args functions skip param count checking."""
+        """*args functions skip param count checking."""
 
         # *args functions accept any number of positional args — skip count check
         def _varargs(*args: int) -> int:
@@ -1899,7 +1899,7 @@ class TestDumpOfAnOptionalCallable:
 
 
 # ---------------------------------------------------------------------------
-# Regression: callable-object mode via CLI (non-subclass return type)
+# Callable-object mode via CLI (non-subclass return type)
 # ---------------------------------------------------------------------------
 
 
@@ -1909,12 +1909,7 @@ class _WithNoneReturn:
 
 
 class TestCallableObjectModeCLI:
-    """CLI flags for callable-object mode when class is not a subclass of the return type.
-
-    Previously broken: _extend_callable_flags fell through to bind mode because
-    issubclass(cls, NoneType) is always False, so --<flag>.<param> was never
-    registered and _collect_ns_fields skipped factory kwargs collection.
-    """
+    """CLI flags for callable-object mode when class is not a subclass of the return type."""
 
     def test_class_mode_none_return_type(self) -> None:
         """--<flag>.class + --<flag>.<kwarg> works for Callable[[X], None]."""
@@ -1954,7 +1949,7 @@ class TestBindInitMethod:
     """
 
     def test_bare_string_init_is_plain_function(self) -> None:
-        """Test that __init__ as bare string resolves to the plain __init__ function."""
+        """__init__ as bare string resolves to the plain __init__ function."""
         result = confarg.load(
             WithBareCallable,
             argv=["--fn", f"{_MOD}._Processor.__init__"],
@@ -1963,13 +1958,13 @@ class TestBindInitMethod:
         assert result.fn is _Processor.__init__
 
     def test_dict_form_init_no_siblings(self, tmp_json: Any) -> None:
-        """Test that __init__ as a bind: target resolves to the plain __init__ function."""
+        """__init__ as a bind: target resolves to the plain __init__ function."""
         cfg = tmp_json(json.dumps({"fn": {"bind": f"{_MOD}._Processor.__init__"}}))
         result = confarg.load(WithBareCallable, argv=[], env={}, files=[cfg])
         assert result.fn is _Processor.__init__
 
     def test_dict_form_init_with_siblings(self, tmp_json: Any) -> None:
-        """Test that __init__ as a bind: target with an argument produces a partial."""
+        """__init__ as a bind: target with an argument produces a partial."""
         cfg = tmp_json(json.dumps({"fn": {"bind": f"{_MOD}._Processor.__init__", "args": {"offset": 5}}}))
         result = confarg.load(WithBareCallable, argv=[], env={}, files=[cfg])
         assert isinstance(result.fn, functools.partial)
@@ -2127,7 +2122,7 @@ class TestOpenerWordsAsArguments:
 
     @pytest.mark.parametrize("word", ["_bind", "_class", "_call", "_classfn"])
     def test_an_underscored_word_is_no_opener(self, word: str) -> None:
-        """The former escaped forms are ordinary keys, so a spec holding only one has no opener."""
+        """An underscored opener is an ordinary key, so a spec holding only one has no opener."""
         with pytest.raises(TypeCoercionError, match=r"must specify one of 'bind', 'class', 'call' or 'classfn'"):
             confarg.build(WithBareCallable, {"fn": {word: f"{_MOD}._double"}})
 

@@ -340,7 +340,7 @@ class TestBuildRoundtrip:
     def test_a_class_its_bound_does_not_admit_dumps_with_a_warning(self, bound: Any, cls: type) -> None:
         """It is written as an ``Any`` node holds it, with a warning naming the class, since reading it back refuses it.
 
-        Regression test for BUG-294: the dump wrote its path with no warning.
+        The path is never written without the warning (BUG-294).
         """
         holder: Any = make_dataclass("Holder", [("t", bound)])
         with pytest.warns(

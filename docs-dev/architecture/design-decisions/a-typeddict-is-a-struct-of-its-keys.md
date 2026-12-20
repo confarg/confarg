@@ -28,8 +28,8 @@ class Job:
 `_types._typeddict_keys` gives its constructor parameters, inherited keys first, and its annotations type them, a generic one's bound as a generic struct's are.
 `Required`, `NotRequired` and `ReadOnly` are wrappers every walk unwraps (`_types._resolve_type`): `ReadOnly` says the built dict is not reassigned, which nothing here reads.
 
-Why: until FEAT-45 a TypedDict was a plain class read through `dict.__init__`, so its members were `args` and `kwargs`, and every key was refused.
-A struct reading is what the walk already has for a mapping whose keys are named and typed; a new type kind would have grown an arm in every shape dispatch to answer as the struct arm does.
+Why: read as a plain class, through `dict.__init__`, a TypedDict would have `args` and `kwargs` as its members, and every key would be refused.
+A struct reading is what the walk has for a mapping whose keys are named and typed; a new type kind would grow an arm in every shape dispatch to answer as the struct arm does.
 
 Precedents (run): pydantic 2.14, msgspec and cattrs build a `dict` from a TypedDict field and refuse a missing required key; jsonargparse 4.53 reads `--td.a 3` as a nested key, as here.
 
@@ -41,8 +41,8 @@ It keeps the class key out of every struct ([the class key is `class`](the-class
 
 Rejected:
 
-- **The member wins over the class key** inside a TypedDict declaring `class`: it brings back the real-field-wins rule REF-121 deleted, for one kind of struct.
-- **Refuse `class` only**, other keys reachable where their spelling is: a file and a whole JSON value reach `Content-Type`, a flag only where its path spells it, so each odd spelling becomes a cell against the suffix and dot grammar.
+- The member winning over the class key inside a TypedDict declaring `class`: a real-field-wins rule for one kind of struct.
+- Refusing `class` only, other keys reachable where their spelling is: a file and a whole JSON value reach `Content-Type`, a flag only where its path spells it, so each odd spelling becomes a cell against the suffix and dot grammar.
   Hydra and jsonargparse reserve their key everywhere.
 
 ## An absent key stays absent
@@ -62,18 +62,18 @@ A dict met again inside itself counts as held, for the dump to refuse by itself.
 
 A dict carries no class, so in a union of two TypedDicts both holding a value, `dump()` writes the class key of the first: it reads back as an equal dict.
 
-Rejected: **dropping an undeclared key**, pydantic's and msgspec's reading, which lets a typo in a file go unnoticed; **keeping it untyped**, cattrs' default, which would also need a flag for a name nothing declares.
+Rejected: dropping an undeclared key, pydantic's and msgspec's reading, which lets a typo in a file go unnoticed; keeping it untyped, cattrs' default, which would also need a flag for a name nothing declares.
 
 ## A class key names the TypedDict itself
 
 A class key at a node a TypedDict types names that TypedDict, or nothing (`_types._tagged_struct`): TypedDict inheritance is structural, `class Sub(Base)` having `(Sub, dict, object)` as its MRO, and `issubclass` refuses to test one.
 So `{class: pkg.Sub, …}` at a `Base` field is refused, a TypedDict never demands a class key, and every value round-trips.
 The refusal says why (`TypeCoercionError.tag_names_another_than_the_typeddict`), since `Sub(Base)` reads as a subclass to whoever wrote it: "not a subclass of Base" would contradict the source.
-In a union, the class key selects the TypedDict variant it names, and naming a subclass of a dataclass variant beside one builds that subclass, where `issubclass` once raised a raw `TypeError`.
+In a union, the class key selects the TypedDict variant it names, and naming a subclass of a dataclass variant beside one builds that subclass.
 
-Rejected: **a TypedDict extending the declared one** builds its keys: a dict carries no class, so `dump()` could not write the class key back, and the undeclared keys would make the value one the field does not hold.
+Rejected: a TypedDict extending the declared one building its keys: a dict carries no class, so `dump()` could not write the class key back, and the undeclared keys would make the value one the field does not hold.
 
-## Not read yet
+## Every TypedDict reads closed
 
-PEP 728's `extra_items=X` is not read: such a TypedDict refuses an undeclared key as any other does, which never breaks its annotation (FEAT-72).
+PEP 728's `extra_items=X` is not read: such a TypedDict refuses an undeclared key as any other does, which never breaks its annotation.
 `closed=True` is the reading every TypedDict has here.

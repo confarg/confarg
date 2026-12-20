@@ -3,14 +3,11 @@
 
 """Apply and strip ``cli_prefix`` at the two adapter boundaries.
 
-The prefix is a naming convention, not a parsing mode: it is added to every
-``FlagSpec.name`` when flags are registered and removed again where registration,
-completion and the argv check read argv and the parse result back.  The adapters' CLI
-channel is written by vanilla's loop, which strips the prefix itself
-(:func:`~confarg._parse_cli._strip_cli_prefix`), skipping the host's flags outside it.
-
-The strippers here are **lenient** the same way: a flag outside the prefix belongs to the
-host framework, not to a user typo, so it is skipped rather than reported as unknown.
+The prefix is a naming convention, not a parsing mode: it is added to every ``FlagSpec.name``
+when flags are registered, and removed where registration, completion and the argv check read
+argv and the parse result back. The adapters' CLI channel is written by vanilla's loop, which
+strips the prefix itself (:func:`~confarg._parse_cli._strip_cli_prefix`). Like it, the
+strippers here skip a flag outside the prefix: it is the host's, not a typo.
 
 Dev Notes:
     docs-dev/architecture/cli-parsing/cli-prefix.md#cli_prefix
@@ -28,32 +25,20 @@ if TYPE_CHECKING:
 
 from confarg.exceptions import ConfargError
 
-#: Name under which ``populate_*`` records the prefix it registered with, so
-#: ``merge_*`` can recover it instead of making the caller repeat it.
-#:
-#: It is stored on whatever survives into the merge step, which differs per
-#: framework: argparse gets no reference to the parser, so it rides on the
-#: Namespace (via ``set_defaults``); click commands get their ``params`` copied
-#: onto other commands, so it rides on the options themselves; cyclopts hands the
-#: App straight back, so it lives in that adapter's own ``_app_meta`` entry.
-#: Set only when a prefix is in use, keeping the default case unchanged.
+#: Name under which ``populate_*`` records the prefix it registered with, so ``merge_*``
+#: recovers it. It is stored on what reaches the merge step: the argparse Namespace (through
+#: ``set_defaults``), the click and typer options, whose ``params`` get copied onto other
+#: commands, and the cyclopts adapter's ``_app_meta`` entry. Set only when a prefix is in use.
 PREFIX_ATTR = "__confarg_cli_prefix__"
 
 
 def resolve_prefix(registered: str | None, given: str | None) -> str:
-    """Reconcile the prefix recorded at registration with the one passed to ``merge_*``.
+    """Return the prefix to strip with, ``""`` for none: the registered one, reconciled with *given*.
 
-    *given* of ``None`` means "not passed": the recorded prefix is reused, which is
-    what makes repeating it at merge time optional.  Passing one that disagrees with
-    what was registered is an error rather than a silent mismatch -- the flags would
-    simply never be found, and the fields would come back missing.
-
-    Args:
-        registered: The prefix recorded by ``populate_*``, or ``None`` if none was.
-        given: The prefix passed to ``merge_*`` / ``from_*``, or ``None`` if omitted.
-
-    Returns:
-        The prefix to strip with; ``""`` when there is none.
+    *registered* is ``None`` when ``populate_*`` recorded none, and *given* when the caller of
+    ``merge_*`` passed none, which reuses the recorded one. A *given* prefix that differs from
+    the registered one is refused: the flags would never be found, and the fields would come
+    back missing.
 
     Raises:
         ConfargError: If *given* and *registered* are both set and differ.
@@ -83,10 +68,9 @@ def in_prefix(name: str, cli_prefix: str) -> str:
 def apply_prefix(specs: list[FlagSpec], cli_prefix: str) -> list[FlagSpec]:
     """Return *specs* renamed into the *cli_prefix* namespace.
 
-    A spec with an empty name is the scalar root (``--<prefix> VALUE``): it becomes
-    the bare prefix flag.  Without a prefix it has no spelling at all, so it is
-    dropped -- vanilla has none either (its loop reads the root's value only after the
-    bare ``--<prefix>`` token).
+    A spec with an empty name is the scalar root (``--<prefix> VALUE``): it becomes the bare
+    prefix flag. Without a prefix it has no spelling, as in vanilla, whose loop reads the
+    root's value only after the bare ``--<prefix>`` token, so it is dropped.
     """
     if not cli_prefix:
         return [spec for spec in specs if spec.name]
@@ -96,8 +80,7 @@ def apply_prefix(specs: list[FlagSpec], cli_prefix: str) -> list[FlagSpec]:
 def strip_flat_prefix(flat: dict[str, Any], cli_prefix: str) -> dict[str, Any]:
     """Return *flat* with *cli_prefix* removed from its keys, dropping foreign entries.
 
-    The bare prefix key becomes ``""``, the empty path of the scalar root.  Keys
-    outside the namespace are the host framework's own parameters and are dropped.
+    The bare prefix key becomes ``""``, the empty path of the scalar root.
     """
     # Imported here: a module-level import would create a load-time import cycle.
     from confarg._parse_cli import _in_cli_prefix  # noqa: PLC0415
@@ -114,13 +97,10 @@ def strip_flat_prefix(flat: dict[str, Any], cli_prefix: str) -> dict[str, Any]:
 def strip_argv_prefix(argv: Sequence[str], cli_prefix: str) -> list[str]:
     """Return *argv* with *cli_prefix* removed from its flags, dropping foreign tokens.
 
-    ``--k=v`` is normalized first, so both spellings strip alike.  A flag outside the
-    namespace is dropped **together with its value tokens**, which keeps the
-    left-to-right order of what remains, which the argv scans of registration and
-    completion read.
-
-    The bare ``--<prefix>`` is dropped too: a scalar root's flag carries no config file
-    and names no path below the root.
+    ``--k=v`` is normalized first, so both spellings strip alike. A flag outside the namespace
+    is dropped with its value tokens, so what remains keeps its order, which the argv scans of
+    registration and completion read. The bare ``--<prefix>`` is dropped too: a scalar root's
+    flag carries no config file and names no path below the root.
     """
     # Imported here: a module-level import would create a load-time import cycle.
     from confarg._parse_cli import _strip_argv_prefix  # noqa: PLC0415

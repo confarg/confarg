@@ -17,75 +17,74 @@ inferred: true  # design discussed with the maintainer, no code written
 
 Two things that look separate and are not:
 
-1. `${env.APP_ENV}` in any expression — the process environment readable by name, rather than only as a *source* of field values gated by `env_prefix`;
+1. `${env.APP_ENV}` in any expression — the process environment readable by name, rather than only as a source of field values gated by `env_prefix`;
 2. `__include__: configs/${env.APP_ENV}.yaml` — an include path that selects a file per deployment.
 
-(2) is the request; (1) is what makes it sound, and it is worth having on its own.
+(2) is the request; (1) makes it sound, and is worth having on its own.
 
 ## Why an include path cannot carry an ordinary expression
 
-Includes are resolved in `_files._resolve_dict` while a file is being *loaded*, which is step 2 of `_pipeline._merge_sources`; expressions are resolved after step 3, against the merged document ([01](../../architecture/pipeline/stages.md#the-pipeline)).
+Includes are resolved in `_files._resolve_dict` while a file is loaded, in `_pipeline._lower_layers`; expressions are resolved after the merge, against the merged document ([01](../../architecture/pipeline/stages.md#the-pipeline)).
 A document cannot choose its own inputs: the content depends on the include, and the include would depend on the content.
 
-So an include path can only reference something known *before any file is read*.
-Several namespaces qualify mechanically — `_merge_sources` has `cli_data` in its signature and parses the environment into `env_data` at step 1, both before `_load_subpath_files` at step 2 — but only one qualifies *semantically*:
+So an include path can only reference something known before any file is read.
+Argv and the environment both are, but only one qualifies semantically:
 
 > `${x}` must mean the same thing wherever it is written.
 
 A selector drawn from CLI or file values would be resolved at load time and then merged again, so a later source overriding it leaves the document saying `prod` while `staging.yaml` is what was actually loaded — silently.
 The process environment has no such skew: it is fixed for the life of the process, so `${env.APP_ENV}` in an include path and in an ordinary value denote the same value.
-That is the entire argument for the restriction, and the reason the namespace comes first and the include path second.
+This is why the namespace comes first and the include path second.
 
 Only the path may carry an expression, and a reference to anything but the namespace there is an error naming the restriction — never a silent miss.
 
 ## Shape
 
-**The values come from the `env` mapping the pipeline already threads**, which defaults to `os.environ` (`_api.py:107`) and is a parameter of `merge()`, `load()` and all five adapters' context helpers.
+The values come from the `env` mapping the pipeline already threads, which defaults to `os.environ` and is a parameter of `merge()`, `load()` and all five adapters' context helpers.
 Never read `os.environ` inside the engine: the mapping is what makes this testable, and it is what lets an application pass a filtered environment ([09](../../architecture/invariants.md#delegate-to-the-canonical-function)).
 
-**Nothing is materialized.**
+Nothing is materialized.
 Do not inject the environment as a node into the merged dict.
 If it were data, `merge()` would carry every variable and `dump_file(merge(...))` would write the whole environment to disk, secrets included.
 Resolve it lazily instead — the engine takes the mapping as a namespace — so only referenced names are read, and a dumped merged config keeps `${env.X}` verbatim and stays portable across environments.
-This is where `env` differs from `locals` ([08](../../architecture/locals.md)): a local *is* data in the document and is stripped at `build()`; `env` is not data and never enters.
+This is where `env` differs from `locals` ([08](../../architecture/locals.md)): a local is data in the document and is stripped at `build()`; `env` is not data and never enters.
 
-**The name is reserved and derived from the target**, exactly as the locals namespace is: `env` unless the target owns a real `env` field, in which case `_env`; a target owning both has no namespace; writing both spellings is an error.
+The name is reserved and derived from the target, exactly as the locals namespace is: `env` unless the target owns a real `env` field, in which case `_env`; a target owning both has no namespace; writing both spellings is an error.
 Same predicate, same helper shape ([08](../../architecture/locals.md#derived-name), `_segment_names_real_field`).
 
 ## Two exemptions, both static
 
-The whole implementation turns on these, and both are one-liners *because the name is fixed*:
+The whole implementation turns on these, and both are one-liners because the name is fixed:
 
 - `_collect_names` must not emit `env.X` as a dependency edge.
   There is no such node in the document, so the Kahn sort would fail looking for it ([07](../../architecture/expressions/resolution.md#resolution-algorithm)).
 - `_Prefixer.visit_Name` must leave `env` alone, beside `_ROOT_ANCHOR`, or a mounted fragment's `${env.X}` becomes `${sub.env.X}` ([07](../../architecture/expressions/reference-anchoring.md#reference-anchoring), [09](../../architecture/invariants.md#fragile-couplings)).
 
 This is the same mechanism [FEAT-21](FEAT-21-app-supplied-expression-functions.md) weighs for application-supplied functions.
-There a call's position already keeps prefixing correct (BUG-120); `${env.X}` is no call, so here a fixed name is what keeps it correct.
+There a call's position keeps prefixing correct (BUG-120); `${env.X}` is no call, so here a fixed name keeps it correct.
 
-**The exemption now exists**: relative references gave `_Prefixer.visit_Name` and `_AnchorResolver` a `_anchor_dot_count(node.id) is not None` test (the `_SAFE_FUNCTIONS` test once beside it is gone: a function is told apart by its call position, BUG-120) ([07](../../architecture/expressions/reference-anchoring.md#implementation-constraints)).
-Reuse that shape rather than adding a second special case, and note that `_collect_names` needs the matching skip so the Kahn sort does not look for a node that is not in the document.
+`_Prefixer.visit_Name` and `_AnchorResolver` already exempt a relative reference with a `_anchor_dot_count(node.id) is not None` test ([07](../../architecture/expressions/reference-anchoring.md#implementation-constraints)): reuse that shape rather than adding a second special case.
 
 ## Plumbing for the include path
 
-The namespace has to reach file loading, which currently takes paths and nothing else:
+The namespace has to reach file loading, which takes paths and nothing else:
 
-`_merge_sources` → `_load_subpath_files` → `_load_file` → `_load_raw` → `_resolve_node` → `_resolve_dict`, where the path string is evaluated before `_load_includes`.
-`_load_cli_config` (`_pipeline.py:64`) reaches `_load_file` too.
+`_merge_sources` → `_lower_layers` → `_load_subpath_files` → `_load_file` → `_load_raw` → `_resolve_node` → `_resolve_dict`, where the path string is evaluated before `_load_includes`.
+`_lower_layers` also loads argv's `--config.<subpath>` files through `_load_mount`.
 
-One more caller is easy to miss: `_tags.py:52` pre-loads `--config` files straight from argv to discover class keys before flag registration.
-It suppresses every exception, so an unresolved include would degrade rather than crash — but the tag pre-scan would stop seeing an environment-selected file, and `--help` would list different flags.
+One more caller is easy to miss: `_tags._partial_config_from_argv` pre-loads `--config` files straight from argv to discover class keys before flag registration.
+It ignores every failure, so an unresolved include would degrade rather than crash — but the tag pre-scan would stop seeing an environment-selected file, and `--help` would list different flags.
 It must be given the same mapping.
 
 ## Open, to settle before implementing
 
-- **`env_prefix` is `None` by default, deliberately**: environment variables are not a source unless the application opts in, because a shared environment is not a safe place to take field values from.
+- `env_prefix` is `None` by default, deliberately: environment variables are not a source unless the application opts in, because a shared environment is not a safe place to take field values from.
   A namespace that reads arbitrary names sidesteps that, and hands whoever writes a config file the ability to lift `${env.AWS_SECRET_ACCESS_KEY}` into a field that is then logged or dumped.
   Reading only the passed mapping mitigates it (an application can filter); gating the namespace on `env_prefix is not None`, or requiring the prefix, are the stricter answers.
-  This is the decision that should gate the whole ticket.
-- **A missing variable** must raise, naming it.
+  This decision gates the whole ticket.
+- A missing variable must raise, naming it.
   Whether there is a spelling for a default is the real usability question for `configs/${env.APP_ENV}.yaml`: OmegaConf has `${oc.env:VAR,default}`; here the candidates are whitelisting a `get` on the namespace (`_SAFE_METHODS` holds string methods only today) or leaving it to the conditional, which lacks a membership test.
-- **Types.**
+- Types.
   Environment values are strings, so `${env.PORT + 1}` concatenates; `${int(env.PORT)}` already works.
   Locals avoided this by requiring a self-describing format, which `env` cannot have — document it rather than fix it.
 

@@ -628,8 +628,7 @@ class TestCastDict:
     def test_cast_not_held_by_a_fixed_tuple_field_is_refused_alike(self, tmp_toml) -> None:
         """A pin naming a type the field does not hold is refused, defaulted or not (BUG-210).
 
-        The defaulted side once read the pin as an index patch and built the default
-        silently; both sides now refuse it the same way.
+        The defaulted side does not read the pin as an index patch: both sides refuse it alike.
         """
         WithDefault = make_target("u", tuple[int, int], default=(0, 0))
         WithoutDefault = make_target("u", tuple[int, int])
@@ -1217,7 +1216,7 @@ class TestALiteralMemberIsWhatPep586Allows:
         assert confarg.load(WithBytesLiteral, argv=[], env={}).x == b"ab"
 
     def test_a_bytes_member_is_spelled_by_no_token(self) -> None:
-        """The bytes member is skipped: the token its ``str()`` spells no longer matches it."""
+        """The bytes member is skipped: the token its ``str()`` spells does not match it."""
         WithBytesMember = make_target("x", Literal[b"ab", "cd"], default="cd")
         with pytest.raises(TypeCoercionError, match=re.escape("to Literal['cd'] at 'x'")):
             confarg.load(WithBytesMember, argv=["--x", "b'ab'"], env={})

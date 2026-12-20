@@ -31,35 +31,35 @@ class TestMerge:
     """merge() returns the raw merged dict without resolving expressions or constructing."""
 
     def test_returns_dict(self) -> None:
-        """Test that merge() returns a plain dict."""
+        """merge() returns a plain dict."""
         result = confarg.merge(WithDefaults, argv=[], env={})
         assert isinstance(result, dict)
 
     def test_cli_values_present(self) -> None:
-        """Test that CLI values are present in the merged dict."""
+        """CLI values are present in the merged dict."""
         result = confarg.merge(WithDefaults, argv=["--name", "hello"], env={})
         assert result["name"] == "hello"
 
     def test_env_values_present(self) -> None:
-        """Test that env var values are present in the merged dict."""
+        """Env var values are present in the merged dict."""
         result = confarg.merge(WithDefaults, argv=[], env={"MYAPP_NAME": "fromenv"}, env_prefix="MYAPP_")
         assert result["name"] == "fromenv"
 
     def test_file_values_present(self, tmp_yaml) -> None:
-        """Test that config file values are present in the merged dict."""
+        """Config file values are present in the merged dict."""
         path = tmp_yaml("name: fromfile\n")
         result = confarg.merge(WithDefaults, argv=[], env={}, files=[path])
         assert result["name"] == "fromfile"
 
     def test_expressions_preserved(self, tmp_yaml) -> None:
-        """Test that ${...} expressions are preserved without evaluation by merge()."""
+        """${...} expressions are preserved without evaluation by merge()."""
         # merge() must not evaluate ${...} — the raw expression string is kept
         path = tmp_yaml("name: hello\ncount: 42\nrate: 1.0\nverbose: false\nother: '${name}'\n")
         result = confarg.merge(WithDefaults, argv=[], env={}, files=[path])
         assert result["other"] == "${name}"
 
     def test_merge_priority(self, tmp_yaml) -> None:
-        """Test that CLI > env > file priority is respected in merge()."""
+        """CLI > env > file priority is respected in merge()."""
         path = tmp_yaml("name: fromfile\n")
         result = confarg.merge(
             WithDefaults,
@@ -70,12 +70,12 @@ class TestMerge:
         assert result["name"] == "fromcli"
 
     def test_merge_is_equivalent_to_load_merge_step(self, tmp_yaml) -> None:
-        """Test that merge() is equivalent to the internal merge step in load()."""
+        """merge() is equivalent to the internal merge step in load()."""
         path = tmp_yaml("name: fromfile\n")
         merged = confarg.merge(WithDefaults, argv=["--count", "7"], env={}, files=[path])
         instance = confarg.load(WithDefaults, argv=["--count", "7"], env={}, files=[path])
         assert merged["name"] == instance.name
-        assert merged["count"] == instance.count  # CLI int now pre-coerced
+        assert merged["count"] == instance.count  # the CLI int is pre-coerced
 
 
 # ---------------------------------------------------------------------------
@@ -87,14 +87,14 @@ class TestBuild:
     """build() resolves expressions and constructs an instance from a plain dict."""
 
     def test_constructs_instance(self) -> None:
-        """Test that build() constructs a dataclass instance from a dict."""
+        """build() constructs a dataclass instance from a dict."""
         data = {"name": "hi", "count": 3, "rate": 1.5, "verbose": False}
         result = confarg.build(WithDefaults, data)
         assert isinstance(result, WithDefaults)
         assert result.name == "hi"
 
     def test_resolves_expressions_by_default(self) -> None:
-        """Test that build() resolves ${...} expressions."""
+        """build() resolves ${...} expressions."""
 
         @dataclass
         class TwoStrings:
@@ -106,7 +106,7 @@ class TestBuild:
         assert result.derived == "hello_suffix"
 
     def test_nested_dataclass(self) -> None:
-        """Test that build() constructs nested dataclasses correctly."""
+        """build() constructs nested dataclasses correctly."""
         data = {
             "db": {"host": "localhost", "port": 5432, "name": "mydb"},
             "cache": {"enabled": True, "ttl": 60},
@@ -142,7 +142,7 @@ class TestStructNodeReference:
     """A ${...} reference to a whole struct node copies its value, never its identity."""
 
     def test_builds_an_equal_but_separate_object(self) -> None:
-        """Test that two fields referencing one node get two distinct instances."""
+        """Two fields referencing one node get two distinct instances."""
         data = {
             "database": {"host": "localhost", "port": 5432},
             "service": {"database": "${database}"},
@@ -156,7 +156,7 @@ class TestStructNodeReference:
         assert config.service.database is not config.database
 
     def test_overriding_part_of_a_referenced_node(self) -> None:
-        """Test that a referenced node is a starting point, not a verbatim copy."""
+        """A referenced node is a starting point, not a verbatim copy."""
         data = {
             "database": {"host": "localhost", "port": 5432},
             "service": {"database": {"host": "${database.host}", "port": 5433}},
@@ -168,7 +168,7 @@ class TestStructNodeReference:
         assert config.database.port == 5432
 
     def test_class_key_travels_with_the_referenced_node(self) -> None:
-        """Test that a referenced struct carries its class tag to the referencing site."""
+        """A referenced struct carries its class tag to the referencing site."""
         data = {
             "database": {"class": f"{__name__}._Database", "host": "localhost", "port": 5432},
             "service": {"database": "${database}"},
@@ -179,7 +179,7 @@ class TestStructNodeReference:
         assert config.service.database is not config.database
 
     def test_referencing_a_struct_into_a_leaf_field_is_an_error(self) -> None:
-        """Test that the referencing field's declared type governs what is built."""
+        """The referencing field's declared type governs what is built."""
 
         @dataclass
         class WantsAnInt:
@@ -203,7 +203,7 @@ class TestTwoStepEquivalence:
     """merge() + build() must produce the same result as load()."""
 
     def test_flat(self) -> None:
-        """Test that merge() + build() equals load() for flat dataclasses."""
+        """merge() + build() equals load() for flat dataclasses."""
         args = ["--name", "x", "--count", "5", "--rate", "2.0", "--verbose", "true"]
         via_load = confarg.load(WithDefaults, argv=args, env={})
         via_two_step = confarg.build(WithDefaults, confarg.merge(WithDefaults, argv=args, env={}))
@@ -211,7 +211,7 @@ class TestTwoStepEquivalence:
         assert via_load.count == via_two_step.count
 
     def test_with_expression(self, tmp_yaml) -> None:
-        """Test that merge() + build() equals load() when expressions are involved."""
+        """merge() + build() equals load() when expressions are involved."""
 
         @dataclass
         class TwoStrings:
@@ -240,7 +240,7 @@ class TestDumpRaw:
 
     @pytest.mark.skipif(not _YAML_AVAILABLE, reason="pyyaml not installed")
     def test_dump_file_yaml(self, tmp_path) -> None:
-        """Test that dump_file() writes a valid YAML file preserving expressions."""
+        """dump_file() writes a valid YAML file preserving expressions."""
         data = {"name": "hello", "count": "${name}"}
         path = tmp_path / "out.yaml"
         confarg.dump_file(data, path)
@@ -251,7 +251,7 @@ class TestDumpRaw:
 
     @pytest.mark.skipif(not _YAML_AVAILABLE, reason="pyyaml not installed")
     def test_raw_expressions_survive_file_round_trip(self, tmp_path, tmp_yaml) -> None:
-        """Test that raw ${...} expressions survive a merge → dump_file round-trip."""
+        """Raw ${...} expressions survive a merge → dump_file round-trip."""
         src = tmp_yaml("name: base\ncount: '${name}'\nrate: 1.0\nverbose: false\n")
         raw = confarg.merge(WithDefaults, argv=[], env={}, files=[src])
         out = tmp_path / "snapshot.yaml"
@@ -269,7 +269,7 @@ class TestPostInitIsolation:
     """Demonstrates that merge() captures the input before __post_init__ can mutate."""
 
     def test_postinit_does_not_affect_raw_dict(self) -> None:
-        """Test that merge() captures input before __post_init__ can mutate the instance."""
+        """merge() captures input before __post_init__ can mutate the instance."""
 
         @dataclass
         class Uppercased:
@@ -332,7 +332,7 @@ class TestAPatchOverAnExpression:
         ],
     )
     def test_a_flag_patches_the_resolved_value(self, tmp_yaml, argv: list[str], attr: str, expected: object) -> None:
-        """The patch replaced the expression, the rest of its value lost."""
+        """A flag patches the value the expression resolves to, keeping the rest of it."""
         cfg = tmp_yaml(_EXPR_BASES)
         assert getattr(confarg.load(_ExprBases, argv=["--config", str(cfg), *argv], env={}), attr) == expected
 

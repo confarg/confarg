@@ -282,7 +282,7 @@ def _resolve_options(caller: str, opts: Mapping[str, Any]) -> _Options:
 
     ``argv`` and ``env`` are read from :mod:`sys` and :mod:`os` here, at call time. A key
     :class:`MergeOptions` does not declare raises the :class:`TypeError` Python raises for
-    an unexpected keyword argument, since a ``**opts`` signature no longer does.
+    an unexpected keyword argument, which a ``**opts`` signature does not raise itself.
 
     Dev Notes:
         docs-dev/architecture/pipeline/api-seams.md#one-option-set

@@ -13,7 +13,7 @@ severity: trivial
 Helpers, branches and parameters kept alive by a single caller that a later refactor made redundant.
 Worth one deliberate pass with coverage data rather than opportunistic deletions.
 
-**"One caller" turned out not to be the signal.**
+"One caller" is not the signal.
 202 of the 390 private functions in `src/` are referenced once, and sampling them — `_construct_namedtuple`, `_specs_for_field`, `_resolve_fn_spec` — shows deliberate decomposition of long functions and dispatch-table entries, not dead weight.
 Inlining them would make the code worse.
 Score candidates by reachability instead, which is what the audit of 2026-09-24 did.

@@ -5,10 +5,10 @@ A review (REF-9) asked whether one name, such as `cli`, should replace them all.
 
 The framework's own vocabulary wins.
 Each name is the one its framework's documentation uses, so a reader who has the framework open recognises the argument at the call site.
-Precedents were not surveyed for this decision (*(inferred)* from the adapters' own naming).
+Precedents were not surveyed for this decision (inferred from the adapters' own naming).
 
 The cost is that the five spellings differ, so a helper that is generic over the adapters must take the argument by position, not by name.
-Nothing in the library does that today, and the parity tests call every adapter through the same `loader` fixtures, so the difference does not reach users.
+Nothing in the library does that, and the parity tests call every adapter through the same `loader` fixtures, so the difference does not reach users.
 
 Rejected: a single `cli` name.
 It would make the signatures uniform, but every adapter call site would change, and `cli` is less informative than `ctx` or `app` to a reader who knows the framework.

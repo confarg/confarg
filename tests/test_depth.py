@@ -142,7 +142,7 @@ class TestDocument:
 
     @pytest.mark.parametrize("suffix", [".json", ".yaml", ".toml"])
     def test_a_file_past_the_bound_is_refused(self, tmp_path: Path, suffix: str) -> None:
-        """A leaf 65 levels down is refused naming the file and the depth; it was a raw RecursionError past 245."""
+        """A leaf 65 levels down is refused naming the file and the depth, never as a raw RecursionError."""
         path = _write(tmp_path / f"c{suffix}", {"d": chain(PAST)})
         with pytest.raises(InvalidConfigFileError, match=TOO_DEEP) as info:
             confarg.load(Config, argv=[], env={}, files=[path])
@@ -254,7 +254,7 @@ class TestEnvironment:
                 confarg.load(Config, argv=[], env=env, env_prefix="APP_")
 
     def test_a_very_long_variable_is_refused_before_it_is_typed(self) -> None:
-        """The type walk recurses once per segment, so the path is refused before it; it was a raw RecursionError."""
+        """The type walk recurses once per segment, so the path is refused before it, not with a raw RecursionError."""
         env = {"APP_D" + "__A" * 600: "1"}
         with pytest.raises(ConfargError, match=TOO_DEEP):
             confarg.load(Config, argv=[], env=env, env_prefix="APP_")
@@ -361,7 +361,7 @@ class TestCycles:
         assert "'d.x' holds 'd'" in str(info.value)
 
     def test_a_calls_value_that_holds_itself_is_refused(self) -> None:
-        """A ``list[Any]`` took it as it is; it is refused as a caller's own data is (BUG-297)."""
+        """A ``list[Any]`` does not take it as it is: it is refused as a caller's own data is (BUG-297)."""
         with pytest.raises(ConfargError, match="contains itself") as info:
             confarg.build(Config, {"items": {"call": f"{__name__}.list_holding_itself"}})
         assert "'items[0]' holds 'items'" in str(info.value)
@@ -517,7 +517,8 @@ def steps_to_merge(n: int, channel: str) -> int:
 class TestWalkCost:
     """A path forking at a union on every level costs steps polynomial in its depth, not one walk per branch.
 
-    The walk kept every branch with its history, 2^depth of them: 14 levels took a second, 30 hours.
+    Keeping every branch with its history makes 2^depth of them: 14 levels take a second and 30
+    levels take hours.
     """
 
     @pytest.mark.parametrize("channel", ["flag", "variable"])

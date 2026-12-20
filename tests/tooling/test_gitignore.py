@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""Tests that ``.gitignore`` hides no file the user documentation is built from."""
+"""``.gitignore`` hides no file the user documentation is built from."""
 
 from __future__ import annotations
 

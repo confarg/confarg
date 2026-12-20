@@ -4,10 +4,9 @@
 """Typer adapter: populate commands from dataclass types and construct them back."""
 
 try:
-    # Availability check; typer is an optional dependency.  The private names are
-    # checked here rather than only where they are used, so a typer too old to type its
-    # options through pydantic fails with this message instead of a bare ImportError on a
-    # private module (docs-dev/architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam).
+    # typer is optional. The private names are imported here too, so a typer too old to type
+    # its options through pydantic fails with this message, not an ImportError on a private
+    # module (docs-dev/architecture/cli-adapters/clicklike-seam.md#the-clicklike-seam).
     import typer as _typer  # noqa: F401
     from typer._coercion import resolve_type_descriptor  # noqa: F401
     from typer.core import TyperOption  # noqa: F401

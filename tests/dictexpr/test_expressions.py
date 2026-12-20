@@ -661,7 +661,7 @@ class TestLoadWithExpressions:
     """End-to-end via load() from TOML, YAML, env, CLI."""
 
     def test_toml_expression(self, tmp_toml) -> None:
-        """Test that ${...} expressions in a TOML file are resolved end-to-end."""
+        """${...} expressions in a TOML file are resolved end-to-end."""
         path = tmp_toml("""\
             [db]
             host = "localhost"
@@ -672,7 +672,7 @@ class TestLoadWithExpressions:
         assert result.db.url == "jdbc://localhost:5432/mydb"
 
     def test_yaml_expression(self, tmp_yaml) -> None:
-        """Test that ${...} expressions in a YAML file are resolved end-to-end."""
+        """${...} expressions in a YAML file are resolved end-to-end."""
         path = tmp_yaml("""\
             db:
               host: localhost
@@ -1004,7 +1004,7 @@ class TestExpressionEdgeCases:
         assert resolved["b"] == 42
 
     def test_no_expressions_returns_same_object(self) -> None:
-        """Invariant: resolve_expressions returns the *same* dict object (not a copy).
+        """Invariant: resolve_expressions returns the same dict object (not a copy).
 
         When there are no ${...} expressions present, the early-exit path returns
         data unchanged — callers must not rely on always receiving a fresh copy.
@@ -1102,14 +1102,14 @@ class TestExpressionEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# Bug-fix regression tests
+# Expression engine edge cases
 # ---------------------------------------------------------------------------
 
 
 class TestExpressionBugFixes:
-    """Regression tests for bugs fixed in the expression engine."""
+    """Edge cases of the expression engine."""
 
-    # Bug: _scan_expressions skipped list values entirely
+    # _scan_expressions reads list values
     def test_expression_inside_list_is_resolved(self) -> None:
         """Expressions inside list elements are resolved end-to-end."""
         data = {"host": "localhost", "endpoints": ["${host}:8080", "static"]}
@@ -2205,8 +2205,8 @@ class TestAMissOffAValueNoPathNames:
 class TestAnEvaluationFailureNamesItsExpression:
     """Every failure evaluation raises quotes the expression that failed (BUG-135).
 
-    An operator and a call used to raise Python's bare text, while a unary operator and a
-    comparison named the expression: one wrapper, ``_eval_expr``, now words them all.
+    One wrapper, ``_eval_expr``, words them all: an operator, a call, a unary operator and a
+    comparison.
     """
 
     @pytest.mark.parametrize(
@@ -2251,9 +2251,8 @@ class TestAnEvaluationFailureNamesItsExpression:
 class TestARefusalNamesItsExpression:
     """Every refusal quotes the expression it refuses, as a runtime failure does (BUG-143).
 
-    Only a body that did not parse used to quote anything, and then its bare body: a
-    disallowed construct or call named the construct alone, and so did a method off a value
-    that is no string.
+    A disallowed construct or call, and a method off a value that is no string, quote the whole
+    expression, as a body that does not parse does.
     """
 
     @pytest.mark.parametrize(
@@ -2358,7 +2357,7 @@ class TestABodyNestedPastTheBoundDoesNotParse:
 
     Python's parser accepts a few hundred levels, but every walker after it recurses in Python
     (reference collection, the transformers, ``copy.deepcopy``, ``ast.unparse``, the
-    evaluator), so such a body reached ``resolve()`` and a mounting ``merge()`` as a raw
+    evaluator), so such a body would reach ``resolve()`` and a mounting ``merge()`` as a raw
     ``RecursionError``.
     """
 
@@ -2562,8 +2561,8 @@ class TestKeyReadsAPosition:
 class TestAComputedValueIsBounded:
     """Every value an expression computes is bounded, and so is their total (BUG-146).
 
-    A value a few characters long could stall the host: ``${10 ** 10 ** 7}`` took 17 s, and
-    ``'ab' * 10 ** 8`` allocated 200 MB. A result too large is refused before it is computed
+    A value a few characters long can stall the host: unbounded, ``${10 ** 10 ** 7}`` takes
+    17 s and ``'ab' * 10 ** 8`` allocates 200 MB. A result too large is refused before it is computed
     wherever computing it is the cost, and measured once computed everywhere else.
     """
 
@@ -2680,7 +2679,7 @@ class TestResolutionScalesLinearly:
         Calls are counted, not timed, so a loaded machine or ``--cov`` does not fail it (REF-119).
 
         Each reference's path crosses the dict holding all of them, which a scan of every key
-        made quadratic: the ratio was about 47; linear, it is about 8.
+        would make quadratic, a ratio of about 47; linear, it is about 8.
         """
         ratio = self._build_calls(3200) / self._build_calls(400)
         assert ratio < 20, f"3200 references took {ratio:.0f} times as many calls as 400"

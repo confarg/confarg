@@ -18,11 +18,11 @@ if TYPE_CHECKING:
     from confarg.exceptions import FieldPath
 
 #: The most levels a configuration nests, counted from its root: half of where the costliest
-#: walker, construction of a recursive struct, gave up on an empty stack (BUG-248).
+#: walker, construction of a recursive struct, gave up on an empty stack.
 MAX_DEPTH: Final = 64
 
 #: The most positions one configuration copies: at about 45 microseconds and 130 bytes a position through
-#: ``load()``, the worst a few hundred bytes can ask stays near 4.5 s and 13 MB (BUG-259).
+#: ``load()``, the worst a few hundred bytes can ask stays near 4.5 s and 13 MB.
 MAX_COPIED: Final = 100_000
 
 
@@ -165,7 +165,7 @@ def _shape(value: Any, at: Sequence[str | int] = (), allowance: int | None = Non
             if not copying:
                 shape.copy(below[key], path, allowance)
             if met_at >= len(path):
-                continue  # walked already, at this depth or deeper: nothing below it can be deeper now
+                continue  # walked already, at this depth or deeper: nothing below it can be deeper
             copying = True  # walked again for its depth alone: what it holds was counted with it
         deepest[key] = len(path)
         open_at[key] = path

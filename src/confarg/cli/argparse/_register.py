@@ -32,10 +32,9 @@ from confarg.exceptions import ConfargError
 class _ExpressionTolerantChoices(list):
     """An argparse ``choices`` list that also admits unresolved ``${...}`` tokens.
 
-    argparse gates a value with ``value not in action.choices`` and renders help
-    by iterating the same object, so overriding ``__contains__`` widens the
-    accepted domain while keeping the native ``{a,b}`` metavar and the native
-    ``invalid choice`` error for real values.  ``build()`` validates the resolved
+    argparse gates a value with ``value not in action.choices`` and renders help by iterating
+    the same object, so overriding ``__contains__`` widens what is accepted while keeping the
+    native ``{a,b}`` metavar and ``invalid choice`` error. ``build()`` validates the resolved
     expression.
 
     Dev Notes:
@@ -65,11 +64,7 @@ class _RefusingBareAction(argparse._StoreAction):
         values: str | Sequence[Any] | None,
         option_string: str | None = None,
     ) -> None:
-        """Store *values*.
-
-        Raises:
-            ConfargError: If the occurrence carries no value.
-        """
+        """Store *values*, raising :class:`~confarg.exceptions.ConfargError` if the occurrence carries none."""
         if not values:
             raise ConfargError(self.bare_error)
         super().__call__(parser, namespace, values, option_string)
@@ -80,8 +75,10 @@ def _nargs(spec: FlagSpec) -> int | str | None:
 
     A fixed-arity flag that also takes one whole-value token registers greedily: argparse
     fixes its token count at registration, so ``"*"`` is the only spelling that accepts both
-    ``--pair 13 42`` and ``--pair '[13, 42]'``.  The arity is then confarg's to enforce, in
-    build() (docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags).
+    ``--pair 13 42`` and ``--pair '[13, 42]'``. ``build()`` then enforces the arity.
+
+    Dev Notes:
+        docs-dev/architecture/cli-adapters/whole-value-flags.md#whole-value-flags
     """
     return "*" if spec.whole_value else spec.nargs
 
@@ -132,12 +129,11 @@ def _register_spec(
     common: dict[str, Any] = {
         "dest": spec.name,
         "default": argparse.SUPPRESS,
-        # A hidden flag is accepted but kept out of --help (BUG-80).
+        # A hidden flag is accepted but kept out of --help.
         "help": argparse.SUPPRESS if spec.hidden else spec.rendered_help(escape_percent),
     }
     if spec.value_less:
-        # Value-less flag (e.g. a list/dict delete --field.N-): argparse forbids
-        # nargs=0 on a store action, so register it as a presence-only switch.
+        # A value-less flag (a delete, --field.N-) is a presence-only switch: a store action refuses nargs=0.
         target.add_argument(f"--{spec.name}", action="store_true", **common)
         existing_dests.add(spec.name)
         return
@@ -165,12 +161,12 @@ def load_flags_into_parser(
 ) -> None:
     """Load a list of :class:`~confarg.cli.FlagSpec` objects into an ArgumentParser.
 
-    Creates argument groups lazily as needed (keyed by :attr:`FlagSpec.group`).
-    Flags whose ``name`` is already registered as a ``dest`` are silently skipped.
+    A spec's :attr:`~confarg.cli.FlagSpec.group` is created on its first use, and a spec whose
+    ``name`` is already a ``dest`` is skipped.
 
     Args:
-        flags: The specs to register, typically from :func:`build_static_flags`
-            or :func:`build_dynamic_flags`.
+        flags: The specs to register, typically from :func:`~confarg.cli.build_static_flags`
+            or :func:`~confarg.cli.build_dynamic_flags`.
         parser: The :class:`argparse.ArgumentParser` to populate.
     """
     groups: dict[str, argparse._ArgumentGroup] = {}
@@ -197,23 +193,17 @@ def populate_parser(
 ) -> None:
     """Register fields of a dataclass type as arguments on an ArgumentParser.
 
-    Field types, defaults, and attribute docstrings are read automatically.
-    For richer control, annotate individual fields with :class:`~confarg.cli.FieldMeta`::
+    Field types, defaults and attribute docstrings are read; a field annotated with
+    :class:`~confarg.cli.FieldMeta` takes its help and metavar from it::
 
         port: Annotated[int, FieldMeta(help="TCP port.", metavar="PORT")]
 
-    All confarg arguments use ``default=argparse.SUPPRESS``, so fields absent
-    from the command line do not appear in the resulting Namespace and never
-    override config files or env vars in :func:`from_namespace`.
-
-    A ``--<config_flag>`` argument (default ``--config``) is also registered so
-    users can pass one or more config files on the command line.
-    Pass ``config_flag=""`` to suppress it.
-
-    A ``dict``-typed field gets only the bare ``--field JSON`` whole-value flag (its
-    keys are unknown statically); each ``--field.key`` found in ``argv`` is registered
-    alongside it.  Values are passed as strings and argparse coerces none of them: the
-    merge reads the values off ``argv``, not off the Namespace.
+    Every confarg argument has ``default=argparse.SUPPRESS``, so a field absent from the
+    command line is absent from the Namespace, which the merge only checks against ``argv``.
+    A ``--<config_flag>`` argument (``--config`` by default) takes config files. A ``dict``
+    field gets the bare ``--field JSON`` whole-value flag, its keys being unknown statically,
+    and each ``--field.key`` found in ``argv`` beside it. Values stay strings: the merge reads
+    them off ``argv``.
 
     Args:
         target: The dataclass type whose fields to register.
@@ -227,10 +217,10 @@ def populate_parser(
             and refuse one passed to them that differs: argparse splits the command line
             by the types they give the flags. The classes ``files``, the environment and
             the ``--config`` files name type the flags below the nodes they name.
-            ``argv`` is scanned to register the argv-derived dynamic flags --
+            ``argv`` is scanned to register the argv-derived dynamic flags,
             ``--<field>.<param>`` for a callable spec, ``--<config_flag>.<subpath>[+]``
-            mounts, list-index / append / delete / dict-subkey patches -- so the parser
-            accepts every flag ``from_namespace`` will consume; it defaults to
+            mounts, list-index / append / delete / dict-subkey patches, so the parser
+            accepts every flag ``from_namespace`` reads; it defaults to
             ``sys.argv[1:]``. While argcomplete completes, the line being completed is
             read in its place, so the fields of a class the line names are offered.
             ``cli_prefix`` is the namespace every confarg flag lives under, so
@@ -240,9 +230,7 @@ def populate_parser(
             config-file flag (``""`` registers none).
 
     Note:
-        Prefer :func:`make_parser` for the common case — it sets
-        ``allow_abbrev=False`` by default to prevent schema evolution from
-        silently breaking abbreviated flag invocations.
+        :func:`make_parser` also sets ``allow_abbrev=False``.
     """
     refuse_a_second_target(parser.get_default(REGISTRATION_ATTR), target, "parser")
     ends_run = parse_optional(parser)
@@ -261,8 +249,7 @@ def populate_parser(
     registration = Registration(sources, bound_counts(flags, cli_prefix, bound_count), target, ends_run)
     parser.set_defaults(**{REGISTRATION_ATTR: registration})
     if cli_prefix:
-        # argparse hands from_namespace only a Namespace, with no way back to this
-        # parser, so the prefix rides along on every Namespace the parser produces.
+        # So does the prefix.
         parser.set_defaults(**{PREFIX_ATTR: cli_prefix})
 
 
@@ -274,11 +261,10 @@ def make_parser(
 ) -> argparse.ArgumentParser:
     """Create an :class:`argparse.ArgumentParser` pre-populated with fields from *target*.
 
-    Sets ``allow_abbrev=False`` unless overridden, preventing schema evolution
-    from silently breaking abbreviated flag invocations.  A keyword
-    :class:`confarg.MergeOptions` declares is forwarded to :func:`populate_parser`,
-    every other one to :class:`argparse.ArgumentParser` (e.g. ``description``,
-    ``prog``).
+    Sets ``allow_abbrev=False`` unless overridden, so a field added later cannot silently
+    change what an abbreviated flag means. A keyword :class:`confarg.MergeOptions` declares is
+    forwarded to :func:`populate_parser`, any other to :class:`argparse.ArgumentParser`
+    (``description``, ``prog``).
 
     Example::
 

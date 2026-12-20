@@ -25,25 +25,25 @@ class Holder:
     tagged: Tagged[int]  # class: Labeled builds Labeled[int]: item an int
 ```
 
-- **A bare generic reads its PEP 696 default, else `Any`**, never its bound: mypy, pyright and ty read `h.bare.item` as `Any`/`Unknown` and a `Defaulted[T = int]`'s as `int`, and none reads a `T: Locator` bound for a bare annotation.
-  `_builtin_args` had read an unbound TypeVar as `Any` for a builtin's subclass; it now reads the default too, so one rule binds both.
-- **A tag binds through the class's bases**: under `Tagged[int]`, `class: Labeled` builds `Labeled[int]`, as a checker infers `Labeled(item=...)` where a `Tagged[int]` is expected and refuses `Labeled(item="3")`.
+- A bare generic reads its PEP 696 default, else `Any`, never its bound: mypy, pyright and ty read `h.bare.item` as `Any`/`Unknown` and a `Defaulted[T = int]`'s as `int`, and none reads a `T: Locator` bound for a bare annotation.
+  A builtin's subclass binds an unbound TypeVar by the same rule ([a builtin's subclass is that builtin](a-builtins-subclass-is-that-builtin.md#a-subclass-is-typed-as-a-type-checker-types-it)).
+- A tag binds through the class's bases: under `Tagged[int]`, `class: Labeled` builds `Labeled[int]`, as a checker infers `Labeled(item=...)` where a `Tagged[int]` is expected and refuses `Labeled(item="3")`.
   A subclass whose bases fix another argument is refused, so a tag never loosens the field's type.
-- **A tag stays a dotted path**: `class: Box[int]` is refused, as it always was.
+- A tag stays a dotted path: `class: Box[int]` is refused.
 
 How the binding is computed: [a generic class reads its parameters bound](../types/introspection.md#a-generic-class-reads-its-parameters-bound) and [a tag binds the class it names through its bases](../types/introspection.md#a-tag-binds-the-class-it-names-through-its-bases).
 
 ## Rejected
 
-- **A bound types an unbound parameter** (default, else bound, else `Any`), and a constrained TypeVar its constraints' union.
+- A bound typing an unbound parameter (default, else bound, else `Any`), and a constrained TypeVar its constraints' union.
   More useful to the CLI (`--b.item.<field>` flags, a word refused), but stricter than every type checker on the same annotation.
-- **A tag reads its class bare**, with no unification: simpler, but `{class: Labeled, item: x}` would build under `Tagged[int]`, which every checker refuses in Python, so a tag would loosen the declared type.
-- **A tag spelling its arguments** (`class: Box[int]`), a type expression read by a restricted AST walk.
+- A tag reading its class bare, with no unification: simpler, but `{class: Labeled, item: x}` would build under `Tagged[int]`, which every checker refuses in Python, so a tag would loosen the declared type.
+- A tag spelling its arguments (`class: Box[int]`), a type expression read by a restricted AST walk.
   Under a parameterized field the arguments only repeat the declared type or contradict it, so they say something only under `Any`, a bare generic or a same-origin union.
   `dump()` could not always write them back: an instance knows its arguments only when it was built through the alias (`__orig_class__`).
   And one rule would have every reader of a class path take a type expression — tags, `type[X]` values, `call:`, `bind:` and `classfn:` targets — with brackets to quote on the command line.
   Neither Hydra's `_target_` nor jsonargparse's `class_path` takes one (both run: `Error locating target 'genmod.Box[int]'`, and an exit 2).
-- **Unwrapping the origin alone**, FEAT-13's first direction: `Box[int]` read as `Box`, its `T` unsupported, then `Any`; the arguments the annotation gives would have been thrown away.
+- Unwrapping the origin alone: `Box[int]` read as `Box`, its `T` unsupported, then `Any`; the arguments the annotation gives would be thrown away.
 
 ## What it costs
 

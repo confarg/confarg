@@ -17,10 +17,10 @@ The `=` form is the escape for a dashed value and closes BUG-27 ([design-decisio
 
 The design pass has to answer three things before any code is written, which is why this is filed rather than folded into BUG-27:
 
-- **Adapter parity.**
+- Adapter parity.
   The host framework tokenizes argv before confarg is called, so an adapter cannot honor a separator confarg invented — the same wall that [limitations.md#cli-front-ends](../../architecture/limitations.md#cli-front-ends) records for whole-value flags under click.
   A vanilla-only `--` is a new parity gap ([invariants.md#cross-channel-parity](../../architecture/invariants.md#cross-channel-parity)).
-- **Scope of the separator.** argparse's `--` ends option parsing for the rest of the command line, which confarg has no use for — it has no positionals.
+- Scope of the separator. argparse's `--` ends option parsing for the rest of the command line, which confarg has no use for — it has no positionals.
   A per-flag "the next N tokens are values" reading is closer to what is wanted and has no precedent to copy.
-- **The other channels.**
+- The other channels.
   Neither the environment nor a config file has an equivalent, so a CLI-only spelling is a divergence, argued the way the approved ones listed under [invariants.md#cross-channel-parity](../../architecture/invariants.md#cross-channel-parity) were.

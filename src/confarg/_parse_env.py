@@ -102,20 +102,15 @@ def _resolve_env_parts(
 ) -> tuple[list[str], Any]:
     """Spell each env var segment as the member it names, then type the path by the canonical walk.
 
-    The environment adds one rule to the CLI channel's path, case-insensitivity, and only
-    that rule lives here: :func:`_env_spelling` turns each segment into the exact spelling
-    the walk compares, and :func:`~confarg._parse_cli._resolve_field_type` types the
-    spelled path exactly as it types a flag's. So an env variable merges what the flag of
-    the same path merges (REF-73).
-
-    Args:
-        target: The root target type.
-        parts: A list of env var path segments.
-        named: What the data the path is typed against names at each node.
+    The environment adds one rule to the CLI channel's path, case-insensitivity:
+    :func:`_env_spelling` turns each segment into the exact spelling the walk compares, and
+    :func:`~confarg._parse_cli._resolve_field_type` types the spelled path as it types a
+    flag's, so a variable merges what the flag of the same path merges. *named* is what the
+    data the path is typed against names at each node.
 
     Returns:
-        A tuple of (resolved_parts, leaf_type) where resolved_parts has correct
-        casing and leaf_type is the resolved type of the final field (or None).
+        ``(resolved_parts, leaf_type)``: the segments as their members spell them, and the
+        type of the last one, None if no branch accepts the path.
 
     Raises:
         ConfargError: If a part matches several member spellings at its position.
@@ -134,7 +129,7 @@ def _env_spelling(target: Any, prefix: list[str], part: str, named: NamingView |
 
     A member it names case-insensitively, among the named members of every type the walk
     reaches at *prefix* -- each union variant, each subclass-only field; else the union
-    tag by its own spelling, which the walk downstream compares exactly (BUG-101); else
+    tag by its own spelling, which the walk downstream compares exactly; else
     the segment lowercased, a dict key or an index the walk reads as it is. A member
     always wins over the tag, as the walk's tag is its fallback. Below a node naming a
     class, that class's members count (:func:`~confarg._parse_cli._names_at`).
@@ -220,8 +215,8 @@ def _refuse_unreached_variable(
     ``build()`` anyway, or, for a delete, drop the variable without a word.
 
     Raises:
-        ConfargError: If the path names nothing a flag writes (:func:`~confarg._parse_cli._unreached`,
-            BUG-265), naming why as the flag's refusal does.
+        ConfargError: If the path names nothing a flag writes (:func:`~confarg._parse_cli._unreached`),
+            naming why as the flag's refusal does.
 
     Dev Notes:
         docs-dev/architecture/environment-parsing.md#a-path-no-flag-reaches-is-refused-below-the-first-segment
@@ -300,8 +295,8 @@ def _handle_env_delete(  # noqa: PLR0913  # the delete, where it lands, and the 
     """Apply a delete (FOO__BAR- or FOO__ITEMS__1-) at *del_parts* in data, as an index or a key delete.
 
     *del_parts* is the resolved path the delete names, its ``-`` suffix dropped, already
-    checked by :func:`_parse_env` as a value variable's path is. Which of the two deletes it
-    is, a flag's delete asks too (:func:`~confarg._parse_cli._delete_index`). *at* is where
+    checked by :func:`_parse_env` as a value variable's path is. Which of the two it is,
+    :func:`~confarg._parse_cli._delete_index` answers, as for a flag. *at* is where
     *data* stands, which reads the identity of the key it deletes.
     """
     delete_idx = _delete_index(walk_target, del_parts, named)
@@ -403,8 +398,13 @@ def _apply_env_cast(  # noqa: PLR0913, PLR0917  # root and nested placement need
     *kind*: an object it folds injects the whole configuration, collected into ``root_json``
     and folded in as a base by :func:`~confarg._cast.fold_root_json`, so per-field env vars
     win over it; any other value sets the root whole, written where *root_at*, the real
-    target's root, stands, as a mixed root's field is.  Returns True when handled.
-    Hard-errors on invalid JSON, matching the CLI's explicit-intent semantics.
+    target's root, stands, as a mixed root's field is. Returns False when the variable is
+    no cast, else True.
+
+    Raises:
+        ConfargError: If the flag of the same path would be refused: its value is refused by
+            :func:`~confarg._cast.resolve_forced_value` or, at a struct root, decodes no object
+            (:func:`~confarg._cast.root_cast_folds`), or its path keys a dict keyed by classes.
     """
     if (cast := _env_cast(parts, walk_target, named)) is None:
         return False
@@ -418,7 +418,7 @@ def _apply_env_cast(  # noqa: PLR0913, PLR0917  # root and nested placement need
     elif root_cast_folds(kind, decoded, orig_key):
         root_json.append(decoded)
     else:
-        # The decoded value *is* the configuration, whatever its shape. The plain bare variable
+        # The decoded value is the configuration, whatever its shape. The plain bare variable
         # is applied after it (_env_order) and replaces it.
         _set_nested(data, [_defaults.ROOT_KEY], decoded, root_at)
     return True
@@ -440,7 +440,7 @@ def _read_bare_prefix(  # noqa: PLR0913  # the variable, then the root it names
     Return True when *key* names the root, False when a path below it. The bare *prefix* sets
     a root of *kind* set whole, as the bare ``--<cli_prefix>`` does, into *data* where
     *root_at*, the real target's root, stands, and its value is read as a field variable of
-    the root's type is (BUG-177): ``APP_='[1, 2]'`` decodes as ``APP_XS='[1, 2]'`` does. On a
+    the root's type is: ``APP_='[1, 2]'`` decodes as ``APP_XS='[1, 2]'`` does. On a
     struct root it names nothing, and a merge suffix patches no root, which is patched one
     field at a time or set whole. Those two write nothing and are warned about, with the
     cause the CLI refuses ``--<prefix>`` and ``--<prefix>+`` with, spelled as variables are.
@@ -474,9 +474,9 @@ def _warn_unknown_env_field(orig_key: str, parts: list[str], target: Any, walk_t
     Whether it does is the canonical :func:`~confarg._parse_cli._path_unknown`'s to answer,
     asked of the *walk_target* every flag resolves against, so a segment is warned about
     here exactly when the CLI refuses it as unknown: the class key and a subclass-only
-    field name a member (BUG-90), and nothing below a non-struct root does, since that
-    root is set whole (BUG-115). A delete is asked it of the path it deletes, as the
-    value variable of that path is (BUG-182).
+    field name a member, and nothing below a non-struct root does, since that
+    root is set whole. A delete is asked it of the path it deletes, as the
+    value variable of that path is.
 
     Dev Notes:
         docs-dev/architecture/environment-parsing.md#environment-parsing
@@ -684,34 +684,24 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
     config_flag: str = _defaults.CONFIG_FLAG,
     below: MergeDict | None = None,
 ) -> MergeDict:
-    """Parse environment variables into a nested dict matching the target type.
+    """Parse the variables of *env* carrying *prefix* into a nested dict shaped by *target*.
 
-    Variables are matched by prefix and split by separator into nested keys.
-    Field names are matched case-insensitively against the target type tree.
-    A non-struct target is set whole, under a ``__root__`` key, by the bare prefix
-    variable or its ``JSON`` cast; any other variable names a path below it, which no
-    flag reaches either, and is warned about and ignored.
+    A variable's name, the prefix removed (an empty prefix matches every variable), splits
+    on *separator* into segments matched case-insensitively against the members of
+    *target*. A non-struct target is set whole, under a ``__root__`` key, by the bare prefix
+    variable or its ``JSON`` cast; any other variable names a path below it, which no flag
+    reaches either, and is warned about and ignored.
 
-    A variable whose first segment (after stripping the prefix) matches
-    ``config_flag`` (case-insensitive) is a sub-config file pointer
-    (``CONFARG_CONFIG__DB=db.yaml`` mounts ``db.yaml`` under the ``db`` key), and is
-    skipped here: :func:`_env_config_pointers` reads and checks the pointers before the
-    pipeline loads the config level they mount, which *below* then holds.
-
-    Args:
-        env: The environment variable mapping to scan.
-        prefix: Required prefix for relevant variables (empty string to match all).
-        separator: Separator used to split variable names into nested keys.
-        target: The target type, used to determine dataclass vs scalar handling.
-        config_flag: The magic segment name that marks a sub-config file pointer.
-        below: What the config level holds: a node the environment names nowhere is typed
-            by the class it names there.
-
-    Returns:
-        The inline values, nested.
+    A variable whose first segment is *config_flag*, matched case-insensitively, is a
+    sub-config file pointer (``CONFARG_CONFIG__DB=db.yaml`` mounts ``db.yaml`` under the
+    ``db`` key), skipped here: :func:`_env_config_pointers` reads and checks the pointers
+    before the pipeline loads the config level they mount, which *below* holds. A node the
+    environment names nowhere is typed by the class *below* names there.
 
     Raises:
-        ConfargError: If an env var segment matches multiple field names.
+        ConfargError: If a variable is refused as the flag of its path would be: a segment
+            matches several member spellings, the path names nothing a flag writes or spells
+            a reserved key, an append reaches nothing it appends to, or the value is refused.
     """
     data: MergeDict = {}
     root_json: list[MergeDict] = []  # objects from a root-level `json` cast, folded in below fields
@@ -753,7 +743,7 @@ def _parse_env(  # noqa: PLR0913, PLR0917  # one parameter per reserved name the
         if _read_bare_prefix(orig_key, key, value, prefix, target, kind=kind, data=data, root_at=root_at):
             continue
 
-        # A delete or an append is checked as the value variable of its path is (BUG-182).
+        # A delete or an append is checked as the value variable of its path is.
         is_delete, is_append = _is_env_delete(parts), _is_env_append(parts)
         spelled = [*parts[:-1], parts[-1][:-1]] if is_delete or is_append else parts
         path, ft = _resolve_env_parts(walk_target, spelled, named)

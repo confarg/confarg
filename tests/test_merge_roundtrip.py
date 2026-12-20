@@ -43,7 +43,7 @@ class TestCliRoundTrip:
     )
     @settings(max_examples=200, suppress_health_check=[HealthCheck.function_scoped_fixture])
     def test_cli_flat_roundtrip(self, tmp_path, name, count, rate, verbose):
-        """Test that CLI values round-trip through merge → dump_file → merge."""
+        """CLI values round-trip through merge → dump_file → merge."""
         args = ["--name", name, "--count", str(count), "--rate", str(rate)]
         if verbose:
             args.extend(["--verbose", "true"])
@@ -84,7 +84,7 @@ class TestEnvRoundTrip:
     )
     @settings(max_examples=200, suppress_health_check=[HealthCheck.function_scoped_fixture])
     def test_env_flat_roundtrip(self, tmp_path, name, count, rate, verbose):
-        """Test that env var values round-trip through merge → dump_file → merge."""
+        """Env var values round-trip through merge → dump_file → merge."""
         env = {
             "NAME": name,
             "COUNT": str(count),
@@ -165,7 +165,7 @@ class TestNestedRoundTrip:
     @given(x=leaf_ints, y=leaf_floats.filter(_is_finite), label=cli_safe_strs)
     @settings(max_examples=100, suppress_health_check=[HealthCheck.function_scoped_fixture])
     def test_nested_cli_roundtrip(self, tmp_path, x, y, label):
-        """Test that nested CLI values round-trip through merge → dump_file → merge."""
+        """Nested CLI values round-trip through merge → dump_file → merge."""
         args = ["--inner.x", str(x), "--inner.y", str(y), "--label", label]
         raw = confarg.merge(Outer, argv=args, env={})
         out = tmp_path / "snap.yaml"

@@ -148,7 +148,7 @@ def _type_number(ft: Any, value: Any, path: FieldPath) -> Any:
     if _is_union(tp) and len(_union_args_no_none(tp)) > 1:
         try:
             picked = read_union_leaf(tp, value)
-        except Exception:  # noqa: BLE001  # a variant's coercer or constructor may raise anything (BUG-269)
+        except Exception:  # noqa: BLE001  # a variant's coercer or constructor may raise anything
             return value
         number_type = type(picked) if type(picked) in (int, float) else _scalar_read_as(type(picked))
     else:
@@ -219,7 +219,7 @@ def _read_built(tp: Any, value: MergeDict) -> Any:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", ConfargWarning)
             return construct(tp, value)
-    except Exception:  # noqa: BLE001  # a constructor may raise anything (BUG-269); construction reports it
+    except Exception:  # noqa: BLE001  # a constructor may raise anything; construction reports it
         return value
 
 

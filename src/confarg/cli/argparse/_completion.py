@@ -22,11 +22,8 @@ def completion_line(prefix_chars: str) -> list[str] | None:
     ``COMP_LINE`` and ``COMP_POINT``. The words are argcomplete's own: split by its
     ``split_line``, the interpreter words ``_ARGCOMPLETE`` counts skipped (``python script.py``),
     the program name dropped, and the option of a ``--flag=PARTIAL`` word being completed kept,
-    as argcomplete gives it to the parser. A line it cannot read is an empty one.
-
-    Args:
-        prefix_chars: The parser's option prefix characters, which tell an option being
-            completed from a value.
+    as argcomplete gives it to the parser, *prefix_chars* telling an option from a value. A
+    line it cannot read is an empty one.
     """
     if "_ARGCOMPLETE" not in os.environ:
         return None

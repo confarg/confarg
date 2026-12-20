@@ -23,10 +23,10 @@ from confarg.dictexpr import contains_expression
 class _ExpressionTolerantChoice(click.Choice):
     """A ``click.Choice`` that also admits an unresolved ``${...}`` token.
 
-    ``Choice.convert`` validates through a normalized mapping rather than the container,
-    so the bypass sits there.  Everything else is inherited: ``--help`` still renders the
-    declared values, completion still offers them, and a real out-of-domain value still
-    fails with click's own error.  ``build()`` validates the resolved expression.
+    ``Choice.convert`` validates through a normalized mapping rather than the container, so the
+    bypass sits there. Everything else is inherited: ``--help`` renders the declared values,
+    completion offers them, and any other value fails with click's own error. ``build()``
+    validates the resolved expression.
 
     Dev Notes:
         docs-dev/architecture/cli-adapters/parity.md#expression-tolerant-choice-gates
@@ -75,10 +75,9 @@ def load_flags_into_command(
 ) -> None:
     """Load a list of :class:`~confarg.cli.FlagSpec` objects into a Click command.
 
-    Each spec becomes a :class:`click.Option` appended to ``command.params``.
-    Flags whose ``name`` is already registered are silently skipped.
-    The ``group`` field of :class:`~confarg.cli.FlagSpec` is not used —
-    Click has no argument-group concept.
+    Each spec becomes a :class:`click.Option` appended to ``command.params``, unless its
+    ``name`` is already registered. Click has no argument groups, so a spec's ``group`` goes
+    unused.
 
     Args:
         flags: The specs to register, typically from :func:`~confarg.cli.build_static_flags`
@@ -97,12 +96,8 @@ def populate_command(
 ) -> None:
     """Register fields of a dataclass type as options on a Click command.
 
-    Mirrors :func:`~confarg.cli.argparse.populate_parser` for the Click framework.
-    All registered options use a sentinel default so that unprovided options are
-    excluded when building the merged dict in :func:`from_context`.
-
-    A ``--<config_flag>`` option (default ``--config``) accepting multiple file
-    paths is also registered.  Pass ``config_flag=""`` to suppress it.
+    :func:`~confarg.cli.argparse.populate_parser` for Click. A ``--<config_flag>`` option
+    (``--config`` by default) takes config files.
 
     Args:
         target: The dataclass type whose fields to register.

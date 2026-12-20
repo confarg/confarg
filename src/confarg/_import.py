@@ -227,8 +227,7 @@ def ignoring_failures() -> Generator[None]:
 
     For a reader that runs before the pipeline and answers "names nothing" for a path whose
     import, or a file, fails, which the pipeline then reports. A stack or a heap running out
-    says nothing about the path, and passes through as it does out of :func:`_import_dotted`:
-    swallowed, it hid an unbounded recursion of registration (BUG-358).
+    says nothing about the path, and passes through as it does out of :func:`_import_dotted`.
 
     Dev Notes:
         docs-dev/architecture/types/dotted-imports.md#a-path-names-nothing-or-a-module-fails
@@ -246,22 +245,19 @@ def _import_dotted(path: str) -> Any:
 
     The prefixes are imported shortest first, so the first one whose import raises is the
     module that failed, which the error names. Every ancestor of a module is one, so the walk
-    stops at the first prefix that is not, and the parts after it are attributes. As a final
-    fallback, resolves the path against the ``builtins`` module so bare builtin names
-    (``int``, ``str``, ``list``, ...) work without a ``builtins.`` prefix.
+    stops at the first prefix that is not, and the parts after it are attributes. A path no
+    module starts is read in ``builtins``, so a bare ``int`` resolves.
 
     An undotted name is looked up in ``builtins`` only, never imported: a module is no class
     and no callable, so importing one could only run its code. A string that is no dotted
     path of identifiers names nothing and imports nothing either.
 
-    A failure raised *inside* an importable module is kept distinct from "this
-    prefix is not a module": only a ``ModuleNotFoundError`` whose ``name`` is the
-    prefix itself or one of its ancestors means the prefix is simply not
-    importable. Any other failure — a broken transitive dependency, a failed
-    ``from x import y``, a circular import — comes from a module that does exist
-    and is surfaced as :class:`~confarg.exceptions.SymbolImportError` rather than
-    masked as a typo'd path. A ``RecursionError`` or a ``MemoryError`` passes
-    through as it is: the module's code or the caller's stack may have raised it.
+    Only a ``ModuleNotFoundError`` naming the prefix itself means the prefix is no module.
+    Any other failure, a missing dependency, a failed ``from x import y``, a circular import,
+    comes from a module that exists and raises
+    :class:`~confarg.exceptions.SymbolImportError` rather than reading as a typo'd path. A
+    ``RecursionError`` or a ``MemoryError`` passes through as it is: the module's code or the
+    caller's stack may have raised it.
 
     Raises:
         SymbolNotFoundError: If nothing answers to *path*: no module, no attribute, or no
@@ -284,8 +280,6 @@ def _import_dotted(path: str) -> Any:
         except AttributeError as e:
             msg = f"Cannot import {path!r}: {e}"
             raise SymbolNotFoundError(msg) from e
-    # No importable module prefix matched; fall back to builtins so a bare
-    # name like "int" resolves.  See docs-dev/architecture/types/dotted-imports.md#dotted-imports.
     obj = _resolve_builtin(parts)
     if obj is not _NOT_FOUND:
         return obj
@@ -332,12 +326,7 @@ def _longest_module_prefix(path: str, parts: list[str]) -> tuple[Any, int]:
 
 
 def _resolve_builtin(parts: list[str]) -> Any:
-    """Resolve a dotted path against the ``builtins`` module, or return a sentinel.
-
-    Lets bare builtin names (``int``, ``str``, ``list``, ...) work without a
-    ``builtins.`` prefix. Returns ``_NOT_FOUND`` when no attribute chain matches,
-    so a name that resolves to ``None`` (the ``None`` builtin) is still a hit.
-    """
+    """Return what the path *parts* names in ``builtins``, else ``_NOT_FOUND``, which the builtin ``None`` is not."""
     try:
         return functools.reduce(getattr, parts, builtins)
     except AttributeError:

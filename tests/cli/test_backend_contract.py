@@ -849,11 +849,9 @@ class TestListRepeatedFlags:
 class TestRepeatedFlagAccumulationContract:
     """A repeated multi-token flag accumulates its tokens, in every front-end.
 
-    Which *spelling* a framework accepts diverges; what repeating a flag *means* does
+    Which spelling a framework accepts diverges; what repeating a flag means does
     not. ``--tags x --tags y`` is a second spelling of ``--tags x y`` everywhere, so
-    these cases use the repeated form every front-end accepts. Regression guard: the
-    two answers drifted apart unnoticed, vanilla and argparse keeping only the last
-    occurrence (BUG-37).
+    these cases use the repeated form every front-end accepts (BUG-37).
     """
 
     def test_varlen_list_repeated(self, loader: ConfargLoader) -> None:
@@ -909,8 +907,8 @@ class TestRepeatedFlagAccumulationContract:
     def test_a_whole_write_ends_the_runs_at_and_below_it(self, loader: ConfargLoader, between: list[str]) -> None:
         """An occurrence after a whole write starts a new run, as one after ``--tags-`` does: the last typed wins.
 
-        Only a key delete at the run's own path ended it, so ``--inner.tags x``, then any other
-        write replacing ``inner.tags``, then ``--inner.tags z`` built ``['x', 'z']``.
+        Any write replacing ``inner.tags`` ends the run, not only a key delete at its own path,
+        so ``--inner.tags x``, such a write, then ``--inner.tags z`` does not build ``['x', 'z']``.
         """
         argv = ["--inner.tags", "x", *between, "--inner.tags", "z"]
         assert loader.load(_RunHolder, argv=argv, env={}).inner.tags == ["z"]
@@ -930,10 +928,8 @@ class TestBareVarlenFlagContract:
     """``--<collection>`` with nothing after it empties the collection, everywhere.
 
     A varlen collection flag consumes greedily and is content with zero tokens, so the
-    bare form is a legal command that *clears* the collection rather than a missing
-    value.  Regression guard: click and typer answered ``Option '--tags' requires an
-    argument.`` and cyclopts asserted the moment a bare occurrence stood beside a valued
-    one (BUG-38).
+    bare form is a legal command that clears the collection rather than a missing
+    value (BUG-38).
     """
 
     def test_bare_list_flag_yields_the_empty_list(self, loader: ConfargLoader) -> None:
@@ -972,7 +968,7 @@ class TestBareVarlenFlagContract:
     def test_bare_union_without_a_varlen_variant_is_rejected(self, loader: ConfargLoader) -> None:
         """``str | tuple[str, str]`` has no empty value to store, so the bare form is an error.
 
-        The gate is the multi-token *shape*, not "is there something to clear": the bare
+        The gate is the multi-token shape, not "is there something to clear": the bare
         occurrence is honored as far as the empty value, and the fixed-arity variant is
         what refuses it -- with confarg's own error, in every front-end.
         """
@@ -1137,7 +1133,6 @@ class TestFixedSequenceContract:
         The canonical spellings are str(i) and str(i-n) from range(n); parsing rules of
         int() like leading + sign or leading zeros must be refused at parse time, not
         deferred to build() where different front-ends diverge.
-        All adapters reject at parse time; vanilla's walk now does too.
         """
         # Vanilla raises UnknownArgumentError; adapters raise SystemExit or their equivalent.
         with pytest.raises((UnknownArgumentError, SystemExit)):
@@ -1201,7 +1196,7 @@ class TestFixedSequenceContract:
 
         The optional spelling rides the union's multi-token registration, so the
         clicklike front-ends take the lone token too: their repeated-flag idiom holds
-        the one token, and the collector decodes it exactly as vanilla does (BUG-79).
+        the one token, and it decodes as on vanilla (BUG-79).
         """
         cfg = loader.load(_WithOptionalPoint, argv=["--pair", '{"x": 13, "y": 42}'], env={})
         assert cfg.pair == _Point(x=13, y=42)
@@ -1329,9 +1324,7 @@ class TestFixedSequenceContract:
         """--pair 1 --pair 2 joins the runs, as every multi-token flag does (BUG-79).
 
         The resolved union consumes greedily in vanilla, so a repeated occurrence is a
-        second spelling of one run of tokens, not a competitor: the adapters kept only
-        the last occurrence's tokens and built ``(2,)``'s arity error where vanilla
-        builds ``(1, 2)``.
+        second spelling of one run of tokens, not a competitor.
         """
         assert loader.merge(_WithOptionalIntPair, argv=["--pair", "1", "--pair", "2"], env={}) == {"pair": ["1", "2"]}
         assert loader.load(_WithOptionalIntPair, argv=["--pair", "1", "--pair", "2"], env={}).pair == (1, 2)
@@ -1364,10 +1357,8 @@ class TestFixedSequenceContract:
         """--pair --pair 3 meets the shaper with the still-empty run at the first occurrence (BUG-79).
 
         Vanilla shapes the accumulation at every occurrence, so the leading bare
-        occurrence is refused before the valued one is ever read; the adapters kept
-        only the surviving run and answered as though the bare occurrence had not
-        happened. The bare occurrence stands bare, so the clicklike parsers drop it
-        and the collector reads the order off the argv the user typed.
+        occurrence is refused before the valued one is ever read. The bare occurrence stands
+        bare, so the clicklike parsers drop it, and the order is read off the argv the user typed.
         """
         with pytest.raises(ConfargError, match=re.escape("Missing value for '--pair'")):
             loader.merge(_WithOptionalIntPair, argv=["--pair", "--pair", "3"], env={})
@@ -1428,7 +1419,7 @@ class TestFixedSequenceContract:
 
         The upper bound the plain spelling's guard already spells
         (``test_namedtuple_whole_value_beside_a_surplus_token_raises``); under Optional
-        the adapters stored both tokens as an ordinary run instead.
+        too, the two tokens are no run.
         """
         with pytest.raises(UnknownArgumentError, match=re.escape("Unexpected positional argument: '9'")):
             space_sep_loader.merge(_WithOptionalPoint, argv=["--pair", '{"x": 1, "y": 2}', "9"], env={})
@@ -1481,11 +1472,7 @@ class TestFixedSequenceContract:
         assert loader.load(_WithPoint, argv=argv, env={}).pair == _Point(13, 7)
 
     def test_namedtuple_sub_flag_then_arity_flag_replaces_wholesale(self, loader: ConfargLoader) -> None:
-        """An arity flag after every sub-flag overwrites the field, as any later write does (BUG-66).
-
-        The adapters used to merge the two halves order-independently, so a
-        ``--pair.y`` the later ``--pair`` had already overwritten came back.
-        """
+        """An arity flag after every sub-flag overwrites the field, as any later write does (BUG-66)."""
         assert loader.merge(_WithPoint, argv=["--pair.y", "7", "--pair", "13", "42"], env={}) == {"pair": [13, 42]}
 
     def test_namedtuple_sub_flag_then_whole_value_replaces(self, whole_value_arity_loader: ConfargLoader) -> None:
@@ -1499,8 +1486,8 @@ class TestFixedSequenceContract:
     def test_namedtuple_sub_flag_value_is_coerced(self, loader: ConfargLoader) -> None:
         """A sub-flag's token reaches the merged dict as its field type (BUG-66).
 
-        Eager coercion is what lets an expression read the value: a raw token made
-        ``${pair.y * 2}`` evaluate to ``'99'`` on the adapters while vanilla said 18.
+        Eager coercion is what lets an expression read the value: with a raw token,
+        ``${pair.y * 2}`` would evaluate to ``'99'`` rather than 18.
         """
         assert loader.merge(_WithPoint, argv=["--pair.y", "7"], env={}) == {"pair": {"y": 7}}
 
@@ -1517,9 +1504,7 @@ class TestFixedSequenceContract:
     def test_namedtuple_index_sub_flags_stay_index_keys(self, loader: ConfargLoader) -> None:
         """An index sub-flag keeps the key the user spelled, as vanilla does (BUG-65).
 
-        The collector re-keyed ``--pair.0`` to ``x``, a collection-time priority
-        vanilla never makes: construction reconciles index keys itself, and the
-        re-keyed dict could not match vanilla's key for key.
+        Construction reconciles index keys itself, so no front-end re-keys ``--pair.0`` to ``x``.
         """
         assert loader.merge(_WithPoint, argv=["--pair.0", "13", "--pair.1", "42"], env={}) == {
             "pair": {"0": 13, "1": 42},
@@ -1529,9 +1514,8 @@ class TestFixedSequenceContract:
     def test_namedtuple_index_sub_flag_beside_a_name_keeps_both(self, loader: ConfargLoader) -> None:
         """A ``--pair.0`` beside ``--pair.x`` is not dropped: it writes over it (BUG-65, BUG-244).
 
-        The re-keying made the index flag vanish under the name flag on the
-        adapters. Every front-end now reads the two as one position, the later
-        write landing on the key the earlier one spelled.
+        Every front-end reads the two as one position, the later write landing on
+        the key the earlier one spelled.
         """
         argv = ["--pair.x", "13", "--pair.0", "9", "--pair.y", "1"]
         assert loader.merge(_WithPoint, argv=argv, env={}) == {"pair": {"x": 9, "y": 1}}
@@ -1563,12 +1547,7 @@ class TestFixedSequenceContract:
         assert space_sep_loader.load(_WithOptionalPoint, argv=argv, env={}).pair == _Point(9, 2)
 
     def test_namedtuple_deep_sub_flag_below_a_namedtuple_field(self, loader: ConfargLoader) -> None:
-        """--pt.inner.a reaches a namedtuple field of a namedtuple, as vanilla does (BUG-68).
-
-        The adapters registered and collected a namedtuple's sub-flags one level
-        deep only, so a path through a struct-shaped field was refused by the host
-        framework's own parser while vanilla resolved it.
-        """
+        """--pt.inner.a reaches a namedtuple field of a namedtuple, as vanilla does (BUG-68)."""
         assert loader.merge(_WithNestedPoint, argv=["--pt.inner.a", "5"], env={}) == {"pt": {"inner": {"a": 5}}}
 
     def test_namedtuple_deep_sub_flag_below_a_struct_field(self, loader: ConfargLoader) -> None:
@@ -1597,11 +1576,7 @@ class TestFixedSequenceContract:
         )
 
     def test_namedtuple_struct_field_whole_value_object_decodes(self, loader: ConfargLoader) -> None:
-        """A whole-value token on the namedtuple's struct field decodes (BUG-68).
-
-        The collector used to coerce the token as a scalar leaf, so the blob reached
-        the merged dict as a raw string where vanilla had the object it spells.
-        """
+        """A whole-value token on the namedtuple's struct field decodes (BUG-68)."""
         assert loader.merge(_WithStructFieldPoint, argv=["--pt.inner", '{"a": 7}'], env={}) == {
             "pt": {"inner": {"a": 7}},
         }
@@ -1670,11 +1645,7 @@ class TestFixedSequenceContract:
 
     @pytest.mark.parametrize("key", ["tags", "1", "-4"])
     def test_namedtuple_list_field_takes_a_token_run(self, space_sep_loader: ConfargLoader, key: str) -> None:
-        """A list field of a namedtuple takes its run at every spelling, as a struct's does (BUG-112).
-
-        The adapters registered every field that is no struct as a one-token scalar,
-        so the host framework refused the run's second token while vanilla took it.
-        """
+        """A list field of a namedtuple takes its run at every spelling, as a struct's does (BUG-112)."""
         argv = [f"--pt.{key}", "a", "b"]
         assert space_sep_loader.merge(_WithCollectionsPoint, argv=argv, env={}) == {"pt": {key: ["a", "b"]}}
 
@@ -1896,7 +1867,7 @@ class TestFixedSequenceContract:
         """A short whole value is rejected by build(), not by the framework.
 
         The counterpart of ``test_tuple_short_token_run_is_a_missing_value``: one token
-        that *spells* the whole value is not a short token run, so it is an arity error
+        that spells the whole value is not a short token run, so it is an arity error
         and not a missing value, whichever front-end read it.
         """
         with pytest.raises(ConfargError, match="expected 2 elements, got 1"):
@@ -1995,8 +1966,8 @@ class TestFixedSequenceContract:
     ) -> None:
         """A union holding a sequence takes a run beside a struct variant, as ``str | tuple`` does.
 
-        The struct variant gave the field flag one token on the adapters, where vanilla's loop
-        consumes greedily for any union with a sequence variant.
+        Every front-end consumes greedily for any union with a sequence variant, a struct variant
+        beside it or not.
         """
         assert space_sep_loader.merge(_WithPointOrStruct, argv=argv, env={}) == {field: ["1", "2"]}
         assert getattr(space_sep_loader.load(_WithPointOrStruct, argv=argv, env={}), field) == built
@@ -2497,7 +2468,7 @@ class TestUnionWithSequenceContract:
         assert cfg.input is True
 
     def test_bool_list_single_value_falls_back_to_list(self, loader: ConfargLoader) -> None:
-        """--input hello: bool rejects it, so it fills list[str] as ['hello'] (the reported bug)."""
+        """--input hello: bool rejects it, so it fills list[str] as ['hello']."""
         cfg = loader.load(_WithBoolList, argv=["--input", "hello"], env={})
         assert cfg.input == ["hello"]
 
@@ -2534,7 +2505,7 @@ class TestUnionWithSequenceContract:
     def test_optional_varlen_tokens_are_stored_raw(self, loader: ConfargLoader) -> None:
         """``list[int] | None`` stores raw tokens, as the union branch does (BUG-61).
 
-        Vanilla dispatches the *resolved* union, so it never coerces per element
+        Vanilla dispatches the resolved union, so it never coerces per element
         either; the merged dict carries the text and ``build()`` coerces it.
         """
         assert loader.merge(_WithOptionalIntList, argv=["--input", "5"], env={}) == {"input": ["5"]}
@@ -2631,7 +2602,7 @@ class TestJsonArrayTokenContract:
     A ``nargs="*"`` flag (a varlen list or a union-with-sequence-variant) accepts one
     inline JSON array as its whole value. Elements keep their JSON types: unlike the
     space-separated form, strings are exempt from the stealing rule and ``null`` is
-    expressible. Every adapter must agree with the vanilla loader.
+    expressible.
     """
 
     def test_varlen_list_json_array(self, loader: ConfargLoader) -> None:
@@ -2951,6 +2922,24 @@ class TestConfigFilesContract:
         with pytest.raises(ConfargError, match="Missing file path after --config"):
             loader.load(target, argv=[flag, "--help"], env={})
 
+    @pytest.mark.parametrize("cli_prefix", ["", "cfg"], ids=["unprefixed", "prefixed"])
+    @pytest.mark.parametrize(
+        ("target", "flag"),
+        [(Simple, "config"), (AppConfig, "config.db"), (WithList, "config.tags+")],
+    )
+    def test_bare_config_error_names_the_flag_as_typed(
+        self,
+        loader: ConfargLoader,
+        target: type,
+        flag: str,
+        cli_prefix: str,
+    ) -> None:
+        """A bare ``--cfg.config.db`` is refused by that name, not by the ``--config`` a host may own."""
+        typed = f"--{cli_prefix}.{flag}" if cli_prefix else f"--{flag}"
+        message = f"Missing file path after {typed}. Usage: {typed} /path/to/config.yaml"
+        with pytest.raises(ConfargError, match=re.escape(message)):
+            loader.load(target, argv=[typed, "--help"], env={}, cli_prefix=cli_prefix)
+
     @pytest.mark.parametrize(
         ("target", "flag"),
         [(Simple, "--config"), (AppConfig, "--config.db"), (WithList, "--config.tags+")],
@@ -3106,23 +3095,15 @@ class TestConfigFilesContract:
 
 
 # ---------------------------------------------------------------------------
-# Pipeline parity — regressions for former vanilla-vs-adapter divergences
+# Pipeline parity: the source pipeline the adapters share with load()
 # ---------------------------------------------------------------------------
 
 
 class TestPipelineParity:
-    """Regression tests for former vanilla-vs-adapter divergences.
-
-    One test per behavior that historically diverged between confarg.load()
-    and the CLI adapters before both shared _merge_sources.
-    """
+    """One test per behavior of the source pipeline the CLI adapters share with ``confarg.load()``."""
 
     def test_custom_config_flag_env_pointer(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """A custom config_flag is honored for env-specified config files.
-
-        Adapters used to hard-default the env-pointer segment to "config",
-        silently ignoring a custom flag name.
-        """
+        """A custom config_flag is honored for env-specified config files."""
         cfg = tmp_yaml("host: envhost\nport: 5432\nname: envdb\n")
         result = loader.load(
             DbConfig,
@@ -3134,11 +3115,7 @@ class TestPipelineParity:
         assert result == DbConfig(host="envhost", port=5432, name="envdb")
 
     def test_config_append_syntax(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """--config.field+ appends file items to a list instead of replacing it.
-
-        Adapters used to load all CLI config files with plain replace semantics,
-        ignoring the trailing ``+``.
-        """
+        """--config.field+ appends file items to a list instead of replacing it."""
         base = tmp_yaml("users:\n  - alice\n  - bob\n", filename="base.yaml")
         extra = tmp_yaml("- carol\n", filename="extra.yaml")
         target = make_target("users", list[str])
@@ -3153,8 +3130,7 @@ class TestPipelineParity:
     def test_env_config_loads_named_file(self, loader: ConfargLoader, tmp_yaml) -> None:
         """env_config names an env var whose value is a config file path.
 
-        Adapters used to not support env_config at all.  The env var itself must
-        not be parsed as a field (no unknown-field warning / stray value).
+        The env var itself is not parsed as a field (no unknown-field warning / stray value).
         """
         cfg = tmp_yaml("host: filehost\nport: 1234\nname: filedb\n")
         result = loader.load(
@@ -3168,10 +3144,7 @@ class TestPipelineParity:
         assert result == DbConfig(host="filehost", port=9999, name="filedb")
 
     def test_env_config_subpath_ordering(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """Env-specified config files load shallow-to-deep, so deeper paths win.
-
-        Adapters used to load env config files in mapping order without sorting.
-        """
+        """Env-specified config files load shallow-to-deep, so deeper paths win."""
         base = tmp_yaml(
             """\
             db:
@@ -3210,8 +3183,7 @@ class TestPipelineParity:
     def test_scalar_root_target_via_env(self, loader: ConfargLoader) -> None:
         """A non-struct root target works through every integration (build's __root__ path).
 
-        Adapters used to call construct() directly, which lacked the __root__
-        unwrapping that build() does for scalar targets.  The CLI channel is
+        The CLI channel is
         covered by :class:`TestCliPrefixContract`, which needs a cli_prefix to
         name the root.
         """
@@ -3235,8 +3207,8 @@ class _RootItem:
 class TestCliPrefixContract:
     """``cli_prefix`` namespaces every confarg flag, identically in every integration.
 
-    The prefix was vanilla-only until the adapters learned to apply it when
-    registering flags and strip it when reading them back (BUG-2).  The loader
+    The adapters apply it when registering flags and strip it when reading them
+    back (BUG-2).  The loader
     harness hands it to ``populate_*`` only, so every test here also covers
     recovering the prefix recorded at registration time.
     """
@@ -3285,12 +3257,7 @@ class TestCliPrefixContract:
         assert loader.load(str | None, argv=["--app", "none"], env={}, cli_prefix="app", config_flag="") is None
 
     def test_bare_prefix_flag_on_struct_root_refused(self, loader: ConfargLoader) -> None:
-        """The bare ``--<prefix>`` flag names no field of a struct-like root (BUG-91).
-
-        Vanilla used to accept its value and then drop it — the empty path made the
-        write a no-op, so the merged dict simply lacked it — while every adapter
-        rejected the flag in its own parser.  The loud refusal is the contract.
-        """
+        """The bare ``--<prefix>`` flag names no field of a struct-like root (BUG-91)."""
         target = make_target("name", str)
         with pytest.raises((ConfargError, SystemExit)):
             loader.merge(target, argv=["--app", "val"], env={}, cli_prefix="app")
@@ -3387,11 +3354,7 @@ class TestCliPrefixContract:
         ],
     )
     def test_root_spec_is_shaped_as_a_field_of_its_type(self, root: Any) -> None:
-        """The bare prefix flag is registered in the shape a field of the root's type is (BUG-177).
-
-        It was reshaped to take exactly one token whatever the root collected, as vanilla's
-        loop took one, so a collection root's flag never took the run its field takes.
-        """
+        """The bare prefix flag is registered in the shape a field of the root's type is (BUG-177)."""
         [field_spec] = [s for s in build_static_flags(make_target("x", root), config_flag="") if s.name == "x"]
         root_spec = _whole_root_spec(root)
         shape = ("nargs", "whole_value", "stands_bare", "refuses_bare", "usage")
@@ -3415,11 +3378,7 @@ class TestCliPrefixContract:
         argv: list[str],
         expected: Any,
     ) -> None:
-        """``--app 1 2`` sets a collection root as ``--xs 1 2`` sets a field of its type (BUG-177).
-
-        The bare flag took one token, which construction refused as a string, and a second
-        one was refused as a stray positional.
-        """
+        """``--app 1 2`` sets a collection root as ``--xs 1 2`` sets a field of its type (BUG-177)."""
         assert space_sep_loader.load(root, argv=argv, env={}, cli_prefix="app", config_flag="") == expected
 
     def test_repeated_root_flag_joins_its_runs(self, repeated_loader: ConfargLoader) -> None:
@@ -3492,8 +3451,8 @@ class TestCliPrefixContract:
     ) -> None:
         """No flag addresses a path below a non-struct root: its value is set whole (BUG-172).
 
-        ``build()`` reads such a root from ``__root__`` alone, and vanilla wrote the path at the
-        top of the merged dict, where the value was dropped without a word.
+        ``build()`` reads such a root from ``__root__`` alone, so a value written at a path below
+        it would be dropped without a word.
         """
         with pytest.raises((UnknownArgumentError, SystemExit)):
             loader.merge(target, argv=argv, env={}, cli_prefix="app", config_flag="")
@@ -3614,9 +3573,8 @@ class TestInheritanceDispatchContract:
     def test_unimportable_class_tag_reaches_merged_dict(self, loader: ConfargLoader) -> None:
         """A --class tag naming no importable class still reaches the merged dict.
 
-        Vanilla stores the raw string and lets ``build()`` raise the import error naming the
-        path; an adapter that dropped the tag when the import failed answered instead with a
-        misleading "no discriminator was provided" complaint (BUG-45).
+        Every front-end stores the raw string and lets ``build()`` raise the import error
+        naming the path (BUG-45).
         """
         merged = loader.merge(_BaseDB, argv=["--class", "no.such.module.Class"], env={}, config_flag="")
         assert merged == {"class": "no.such.module.Class"}
@@ -3624,8 +3582,8 @@ class TestInheritanceDispatchContract:
     def test_unimportable_field_class_tag_reaches_merged_dict(self, loader: ConfargLoader) -> None:
         """A nested path keeps its tag, not silence, when the named class does not import.
 
-        The field-level shape loses more than the tag when it regresses: the recursion into
-        the subclass fields is skipped along with it, so the whole ``db`` key vanishes.
+        Losing the tag at the field level would skip the recursion into the subclass fields
+        too, so the whole ``db`` key would vanish.
         """
         merged = loader.merge(_NestedDB, argv=["--db.class", "no.such.module.Class"], env={}, config_flag="")
         assert merged == {"db": {"class": "no.such.module.Class"}}
@@ -3633,9 +3591,8 @@ class TestInheritanceDispatchContract:
     def test_valid_tag_refuses_other_subclass_flags(self, loader: ConfargLoader) -> None:
         """A valid tag types the flags below it by the subclass it names, so a sibling's flag is refused.
 
-        An adapter that descended only into the named subclass dropped the flag silently
-        (BUG-69); the flag is an error in every front-end, now at parse, as a typo below a
-        struct is: the tag names the class that builds the node.
+        The flag is an error at parse in every front-end, as a typo below a struct is: the
+        tag names the class that builds the node (BUG-69).
         """
         with pytest.raises((UnknownArgumentError, SystemExit)):
             loader.merge(
@@ -3688,8 +3645,7 @@ class TestInheritanceDispatchContract:
         """Without a tag anywhere, a subclass's flag still reaches the merged dict.
 
         Vanilla coerces the flag by the subclass's own field type and leaves ``build()``
-        to raise the missing-discriminator complaint; the inheritance branch alone
-        returned before any descent and dropped the flag outright (BUG-83).
+        to raise the missing-discriminator complaint, and the adapters agree (BUG-83).
         """
         merged = loader.merge(_BaseDB, argv=["--host", "db.example.com", "--port", "5432"], env={}, config_flag="")
         assert merged == {"host": "db.example.com", "port": 5432}
@@ -3701,7 +3657,7 @@ class TestInheritanceDispatchContract:
 
 
 # ---------------------------------------------------------------------------
-# A tag on a subclass-less struct path (the walk registered no tag flag)
+# A tag on a subclass-less struct path
 # ---------------------------------------------------------------------------
 
 
@@ -3734,8 +3690,7 @@ class TestSubclasslessStructTagContract:
 
         Vanilla's tag rule answers the tag segment whatever the target, so the tag
         reaches ``build()``, which raises the subclass complaint naming the class; the
-        adapters registered no tag flag for a subclass-less struct root, so their
-        frameworks rejected the flag at parse time with ``unrecognized arguments``.
+        adapters register the tag flag on a subclass-less struct root too.
         """
         with pytest.raises(TypeCoercionError, match="is not a subclass of"):
             loader.load(_TaglessRoot, argv=["--class", "decimal.Decimal"], env={}, config_flag="")
@@ -3766,7 +3721,7 @@ class TestSubclasslessStructTagContract:
         """An ``Optional[<subclass-less struct>]`` field takes the tag too (BUG-92).
 
         The tag names no subclass of the one variant, so the complaint is the one vanilla
-        raises at build() -- not the parse-time rejection the adapters answered with.
+        raises at build(), on every front-end.
         """
         with pytest.raises(TypeCoercionError, match=re.escape("Class 'decimal.Decimal' at 'inner' is not a subclass")):
             loader.load(_TaglessOptional, argv=["--inner.class", "decimal.Decimal"], env={}, config_flag="")
@@ -3978,8 +3933,7 @@ class TestUnionFieldTagContract:
     def test_tag_refuses_other_variants_flags(self, loader: ConfargLoader) -> None:
         """A tag on a union field types its flags by the variant it names, refusing the others' (BUG-69).
 
-        Descending only into the named variant dropped the rest from the adapters' merged
-        dict; the other variants' flags are refused at parse in every front-end.
+        The other variants' flags are refused at parse in every front-end.
         """
         with pytest.raises((UnknownArgumentError, SystemExit)):
             loader.merge(
@@ -4062,10 +4016,8 @@ class TestUnionFieldTagContract:
 class TestAnOpenerNamingAProtocolContract:
     """An opener naming a Protocol class is refused as one, before anything is called (BUG-296).
 
-    It was called like any class, so the refusal was Python's ``Protocols cannot be
-    instantiated``, read as an empty call the user could fix by supplying fields, and a field
-    supplied beside it was refused against the ``args`` and ``kwargs`` of ``typing``'s
-    placeholder constructor. No key makes a Protocol buildable.
+    No key makes a Protocol buildable, so the refusal asks for an implementer rather than for
+    fields.
     """
 
     @pytest.mark.parametrize(
@@ -4245,9 +4197,8 @@ class TestVariantOwnerConflictContract:
     def test_disagreeing_owners_raw_without_tag(self, loader: ConfargLoader) -> None:
         """Vanilla returns the raw token when the variants disagree about a field's type.
 
-        The adapters' collector walked each variant in turn and let the last write
-        win, so the merged dict held that variant's coercion — ``7.0`` here —
-        instead of the token ``build()`` resolves (BUG-84).
+        The merged dict holds the token ``build()`` resolves, not one variant's coercion such as
+        ``7.0`` here, on every front-end (BUG-84).
         """
         merged = loader.merge(_OwnersDisagree, argv=["--u.a", "7"], env={}, config_flag="")
         assert merged == {"u": {"a": "7"}}
@@ -4255,9 +4206,7 @@ class TestVariantOwnerConflictContract:
     def test_disagreeing_owners_coerced_by_the_tagged_variant(self, loader: ConfargLoader) -> None:
         """A tag names the variant that builds the field, so its type coerces the flag in every front-end.
 
-        With a tag the re-dispatch inside each sibling walk left the *named* variant's
-        coercion standing while vanilla returned the raw token (BUG-84); vanilla now reads
-        the tag too, so all five coerce by the named variant.
+        All five front-ends read the tag and coerce by the named variant (BUG-84).
         """
         merged = loader.merge(
             _OwnersDisagree,
@@ -4280,8 +4229,7 @@ class TestVariantOwnerConflictContract:
     def test_single_owner_keeps_own_coercion(self, loader: ConfargLoader) -> None:
         """A flag only one variant owns keeps that variant's coercion.
 
-        Guards the fix against over-firing: the conflict rule applies only where
-        several owners disagree about the type.
+        The conflict rule applies only where several owners disagree about the type.
         """
         merged = loader.merge(_OwnersDisagree, argv=["--u.only", "5"], env={}, config_flag="")
         assert merged == {"u": {"only": 5}}
@@ -4308,8 +4256,7 @@ class TestVariantOwnerConflictContract:
     def test_disagreeing_owner_raw_after_its_subflag_wins(self, loader: ConfargLoader) -> None:
         """A disagreeing-owner flag typed after its own sub-flag keeps the raw token (BUG-85).
 
-        The conflict store is written before the variant walks, so a ``--u.a.b``
-        the later ``--u.a`` had already overwritten came back on the adapters:
+        The later ``--u.a`` overwrites the ``--u.a.b`` before it on every front-end:
         the store is ``str`` here (a struct versus a scalar own ``a``), while
         its sub-flag stays a single owner's and is walked.
         """
@@ -4319,8 +4266,7 @@ class TestVariantOwnerConflictContract:
     def test_disagreeing_owner_raw_before_its_subflag_is_walked(self, loader: ConfargLoader) -> None:
         """A disagreeing-owner flag typed first is descended into by its sub-flag (BUG-85).
 
-        Guards the fix against over-firing: the walk's write lands on top of
-        the raw store, as vanilla's later write does.
+        The walk's write lands on top of the raw store, as vanilla's later write does.
         """
         merged = loader.merge(_StructScalarDisagree, argv=["--u.a", "9", "--u.a.b", "7"], env={}, config_flag="")
         assert merged == {"u": {"a": {"b": 7}}}
@@ -4329,8 +4275,7 @@ class TestVariantOwnerConflictContract:
         """Two disagreeing paths, one below the other, are stored in argv order (BUG-85).
 
         ``a`` and ``a.b`` disagree between the variants here, so both are raw
-        stores; the collector wrote them in walk order, so the deeper store
-        covered the shallower one whatever argv spelled.
+        stores, and the later one in argv covers the earlier.
         """
         merged = loader.merge(_NestedOwnersDisagree, argv=["--u.a.b", "7", "--u.a", "9"], env={}, config_flag="")
         assert merged == {"u": {"a": "9"}}
@@ -4456,8 +4401,8 @@ class TestSubclassOverrideContract:
     def test_overridden_field_coerced_by_the_tagged_subclass(self, loader: ConfargLoader) -> None:
         """A tag naming the overriding subclass names the class that builds the field: its ``float`` coerces it.
 
-        Without a tag the base answers (BUG-86); with one, the base's ``int`` built a value
-        the subclass's ``float`` field refuses, as a file's ``7`` is refused.
+        Without a tag the base answers (BUG-86); with one, the base's ``int`` would build a
+        value the subclass's ``float`` field refuses, as a file's ``7`` is refused.
         """
         tag = f"{__name__}._OverOverride"
         merged = loader.merge(_OverHolder, argv=["--x.class", tag, "--x.a", "7"], env={}, config_flag="")
@@ -4782,7 +4727,7 @@ class _WithStrBools:
 
 @dataclass
 class _WithListMap:
-    """Dict field whose *values* are collections, so a subkey flag is itself multi-token."""
+    """Dict field whose values are collections, so a subkey flag is itself multi-token."""
 
     data: dict[str, list[int]] = dataclasses.field(default_factory=dict)
 
@@ -4886,8 +4831,8 @@ class _NestedDicts:
 class TestCollectionPatchContract:
     """List index/append/delete and dict-subkey CLI patches resolve identically everywhere.
 
-    These were vanilla-only before ``build_dynamic_flags`` registered the
-    argv-derived patch flags; vanilla's loop writes them in command order.
+    ``build_dynamic_flags`` registers the argv-derived patch flags, and vanilla's loop
+    writes them in command order.
     """
 
     @pytest.mark.parametrize(
@@ -4920,12 +4865,9 @@ class TestCollectionPatchContract:
     def test_index_set_beside_a_plain_occurrence_records_the_op(self, loader: ConfargLoader) -> None:
         """An index patch over a list the same channel collected records, not applies (BUG-67).
 
-        Within one channel the op is a *record*: vanilla's ``_set_nested`` promotes the
+        Within one channel the op is a record: vanilla's ``_set_nested`` promotes the
         stored list into the ``__base__`` base and sets the index key beside it, leaving
-        ``build()`` to apply it. The adapters' join deep-merged the patch scan over the
-        collected value, and ``_deep_merge`` applied the op on the spot — the same list
-        built, but a merged dict that is not byte-identical, with the base list hidden
-        from no one but the op that consumed it.
+        ``build()`` to apply it. Every front-end's merged dict holds the record, byte for byte.
         """
         argv = ["--users", "alice", "--users", "bob", "--users.0", "allan"]
         assert loader.merge(_WithUsers, argv=argv, env={}) == {
@@ -5008,10 +4950,7 @@ class TestCollectionPatchContract:
         argv: list[str],
         merged: dict[str, Any],
     ) -> None:
-        """An element flag over a fixed-arity type takes one token per position, as the field flag does (BUG-198).
-
-        It registered ``nargs="*"``, which click and typer read as one token per occurrence.
-        """
+        """An element flag over a fixed-arity type takes one token per position, as the field flag does (BUG-198)."""
         assert loader.merge(target, argv=argv, env={}) == merged
 
     def test_fixed_arity_element_flag_builds(self, loader: ConfargLoader) -> None:
@@ -5036,9 +4975,8 @@ class TestCollectionPatchContract:
         """A subkey or element flag over a one-token type leaves the next token a stray (BUG-179).
 
         Vanilla consumes one token for it, as for a field flag of that type, and refuses
-        the next as a stray positional; click and typer refuse it in their own parser. A
-        greedy registration let argparse and cyclopts bind the stray to the flag, and the
-        loop, told the host binds no run to that type, skipped it as the host's positional.
+        the next as a stray positional; click and typer refuse it in their own parser, and
+        argparse and cyclopts as vanilla does.
         """
         with pytest.raises((UnknownArgumentError, SystemExit)) as exc_info:
             loader.merge(target, argv=argv, env={})
@@ -5066,9 +5004,8 @@ class TestCollectionPatchContract:
     def test_tuple_index_patch_beside_a_plain_occurrence_records_the_op(self, loader: ConfargLoader) -> None:
         """A fixed tuple's index patch rides the collected tokens as the ``__base__`` base (BUG-67).
 
-        Same defect as the varlen spelling: the join applied the op to the collected
-        list instead of recording it, so the adapters held ``[en, FR]`` where vanilla
-        holds the operation ``{__base__: [fr, FR], '0': en}``.
+        The merged dict holds the operation ``{__base__: [fr, FR], '0': en}`` on every
+        front-end, not the list ``[en, FR]`` it makes.
         """
         argv = ["--lang", "fr", "FR", "--lang.0", "en"]
         assert loader.merge(_WithLang, argv=argv, env={}) == {"lang": {ListOp.BASE: ["fr", "FR"], "0": "en"}}
@@ -5111,10 +5048,9 @@ class TestCollectionPatchContract:
         assert cfg.t == (_Point(9, 2), 5)
 
     def test_list_index_past_config_base_still_errors(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """The same out-of-base index on a *list* field still errors (replacement-only).
+        """The same out-of-base index on a list field still errors (replacement-only).
 
-        Confirms the deferral only relocated the list error to build() — it did not
-        weaken list semantics.
+        The deferral moves the list error to build() and leaves list semantics as they are.
         """
         base = tmp_yaml("users: [alice, bob]\n")
         with pytest.raises(ConfargError):
@@ -5154,8 +5090,7 @@ class TestCollectionPatchContract:
         """An append over a list the same channel collected records, not applies (BUG-67).
 
         Vanilla's ``_merge_append_ops`` wraps the stored list as the ``__base__`` base and
-        carries the appended items under ``'+'`` beside it; the adapters' join applied
-        the append on the spot.
+        carries the appended items under ``'+'`` beside it, on every front-end.
         """
         argv = ["--users", "alice", "--users", "bob", "--users+", "carol"]
         assert loader.merge(_WithUsers, argv=argv, env={}) == {
@@ -5204,8 +5139,8 @@ class TestCollectionPatchContract:
         """An index delete over a list the same channel collected records, not applies (BUG-67).
 
         Vanilla's ``_accumulate_list_delete`` promotes the stored list into the
-        ``__base__`` base and accumulates the index under ``__delete__``; the adapters' join deleted
-        the element from the collected list on the spot.
+        ``__base__`` base and accumulates the index under ``__delete__``, on every
+        front-end.
         """
         argv = ["--users", "alice", "--users", "bob", "--users.0-"]
         assert loader.merge(_WithUsers, argv=argv, env={}) == {
@@ -5217,8 +5152,8 @@ class TestCollectionPatchContract:
         """An index delete after a whole-field delete finds no list to delete from (BUG-116).
 
         The whole-field delete cuts the field off from the lower sources, so the index
-        delete records like a lone ``--users.0-`` and fails as it does with no file.  Its
-        descent once read the sentinel as a dict (BUG-77).
+        delete records like a lone ``--users.0-`` and fails as it does with no file, never
+        reading the sentinel as a dict (BUG-77).
         """
         argv = ["--users-", "--users.0-"]
         assert loader.merge(_WithUsers, argv=argv, env={}) == {"users": {ListOp.DELETE: [0]}}
@@ -5271,10 +5206,7 @@ class TestCollectionPatchContract:
         delete: str,
         expected: _DefaultedSection,
     ) -> None:
-        """A field delete beside a root ``json`` cast still deletes in the layers below (BUG-186).
-
-        The fold spent the delete on the decoded object and dropped it, so the file's value came back.
-        """
+        """A field delete beside a root ``json`` cast still deletes in the layers below (BUG-186)."""
         base = tmp_yaml("sec: {a: 5, b: 6}\n")
         argv = ["--config", str(base), "--json", root_json, delete]
         assert loader.load(_WithDefaultedSection, argv=argv, env={}).sec == expected
@@ -5287,8 +5219,7 @@ class TestCollectionPatchContract:
         """A key delete beside the root ``json`` object survives a flag refining its node (BUG-227).
 
         The object and the flags are one source, so the flag's dict does not spend the delete: it
-        deletes the file's ``sec.a`` as it does with no flag after it. The delete was spelled in the
-        object until a decoded value became data (Q-7).
+        deletes the file's ``sec.a`` as it does with no flag after it.
         """
         base = tmp_yaml("sec: {a: 5, b: 6}\n")
         argv = ["--config", str(base), "--json", '{"sec": {"b": 8}}', "--sec.a-", "--sec.b", "3"]
@@ -5306,17 +5237,14 @@ class TestCollectionPatchContract:
         loader: ConfargLoader,
         argv: list[str],
     ) -> None:
-        """A key delete an earlier flag gave a key to is done, whatever lies below (BUG-98).
-
-        Found fixing BUG-227, which keeps the same delete spent in a file and beside an include.
-        """
+        """A key delete an earlier flag gave a key to is done, whatever lies below (BUG-98)."""
         assert loader.load(_WithMap, argv=argv, env={}).data == {"y": 2}
 
     def test_key_delete_that_met_its_key_in_a_root_json_cast_needs_nothing_below(self, loader: ConfargLoader) -> None:
         """A key delete the root ``json`` object gave a key to is done, whatever lies below (BUG-186).
 
         Kept for the layers below, it must not survive them as the sentinel a delete with no base
-        leaves (BUG-98): the decoded object was its base.
+        leaves (BUG-98): the decoded object is its base.
         """
         argv = ["--json", '{"data": {"x": 1, "y": 2}}', "--data.x-"]
         assert loader.load(_WithMap, argv=argv, env={}).data == {"y": 2}
@@ -5351,8 +5279,8 @@ class TestCollectionPatchContract:
     def test_index_delete_into_an_appended_item_records_inside_it(self, loader: ConfargLoader) -> None:
         """An index delete below ``-1`` after an append lands in the appended item (BUG-77).
 
-        The index set there already did; the index delete had a descent of its own that
-        skipped the append-spec and recorded under a stray ``'-1'`` key beside the ``'+'``.
+        The index delete descends as the index set does, into the appended item rather than
+        under a ``'-1'`` key beside the ``'+'``.
         """
         argv = ["--items+", '{"tags": ["a", "b"]}', "--items.-1.tags.0-"]
         assert loader.merge(_WithTaggedItems, argv=argv, env={}) == {
@@ -5377,9 +5305,8 @@ class TestCollectionPatchContract:
 
         The whole-field delete is idempotent anyway, but a value-less cyclopts
         parameter refuses a second occurrence with a usage error where the other
-        front-ends take it in stride.  The delete's value never reaches a parse
-        result the collector reads — the patch scan reads argv directly — so
-        repetition must not be a framework question.
+        front-ends take it in stride.  The delete is read off argv, never off a
+        parse result, so repetition must not be a framework question.
         """
         cfg = loader.load(_WithUsers, argv=["--users", "a", "--users-", "--users-", "--users", "b"], env={})
         assert cfg.users == ["b"]
@@ -5500,9 +5427,8 @@ class TestCollectionPatchContract:
         """A whole-field delete ends the list being built, so the next occurrence starts over (BUG-76).
 
         A framework's parse result has accumulated every plain occurrence into one
-        value, so the token spelled before the delete survives *inside* the value of
-        the occurrence after it unless the collector reads the occurrences back off
-        argv, where the delete still stands between them.
+        value, so the occurrences are read back off argv, where the delete still stands
+        between them.
         """
         cfg = loader.load(_WithUsers, argv=["--users", "y", "--users-", "--users", "b"], env={})
         assert cfg.users == ["b"]
@@ -5595,8 +5521,8 @@ class TestCollectionPatchContract:
     def test_dict_key_spelling_no_identifier(self, loader: ConfargLoader, key: str) -> None:
         """A dict key is any string, whatever a Python identifier may hold (BUG-173).
 
-        Cyclopts names a parameter per flag, and once named ``--d.x[0].k``'s ``d__x[0]__k``,
-        which ``inspect.Parameter`` refused before parsing started.
+        Cyclopts names a parameter per flag, and ``inspect.Parameter`` refuses a name that is
+        no identifier, such as ``d__x[0]__k``.
         """
         cfg = loader.load(_NestedDicts, argv=[f"--d.{key}.k", "1"], env={})
         assert cfg.d == {key: {"k": 1}}
@@ -5620,8 +5546,8 @@ class TestCollectionPatchContract:
     ) -> None:
         """Two flags are two parameters, even when a key spells what another's separator maps to (BUG-173).
 
-        Cyclopts once named both ``--d.a__b.c`` and ``--d.a.b__c`` ``d__a__b__c``, registered
-        the first alone and refused the second as an unknown option.
+        Naming both ``--d.a__b.c`` and ``--d.a.b__c`` ``d__a__b__c`` would register the first
+        alone on cyclopts and refuse the second as an unknown option.
         """
         cfg = loader.load(_NestedDicts, argv=["--config", str(tmp_yaml(base)), *argv], env={})
         assert {k: getattr(cfg, k) for k in merged} == merged
@@ -5643,9 +5569,8 @@ class TestCollectionPatchContract:
     ) -> None:
         """Below a sequence a segment is an index as ``str()`` writes one, or no path (BUG-170).
 
-        The walk once stepped into the element whatever the segment spelled, so ``--xs.* 5``
-        wrote the merge's own ``'*'`` key and ``build()`` crashed on it, and ``--xs.+ 1``
-        appended. A list below a dict is no key of the dict, so it is refused there too. A
+        ``--xs.* 5`` writes no ``'*'`` key of the merge's own, and ``--xs.+ 1`` is no append.
+        A list below a dict is no key of the dict, so it is refused there too. A
         lone ``+`` or ``-`` misses its name, as ``--sub.+`` does (BUG-265); any other segment
         is told it names no element, as its environment variable is.
         """
@@ -5739,7 +5664,7 @@ class TestCollectionPatchContract:
         """A flag whose name ends in ``*`` sets that key on every front-end (BUG-180).
 
         Cyclopts strips one trailing ``*`` off a parameter name, its own flattening syntax,
-        so it refused the flag the user typed as an unknown option.
+        which the flag's registration gets around.
         """
         assert loader.merge(_StarKeys, argv=argv, env={}) == merged
 
@@ -5773,8 +5698,7 @@ class TestCollectionPatchContract:
     ) -> None:
         """``--data.1-`` deletes the key ``1`` of a dict, as ``--data.a-`` deletes ``a`` (BUG-174).
 
-        The delete once read any segment ``int()`` takes as a list index, never asking the
-        type, and wrote ``__delete__: [1]`` beside the dict's keys, which ``build()`` refused.
+        The type decides: below a dict, ``1`` is a key, not a list index.
         """
         base = tmp_json(json.dumps({"data": {key: 5, "a": 6}}))
         cfg = loader.load(_WithMap, argv=["--config", str(base), f"--data.{key}-"], env={})
@@ -5806,7 +5730,8 @@ class TestCollectionPatchContract:
     def test_reserved_key_typed_as_a_dict_key_is_refused(self, loader: ConfargLoader, key: str) -> None:
         """A key the merge or ``build()`` reads as its own is no flag's to write (FEAT-3).
 
-        ``--d.__cast__ int --d.__value__ 5`` once built the dict field as the integer 5.
+        ``--d.__cast__ int --d.__value__ 5`` is refused rather than building the dict field as the
+        integer 5.
         """
         with pytest.raises((ConfargError, SystemExit)) as excinfo:
             loader.merge(_SequenceSegments, argv=[f"--d.{key}", "5"], env={})
@@ -5836,9 +5761,7 @@ class _DecodedInto:
 class TestADecodedValueIsData:
     """A JSON value on argv is data: its keys never spell a merge op, only a file's do (Q-7, BUG-228).
 
-    A decoded object was normalized like a file's document, so ``{"a-": null}`` deleted, but only
-    in some positions: at the root cast's top level the objects' own fold spent the delete, and
-    the file's value came back.
+    ``{"a-": null}`` sets the key ``a-`` in every position, the root cast's top level included.
     """
 
     @pytest.fixture
@@ -6295,6 +6218,7 @@ class _ComputedLoneCfg:
     p: bool | list[str] = False
     q: int | list[int] | None = None
     xs: list[int] | None = None
+    anys: list[Any] | None = None
     name: str = "n"
     d: str = "0"
     e: str = "ne"
@@ -6303,8 +6227,8 @@ class _ComputedLoneCfg:
 class TestALoneComputedTokenKeepsItsShapeContract:
     """A lone token holding ``${...}`` or ``$${...}`` keeps the shape the parser gave it, not its typing (BUG-366).
 
-    The fallback to a one-item list and the none remedy are what the parser decided of a lone token;
-    resolution used to drop them with the token's class. The text resolution computes is a value, as
+    The fallback to a one-item list and the none remedy are what the parser decided of a lone token,
+    and resolution keeps them. The text resolution computes is a value, as
     at any field: an ``int`` refuses ``'80'``, and ``'none'`` is no none word.
 
     (docs-dev/architecture/cli-parsing/token-consumption.md#unions-with-sequence-variants)
@@ -6347,12 +6271,29 @@ class TestALoneComputedTokenKeepsItsShapeContract:
         ):
             loader.load(_ComputedLoneCfg, argv=[flag, token], env={})
 
+    def test_computed_text_reaches_an_any_item_as_str(self, loader: ConfargLoader) -> None:
+        """``--anys 'a-${name}'`` builds ``['a-n']`` of a plain ``str``, as ``--anys hello`` does."""
+        (item,) = loader.load(_ComputedLoneCfg, argv=["--anys", "a-${name}"], env={}).anys
+        assert type(item) is str
+
+    @pytest.mark.parametrize(
+        ("flag", "message"),
+        [
+            ("--q", "Cannot coerce str 'a0' to int | list[int] | None"),
+            ("--xs", "Cannot coerce str 'a0' to int"),
+        ],
+        ids=["union", "optional-list"],
+    )
+    def test_a_refusal_names_computed_text_str(self, loader: ConfargLoader, flag: str, message: str) -> None:
+        """The text ``'a${d}'`` computes is named a ``str`` in the refusal, as a written token is."""
+        with pytest.raises(confarg.exceptions.TypeCoercionError, match=re.escape(message)):
+            loader.load(_ComputedLoneCfg, argv=[flag, "a${d}"], env={})
+
 
 class TestExpressionOverCliContract:
     """A config expression resolves against a CLI-overridden numeric field in every backend.
 
-    Regression for the deferred-coercion gap: adapters used to leave the CLI
-    value as a string, so ``${base * 3}`` raised; eager leaf coercion fixes it.
+    Every front-end coerces the CLI value eagerly, so ``${base * 3}`` multiplies a number.
     """
 
     def test_expr_references_cli_number(self, loader: ConfargLoader, tmp_yaml) -> None:
@@ -6636,12 +6577,8 @@ class _LeafConfig:
 class TestExpressionIntoRestrictedFieldContract:
     """A ``${...}`` token reaches a Literal/Enum field through every front-end.
 
-    Regression for the parse-time ``choices`` divergence: the adapters used to
-    hand ``FlagSpec.choices`` straight to argparse / ``click.Choice`` /
-    ``Literal[...]``, which rejected ``${name}`` before confarg saw it, while
-    vanilla (and the env and config-file channels of every front-end) accepted
-    it.  An expression's value is unknown until ``resolve_expressions`` runs, so
-    the domain check belongs to ``build()``.
+    An expression's value is unknown until ``resolve_expressions`` runs, so the domain
+    check belongs to ``build()``, not to a host's ``choices``.
     """
 
     @pytest.fixture(autouse=True, params=[False, True], ids=["pydantic-absent", "pydantic-imported"])
@@ -6676,10 +6613,9 @@ class TestExpressionIntoRestrictedFieldContract:
     def test_expr_into_registered_leaf_field(self, loader: ConfargLoader) -> None:
         """An expression survives eager coercion to a registered leaf type (``Path``).
 
-        ``Path("${base}/logs")`` coerces *successfully*, so before the explicit
-        expression check in ``_try_coerce`` the token became a ``Path`` that
-        ``resolve_expressions`` (which scans ``str`` leaves only) never revisited
-        — silently yielding a literal ``${base}/logs`` path.
+        ``Path("${base}/logs")`` coerces, and ``resolve_expressions`` scans ``str`` leaves
+        only, so ``_try_coerce`` keeps an expression a string rather than a literal
+        ``${base}/logs`` path.
         """
         cfg = loader.load(_LeafConfig, argv=["--base", "/app", "--log", "${base}/logs"], env={})
         assert cfg.log == Path("/app/logs")
@@ -6775,9 +6711,7 @@ _TYPED_LEAF_EXPRESSIONS = {"tag": "${colour}@${p}", "copy": "${colour}", "low": 
 class TestTypedLeafReadContract:
     """An expression reads an Enum or registered leaf as its object, whichever channel wrote it (BUG-246).
 
-    The argv and env channels coerced such a token eagerly while a file kept its string, so
-    an interpolation wrote ``Color.RED`` from one channel and ``red`` from another. Each
-    source spells the leaves differently, the enums by name or by value; every one reads
+    Each source spells the leaves differently, the enums by name or by value; every one reads
     the same object, and writes its dump form, never ``str()``.
     """
 
@@ -7155,8 +7089,7 @@ _SPECS_BESIDE_A_STRUCT = {
 class TestCallableBesideAnotherVariantContract:
     """A Callable beside a struct variant is built from every channel's spelling of a spec (BUG-234).
 
-    The CLI and the environment already merged the spec a file writes; construction routed it to
-    the struct variant's tag, or tried the Callable as a scalar that resolves no spec.
+    Construction reads the spec as the Callable's, not as the struct variant's tag nor as a scalar.
     """
 
     @pytest.mark.parametrize("source", ["argv", "env", "file"])
@@ -7216,8 +7149,8 @@ class _AnyBeforeCallableCfg:
 class TestCallableBesideAnotherVariantRegistrationContract:
     """A Callable beside another variant advertises the openers construction reads, as a lone one does (BUG-250).
 
-    Registration keyed the openers on a field that unwraps to a Callable, so a union holding one
-    listed only the tag, though every opener parses in all five front-ends.
+    A union holding one lists every opener beside the tag, as every opener parses in all five
+    front-ends.
     """
 
     def test_openers_beside_a_struct_variant(self, populating_loader: ConfargLoader) -> None:
@@ -7374,11 +7307,7 @@ class TestCallableOpenerRegistrationContract:
         populating_loader: ConfargLoader,
         tmp_path: Path,
     ) -> None:
-        """A spec a file holds in a list item buys its argument flags (BUG-343).
-
-        The scan of the specs a configuration names walked struct fields alone, so a list
-        item's spec registered its argument flags only once one was typed.
-        """
+        """A spec a file holds in a list item buys its argument flags (BUG-343)."""
         config = tmp_path / "c.json"
         config.write_text(json.dumps({"items": [{"fn": f"{__name__}._shout"}]}))
         flags = populating_loader.registered_flags(_CallableItems, argv=["--config", str(config)])
@@ -7394,8 +7323,8 @@ class TestCallableOpenerRegistrationContract:
     ) -> None:
         """A dict key holding a dot is no flag's segment, so the spec it holds buys no argument flag.
 
-        Spelled back as a dotted path, ``a.b`` read as two segments, and ``--table.a.b.args.name``
-        was listed where the parse refuses it.
+        Spelled back as a dotted path, ``a.b`` reads as two segments, so
+        ``--table.a.b.args.name`` is not listed: the parse refuses it.
         """
         table = {"a.b": f"{__name__}._shout"}
         if channel == "file":
@@ -7656,11 +7585,7 @@ class TestCallOnTheCliContract:
         assert cfg.p == _CallPoint(a=6, b=3)
 
     def test_whole_value_the_field_does_not_decode_opens_no_call(self, loader: ConfargLoader) -> None:
-        """A ``{…}`` value at an int field is text, as the loop stores it: it opens no call (BUG-216).
-
-        The scan for typed-call openings decoded every ``{``-led value, so ``--n.x`` was taken
-        for an argument of a call the merged dict never held, and the text was dropped.
-        """
+        """A ``{…}`` value at an int field is text, as the loop stores it: it opens no call (BUG-216)."""
         blob = json.dumps({"call": f"{__name__}._twice"})
         with pytest.raises((UnknownArgumentError, SystemExit)):
             loader.merge(_TypedCallConfig, argv=["--n", blob, "--n.x", "4"], env={})
@@ -7775,9 +7700,8 @@ def _nests(levels: int) -> dict[str, Any] | None:
 class TestACallsValueIsBoundedContract:
     """A call's value is bounded where it enters, as ``build()`` data is, in every front-end (BUG-297).
 
-    A call whose value was another call at the same node was made again through construction,
-    with nothing to end the chain, and a value holding itself was walked until Python's own limit:
-    both raised a raw ``RecursionError``.
+    A call whose value is another call at the same node, and a value holding itself, are refused
+    rather than raising a raw ``RecursionError``.
     """
 
     def test_a_call_whose_value_is_the_same_call_is_refused_as_a_cycle(self, loader: ConfargLoader) -> None:
@@ -7943,8 +7867,8 @@ def _box_of_text() -> _CallBox[Any]:
 class TestACallsValueIsReadByConstructionContract:
     """A call's value is read by construction, as ``build()`` data is, in every front-end (BUG-293).
 
-    A value whose outer class matched the annotation was taken as it was, unchecked at every
-    depth below it: a three-item tuple under ``tuple[int, int]``, strings in a ``list[int]``.
+    Every depth is checked, not only the outer class: a three-item tuple under
+    ``tuple[int, int]`` and strings in a ``list[int]`` are refused.
     """
 
     def _load(self, loader: ConfargLoader, name: str, target: str) -> Any:
@@ -8036,10 +7960,7 @@ def _tagged_model() -> dict[str, Any]:
 
 
 class TestACallsValueIsConfigurationOnAnAnyNodeContract:
-    """An ``Any`` node reads a call's value as configuration written in its place, in every front-end (BUG-293).
-
-    It took the value as it was, since ``_accepts(Any, …)`` answered before construction did.
-    """
+    """An ``Any`` node reads a call's value as configuration written in its place, in every front-end (BUG-293)."""
 
     @pytest.mark.parametrize(
         ("target", "expected"),
@@ -8120,11 +8041,7 @@ def _three() -> int:
 
 
 class TestACallsValueIsConfigurationOnACallableNodeContract:
-    """A Callable node reads a call's value as configuration written in its place, in every front-end (FEAT-61).
-
-    It refused any value that was not callable already, a dotted path or a spec included:
-    ``'call:' at 'f': …(**{}) returned 'str', which is not callable.``
-    """
+    """A Callable node reads a call's value as configuration written in its place, in every front-end (FEAT-61)."""
 
     @pytest.mark.parametrize(
         ("target", "x", "expected"),
@@ -8556,8 +8473,8 @@ class _Restated:
 class TestARestatedOpenerStartsAfreshContract:
     """Within one source, a second opener or tag at a node starts it afresh, as a higher layer's does (BUG-238).
 
-    It replaced its own key only, so the arguments and fields written for the first target
-    stayed beside the second. The first opener stays order-free.
+    The arguments and fields written for the first target go with it. The first opener stays
+    order-free.
     """
 
     def test_a_restated_bind_drops_the_arguments(self, loader: ConfargLoader) -> None:
@@ -8633,9 +8550,7 @@ class _SelfNamed:
 class TestATagNamingTheBaseItselfContract:
     """A tag naming the class its field declares builds that class from its own flags (BUG-358).
 
-    Registration listed the named class beside the base's subclasses, so a struct naming
-    itself registered its own flags again, without end, and every adapter raised
-    ``RecursionError``.
+    A struct naming itself registers its own flags once, not again without end.
     """
 
     def test_a_base_named_by_its_tag(self, loader: ConfargLoader) -> None:
@@ -8699,8 +8614,7 @@ def _members_below(flags: set[str], node: str) -> set[str]:
 class TestANamedNodeRegistersItsClassAloneContract:
     """A node that names a class registers that class's fields and no other's (BUG-360).
 
-    Registration listed every subclass's or variant's fields whatever the tag named, so help
-    and completion offered flags the parse then refused.
+    Help and completion offer no flag the parse refuses.
     """
 
     @pytest.mark.parametrize(
@@ -8904,8 +8818,7 @@ class _SlotBack:
 class TestAClassAnAnySlotNamesContract:
     """A class the class key names below an ``Any`` registers its fields as a field typed by it does.
 
-    Its fields were registered flat, so ``--slot.inner.x`` was accepted and never offered; the
-    walk below it stops at a node already on its path (BUG-225).
+    ``--slot.inner.x`` is offered as it is accepted; the walk below it stops at a node already on its path (BUG-225).
     """
 
     @pytest.mark.parametrize(
@@ -9021,10 +8934,8 @@ class _Under:
 class TestAClassKeyBelowANamedNodeContract:
     """A class key below a node another naming types is read by that naming (BUG-362).
 
-    The scan of argv's whole values, and of the class keys a layer holds, typed each path by
-    the declared types alone: below a union or a base whose variants type a member apart, it
-    found no field reading the value, so the class key there named nothing and every
-    subclass of the member registered.
+    Below a union or a base whose variants type a member apart, the naming above decides which
+    field reads the value, so the class key there names a class rather than nothing.
     """
 
     _A1 = json.dumps({"class": f"{__name__}._UnderInnerA1"})
@@ -9124,9 +9035,9 @@ class _LayeredTypes:
 class TestTheTypeDecidesAcrossLayersContract:
     """What a key above means to what a lower layer set is the type's to say, in every channel and front-end.
 
-    The merge decided by the key alone: a tag-spelled key replaced a dict's entries, a
-    shorthand a file set was replaced by the arguments that refined it (BUG-232), and a
-    ``bind:`` merged with the spec below it (BUG-231).
+    The key alone does not decide: a tag-spelled key does not replace a dict's entries, the
+    arguments below a shorthand a file sets refine it (BUG-232), and a ``bind:`` replaces the
+    spec below it (BUG-231).
     """
 
     def test_a_tag_key_in_a_dict_refines_the_file(self, loader: ConfargLoader, tmp_yaml) -> None:
@@ -9155,7 +9066,7 @@ class TestTheTypeDecidesAcrossLayersContract:
         assert from_env.fn("hi") == "HI!"
 
     def test_an_opener_replaces_the_spec_a_file_set(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """``--fn.bind`` names a new target: the file's arguments were the old one's."""
+        """``--fn.bind`` names a new target: the file's arguments are the old one's."""
         base = tmp_yaml(f"fn: {{bind: {__name__}._shout, args: {{punct: '?'}}}}\n")
         cli = loader.load(_LayeredTypes, argv=["--fn.bind", f"{__name__}._exclaim"], env={}, files=[base])
         assert cli.fn is not None
@@ -9193,8 +9104,8 @@ class _TagSpelledLabels:
 class TestATagSpelledKeyInAUnionWithADictContract:
     """A union no tag selects a variant of holds a ``class`` key as its dict variant's data (BUG-276).
 
-    A union read the key as the tag whatever its variants were, so ``int | dict[str, str]``
-    refused ``{class: confidential}``, which a lone ``dict[str, str]`` holds as an entry.
+    ``int | dict[str, str]`` holds ``{class: confidential}`` as a lone ``dict[str, str]`` does,
+    as an entry.
     """
 
     def test_a_dict_variant_holds_the_key_over_a_file(self, loader: ConfargLoader, tmp_yaml) -> None:
@@ -9221,9 +9132,8 @@ class TestATagSpelledKeyInAUnionWithADictContract:
     ) -> None:
         """No channel imports the module an entry spells: the tag pre-import and the default layer read it as data.
 
-        Both read every unshadowed ``class`` key as a tag, so a module the entry named ran
-        on every channel, ``build()`` included, while construction held the entry as data.
-        Nor does the pre-import import a tag the union refuses unimported, as ``int | str`` does.
+        Neither reads an unshadowed ``class`` key as a tag where construction holds the entry as
+        data. Nor does the pre-import import a tag the union refuses unimported, as ``int | str`` does.
         """
         (tmp_path / "bug276_entry.py").write_text(
             "import pathlib\npathlib.Path(__file__).with_suffix('.ran').touch()\n",
@@ -9343,9 +9253,9 @@ class OSub(OBase):
 class TestAClassFlagIsImportedWhereItSelectsAClassContract:
     """argv's class flag imports its module only where the type at its path reads it as selecting a class (BUG-286).
 
-    The pre-registration scan was lexical, so ``--labels.class pkg.mod.Thing`` on a lone
-    ``dict[str, str]`` ran ``pkg.mod``, though construction holds the value as data; under a
-    ``cli_prefix`` the scan resolved no path at all, so a union's dict entry ran it too.
+    ``--labels.class pkg.mod.Thing`` on a lone ``dict[str, str]`` runs no ``pkg.mod``, since
+    construction holds the value as data, and neither does a union's dict entry under a
+    ``cli_prefix``.
     """
 
     def test_a_flag_no_type_selects_by_is_never_imported(
@@ -9515,15 +9425,12 @@ class TestOpenerWordAsFieldContract:
 class TestCallableSiblingKwargContract:
     """A ``--<field>.<name>`` below a ``Callable`` is registered from the path, not a signature.
 
-    The adapters used to register sibling kwargs only from the named target's
-    signature, so a name that signature did not carry — or a field with no opener at
-    all, which names no target to inspect — was rejected by the framework while
-    vanilla merged it and let construction judge it (BUG-28).  Both front-ends must
-    fail the same way: not at the parser, but in ``build()``.
+    Every front-end fails the same way on a name the target's signature does not carry, or on
+    one below a field with no opener at all, which names no target to inspect (BUG-28).
     """
 
     def test_an_underscored_opener_word_merges_as_data(self, loader: ConfargLoader) -> None:
-        """``--fn._bind X`` is an ordinary key below the field, the former escaped opener."""
+        """``--fn._bind X`` is an ordinary key below the field."""
         merged = loader.merge(_CallableConfig, argv=["--fn._bind", f"{__name__}._shout"], env={})
         assert merged == {"fn": {"_bind": f"{__name__}._shout"}}
 
@@ -9533,7 +9440,7 @@ class TestCallableSiblingKwargContract:
             loader.load(_CallableConfig, argv=["--fn._bind", f"{__name__}._shout"], env={})
 
     def test_active_bind_word_beside_another_opener_merges_as_data(self, loader: ConfargLoader) -> None:
-        """The mirror: the *active* bind word beside a call opener is data the parser stores.
+        """The mirror: the active bind word beside a call opener is data the parser stores.
 
         Spelled in one write: a second opener flag restates the spec rather than joining it (BUG-238).
         """
@@ -9566,8 +9473,8 @@ class TestCallableSiblingKwargContract:
     def test_argument_beside_a_call_opener(self, loader: ConfargLoader) -> None:
         """An argument the ``.call`` target's signature does not name is refused at parse, in every front-end.
 
-        BUG-28 made the front-ends fail alike, in ``build()``; the target's signature now
-        types its arguments, so they fail alike at parse, as a typo below a struct does.
+        The target's signature types its arguments, so every front-end refuses a stray one at
+        parse, as a typo below a struct (BUG-28).
         """
         with pytest.raises((UnknownArgumentError, SystemExit)):
             loader.merge(
@@ -9591,7 +9498,7 @@ class TestCallableSiblingKwargContract:
         assert merged == {"inner": {"hook": {"greeting": "Hi"}}}
 
     def test_sibling_kwarg_delete_stays_value_less(self, loader: ConfargLoader) -> None:
-        """Registering from the path must not claim a *delete* flag as a value flag (BUG-29).
+        """Registering from the path must not claim a delete flag as a value flag (BUG-29).
 
         ``--fn.<key>-`` addresses a key below the callable, so the path predicate matches
         it, but it is the patch scan's flag and takes no argument.
@@ -9622,9 +9529,7 @@ class TestOpenerScanTypeGuidedContract:
     """The argv opener scan is type-guided: ``--<path>.bind`` opens only a callable-typed path.
 
     ``build_dynamic_flags`` pattern-matches ``--<field>.bind/.class/.call`` against argv,
-    which a struct field literally named ``bind`` (or ``class``/``call``) trips: the scan
-    read ``--inner.bind`` as an opener for ``inner`` and registered ``inner.args.<param>``
-    beside the correct ``inner.bind.args.<param>`` the type-guided blob walk already found.
+    which a struct field literally named ``bind`` (or ``class``/``call``) would trip.
     The scan asks the target type whether ``<path>`` is callable-typed before treating the
     suffix as an opener, so a plain struct field named like an opener is a value, not an
     opener (BUG-30).
@@ -9732,11 +9637,7 @@ class TestJsonCastContract:
         assert data["data"] == '{"a": 1}'
 
     def test_bare_object_on_any_agrees_across_cli_and_env(self, loader: ConfargLoader) -> None:
-        """CLI and env store the identical string for a bare object on an Any field.
-
-        Regression for a divergence where env treated ``Any`` as a struct (via
-        ``_is_plain_class(typing.Any)``) and JSON-parsed it while the CLI kept the string.
-        """
+        """CLI and env store the identical string for a bare object on an Any field."""
         cli = loader.merge(_WithAnyField, argv=["--data", '{"a": 1}'], env={})
         env = loader.merge(_WithAnyField, argv=[], env={"MYAPP_DATA": '{"a": 1}'}, env_prefix="MYAPP_")
         assert cli["data"] == env["data"] == '{"a": 1}'
@@ -9832,7 +9733,7 @@ class TestAnyReadsSpecsContract:
     def test_a_call_beside_classfn_is_a_field_of_the_owner(self, loader: ConfargLoader) -> None:
         """``classfn`` takes every other key as its owner's field, a ``call`` among them, as on a Callable.
 
-        An ``Any`` read the ``call`` as a typed call and refused ``classfn`` beside it (FEAT-61).
+        On an ``Any`` too, the ``call`` is a field, not a typed call (FEAT-61).
         """
         argv = ["--data.classfn", f"{__name__}._OwnsACall.shift", "--data.call", "3"]
         cfg = loader.load(_WithAnyField, argv=argv, env={})
@@ -10439,8 +10340,7 @@ class TestWholeValueFlagContract:
         """merge() keeps a struct flag's non-object token verbatim, as the dict flag's (BUG-82).
 
         Vanilla's ``_consume_value`` leaves the token raw for ``build()`` to refuse, so
-        the collector must store it too: dropping it swallowed a typo'd CLI value on
-        four of the five front-ends, silently building the field's default.
+        every front-end stores it too, rather than building the field's default over a typo.
         """
         data = loader.merge(_WholeValue, argv=["--sub", "oops"], env={})
         assert data["sub"] == "oops"
@@ -10454,7 +10354,7 @@ class TestWholeValueFlagContract:
         """The same token at a namedtuple's struct field is kept too (BUG-82, via BUG-68).
 
         A struct field below a namedtuple reaches the same struct branch of the
-        per-field dispatch, so the drop occurred at that depth as well.
+        per-field dispatch.
         """
         data = loader.merge(_WithStructFieldPoint, argv=["--pt.inner", "oops"], env={})
         assert data["pt"]["inner"] == "oops"
@@ -10464,9 +10364,7 @@ class TestWholeValueFlagContract:
 
         Vanilla writes the flags in the order argv spells them, so a bare
         ``--x.inner 9`` overwrites the ``--x.inner.a`` write before it. The
-        adapters' collector stored the bare value ahead of its descent into the
-        sub-flags, so the sub-flag's write landed on top of it whatever argv
-        spelled.
+        adapters agree.
         """
         assert loader.merge(_WholeMidHolder, argv=["--x.inner.a", "7", "--x.inner", "9"], env={}) == {
             "x": {"inner": "9"},
@@ -10480,7 +10378,7 @@ class TestWholeValueFlagContract:
     def test_struct_bare_flag_before_subflag_stays_refined(self, loader: ConfargLoader) -> None:
         """A bare --<field> typed first is descended into by the sub-flag typed after it (BUG-85).
 
-        Guards the fix against over-firing: only the bare flag typed after its
+        Only the bare flag typed after its
         sub-flags replaces the subtree.
         """
         assert loader.merge(_WholeMidHolder, argv=["--x.inner", "9", "--x.inner.a", "7"], env={}) == {
@@ -10498,9 +10396,7 @@ class TestWholeValueFlagContract:
     def test_union_plain_flag_before_variant_flag_is_descended_into(self, loader: ConfargLoader) -> None:
         """A bare union flag typed first is refined by the variant flag typed after it (BUG-85).
 
-        The collector's union branch wrote the plain value after the variant
-        walks, so the plain token won whatever argv spelled -- the inversion of
-        the struct branch.
+        Argv order decides on a union as on a struct.
         """
         assert loader.merge(_WholeValue, argv=["--u", "9", "--u.dbpath", "x"], env={}) == {
             "u": {"dbpath": "x"},
@@ -10509,8 +10405,7 @@ class TestWholeValueFlagContract:
     def test_union_plain_flag_after_variant_flag_takes_the_field(self, loader: ConfargLoader) -> None:
         """A bare union flag typed after the variant flags replaces the subtree (BUG-85).
 
-        Guards the fix against over-firing: this order already agreed, because
-        the plain write followed the walks.
+        The plain write lands after the walks.
         """
         assert loader.merge(_WholeValue, argv=["--u.dbpath", "x", "--u", "9"], env={}) == {"u": "9"}
 
@@ -10526,21 +10421,14 @@ class TestWholeValueFlagContract:
         self,
         loader: ConfargLoader,
     ) -> None:
-        """A registered leaf's scalar typed after its ``__init__`` parameter flags replaces them (BUG-85).
-
-        The registered-leaf branch stored the scalar before the structural walk,
-        so a ``--id.hex`` the later ``--id`` had already overwritten came back.
-        """
+        """A registered leaf's scalar typed after its ``__init__`` parameter flags replaces them (BUG-85)."""
         assert loader.merge(_RegisteredLeaf, argv=["--id.hex", "ab", "--id", "7"], env={}) == {"id": "7"}
 
     def test_registered_leaf_scalar_before_param_flag_stays_refined(
         self,
         loader: ConfargLoader,
     ) -> None:
-        """A scalar typed before the parameter flags keeps the walk's answer (BUG-85).
-
-        Guards the fix against over-firing.
-        """
+        """A scalar typed before the parameter flags keeps the walk's answer (BUG-85)."""
         assert loader.merge(_RegisteredLeaf, argv=["--id", "7", "--id.hex", "ab"], env={}) == {
             "id": {"hex": "ab"},
         }
@@ -10555,8 +10443,7 @@ class TestWholeValueFlagContract:
         it from its ``__init__`` parameters -- the hatch the coercion error points at.  The
         whole-value predicate therefore asks ``_is_struct``, not the narrower
         ``_is_struct_variant``: the token has to be decoded before the tag inside it can be
-        seen.  Env and files honoured the hatch all along; the CLI used to keep the blob as
-        a string and build a leaf out of the JSON text.
+        seen.
         """
         blob = f'{{"class": "uuid.UUID", "hex": "{_UUID_TEXT.replace("-", "")}"}}'
         cfg = loader.load(_RegisteredLeaf, argv=["--id", blob], env={})
@@ -10569,10 +10456,8 @@ class TestWholeValueFlagContract:
         """The flat spelling of the tagged-leaf hatch crosses the adapter seam (BUG-56).
 
         ``--id.class`` / ``--id.hex`` is what ``ID__CLASS`` / ``ID__HEX`` says in the
-        environment, and vanilla accepted it all along because its type walk treats a
-        registered leaf structurally. The adapters took their registered-leaf branch
-        first, so no such flag was ever registered and the four frameworks rejected the
-        tokens at parse time.
+        environment, and every front-end's type walk treats a
+        registered leaf structurally.
         """
         hex_text = _UUID_TEXT.replace("-", "")
         cfg = loader.load(_RegisteredLeaf, argv=["--id.class", "uuid.UUID", "--id.hex", hex_text], env={})
@@ -10584,9 +10469,7 @@ class TestWholeValueFlagContract:
     ) -> None:
         """The flat tagged-leaf hatch reaches a registered leaf below ``| None`` too.
 
-        Vanilla's walk forks at the union and steps into the leaf's ``__init__``; the
-        adapters asked whether the field's type, the union itself, is a registered leaf, so
-        ``--id.hex`` was never registered and the four frameworks rejected it.
+        The walk forks at the union and steps into the leaf's ``__init__``.
         """
         hex_text = _UUID_TEXT.replace("-", "")
         cfg = loader.load(_OptionalRegisteredLeaf, argv=["--id.class", "uuid.UUID", "--id.hex", hex_text], env={})
@@ -10648,14 +10531,12 @@ class TestWholeValueFlagContract:
         self,
         loader: ConfargLoader,
     ) -> None:
-        """The flat tagged-leaf hatch reaches a registered leaf as the *root* target (BUG-71).
+        """The flat tagged-leaf hatch reaches a registered leaf as the root target (BUG-71).
 
         The root has no field to descend from: the tag flag's only segment is the tag,
-        so the scan found no leaf at a proper prefix of the path and registered nothing,
-        while vanilla's type walk answers the tag segment whatever the target.  The
-        ``__init__`` parameters were already registered statically (the root is walked
-        structurally, as the union holding the same leaf is), so the tag flag alone was
-        missing.
+        which the type walk answers whatever the target. The ``__init__`` parameters are
+        registered statically, the root being walked structurally, as the union holding
+        the same leaf is.
         """
         hex_text = _UUID_TEXT.replace("-", "")
         cfg = loader.load(UUID, argv=["--app.class", "uuid.UUID", "--app.hex", hex_text], env={}, cli_prefix="app")
@@ -10793,10 +10674,9 @@ class TestWholeValueFlagContract:
     def test_bare_struct_flag_without_a_value_is_rejected(self, loader: ConfargLoader) -> None:
         """--sub with no token is rejected everywhere: a whole-value flag needs its value (BUG-8).
 
-        Vanilla used to accept the bare form for a non-optional struct field and merge
-        nothing, a no-op no adapter could reproduce -- cyclopts cannot express a parameter
-        whose token count varies.  Every front-end now refuses it, the way they already
-        refused the same form on the ``dict`` and ``dict | None`` fields below.
+        Cyclopts cannot express a parameter whose token count varies, so no front-end takes
+        the bare form as a no-op; each refuses it, as on the ``dict`` and ``dict | None``
+        fields below.
         """
         with pytest.raises(_REJECTS_BARE_FLAG):
             loader.load(_WholeValue, argv=["--sub"], env={})
@@ -10862,9 +10742,8 @@ _C_NEW_TAGS = [
 class TestACNewLeafTakesNoTagContract:
     """No tag opens a leaf built by a ``__new__`` written in C, from any channel, on any Python (BUG-306).
 
-    Its text signature named parameters with no annotation, and only on the interpreters that
-    give it one: on 3.15 the file built ``datetime`` from its fields while argv's ``'2026'``
-    escaped ``load()`` as ``datetime``'s raw ``TypeError``.
+    Its text signature names parameters with no annotation, and only on the interpreters that
+    give it one, so reading it would set the channels and the Pythons apart.
     """
 
     @pytest.mark.parametrize(("name", "tag", "params"), _C_NEW_TAGS)
@@ -10927,8 +10806,8 @@ class _UnderACall:
 class TestAMetaclassCallDoesNotHideTheConstructorContract:
     """A metaclass ``__call__(cls, *args, **kwargs)`` is not read in place of ``__new__`` or ``__init__``.
 
-    Reading ``__new__`` through ``inspect.signature(cls)`` read the metaclass's ``__call__``: the
-    file refused ``x`` as no field of ``(args, kwargs)`` and argv refused ``--new.x``.
+    ``inspect.signature(cls)`` reads the metaclass's ``__call__``, whose ``(args, kwargs)`` would
+    make the file refuse ``x`` and argv refuse ``--new.x``.
     """
 
     @pytest.mark.parametrize("name", ["new", "init"])
@@ -11009,13 +10888,13 @@ class _LocalsFromField:
 class TestLocalsContract:
     """The reserved ``locals:`` namespace behaves identically in every front-end.
 
-    A local is *declared* in a configuration file, which is what gives it a type,
-    and *modified* from any channel.  Modification therefore has full
+    A local is declared in a configuration file, which is what gives it a type,
+    and modified from any channel.  Modification therefore has full
     cross-channel parity; only declaration is file-only, because declaring means
     fixing a type and env and CLI have none to fix.  An override is coerced to
     the declared type, so ``${locals.n * 2}`` keeps adding rather than repeating
     a string, and a write to an undeclared name is an error rather than a new
-    variable.  These tests pin all of that across the five front-ends.
+    variable.
 
     The bare whole-namespace form (``--locals VALUE``) has parity too: the graft
     makes ``locals`` a dict-typed path, so every front-end registers the flag and
@@ -11142,8 +11021,7 @@ n: ${locals.k * 2}
     def test_a_locals_field_keeps_its_name(self, loader: ConfargLoader, tmp_yaml) -> None:
         """A real ``locals`` field wins the name; the namespace moves to ``_locals``.
 
-        The field stays settable from the CLI, which is what the derived name is
-        for — the earlier design rejected such a target outright.
+        The field stays settable from the CLI, which is what the derived name is for.
         """
         cfg = tmp_yaml("locals: iamafield\n_locals:\n  base: /srv\nroot: ${_locals.base}\n")
         result = loader.load(
@@ -11385,7 +11263,7 @@ def plugin_pair(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[Callable[[int], tuple[Any, str]]]:
-    """Build a base module plus an *un-imported* plugin subclass module on sys.path.
+    """Build a base module plus an un-imported plugin subclass module on sys.path.
 
     Returns ``make(n) -> (base_module, plugin_module_name)`` with only the
     base imported: the plugin is importable but absent from ``sys.modules``, so
@@ -11509,9 +11387,8 @@ class TestUnimportedSubclassContract:
     ) -> None:
         """A Callable's or an ``Any``'s class key in a --config file is imported as argv's is (BUG-341).
 
-        The file scan collected a class key only on a struct or a union of several variants, so
-        the module a spec's class lives in stayed unloaded, and a subclass it declares had no
-        flags, where the same key on argv registers them.
+        The module a spec's class lives in is loaded, so a subclass it declares has flags, as
+        the same key on argv registers them.
         """
         base, plug = f"_bug341_base_{spec_field}", f"_bug341_plug_{spec_field}"
         (tmp_path / f"{base}.py").write_text(
@@ -11571,9 +11448,8 @@ class TestUnimportedSubclassContract:
     ) -> None:
         """A file's class key is imported before registration at each position argv's is (BUG-343).
 
-        The file scan walked the root struct and its struct fields alone, so a class named in a
-        list item, a dict entry, below a named variant or subclass, or at a union root stayed
-        unimported, and a subclass its module declares had no flags.
+        A class named in a list item, a dict entry, below a named variant or subclass, or at a
+        union root is imported, so a subclass its module declares has flags.
         """
         # The modules are named apart per case: a subclass, once imported, stays listed.
         base, plug = f"_bug343_base_{tmp_path.name}", f"_bug343_plug_{tmp_path.name}"
@@ -11635,10 +11511,9 @@ class _DashValued:
 class TestDashPrefixedValueContract:
     """``--key=--value`` delivers a ``--``-prefixed value on every front-end.
 
-    The ``=`` form is the escape argparse, click and cyclopts all honor natively;
-    vanilla split it back into two tokens before any flag-check ran, so the value
-    was re-read as a flag.  The dict-subkey and append spellings go through the
-    shared argv scan, so they were broken in every front-end.
+    The ``=`` form is the escape argparse, click and cyclopts all honor natively, and
+    vanilla does not split it back into two tokens. The dict-subkey and append spellings
+    go through the shared argv scan, which keeps it whole too.
     """
 
     def test_scalar(self, loader: ConfargLoader) -> None:
@@ -11868,10 +11743,9 @@ class TestMountParity:
     They are spelled differently on purpose
     (docs-dev/architecture/design-decisions/mount-keyword-per-channel.md#the-mount-keyword-is-spelled-per-channel), but
     what they mount does not differ: each reads its value as an ``__include__`` value through
-    one resolver (docs-dev/architecture/config-files/mounting.md#mounting). Every route used to have
-    its own loader, and they diverged -- the CLI and env routes refused non-dict roots and data
-    files that ``__include__`` accepted at the same node, and had no spelling for the CSV
-    options at all.
+    one resolver (docs-dev/architecture/config-files/mounting.md#mounting),
+    so the CLI and env routes take the non-dict roots, data files and CSV options ``__include__``
+    takes at the same node.
     """
 
     @pytest.mark.parametrize(
@@ -11892,7 +11766,7 @@ class TestMountParity:
         fragment: str,
         expected: Any,
     ) -> None:
-        """Test that all three routes mount a fragment of any root type identically."""
+        """All three routes mount a fragment of any root type identically."""
         frag = tmp_path / fragment_name
         frag.write_text(fragment, encoding="utf-8")
         via_include = tmp_path / "via_include.yaml"
@@ -11934,7 +11808,7 @@ class TestMountParity:
             )
 
     def test_every_route_takes_the_options_object(self, loader: ConfargLoader, tmp_path: Path) -> None:
-        """Test that the {path, orient, header} include form is spelled in every channel."""
+        """The {path, orient, header} include form is spelled in every channel."""
         csv = tmp_path / "users.csv"
         csv.write_text("name,age\nalice,30\n", encoding="utf-8")
         spec = {"path": csv.as_posix(), "orient": "columns"}
@@ -11959,11 +11833,7 @@ class TestMountParity:
         assert from_file == expected
 
     def test_a_data_file_mounts_at_a_node_from_the_cli(self, loader: ConfargLoader, tmp_path: Path) -> None:
-        """Test that a CSV lands at a subpath without the append suffix.
-
-        It used to be refused there: ``_LOADERS`` held no data format, so only
-        ``--config.<path>+`` could reach one.
-        """
+        """A CSV lands at a subpath without the append suffix."""
         csv = tmp_path / "rows.csv"
         csv.write_text("val\nalpha\nbeta\n", encoding="utf-8")
         target = make_target("vals", list[str], default_factory=list)
@@ -11975,10 +11845,9 @@ class TestMountParity:
         loader: ConfargLoader,
         tmp_path: Path,
     ) -> None:
-        """Test that an __include__ in a file reached by --config.<path>+ is resolved.
+        """An __include__ in a file reached by --config.<path>+ is resolved.
 
-        The append route had its own loader, which skipped include resolution, so the dunder
-        key survived into the merged dict as ordinary user data (BUG-42).
+        The dunder key never reaches the merged dict as user data (BUG-42).
         """
         (tmp_path / "part.yaml").write_text("host: inner\n", encoding="utf-8")
         item = tmp_path / "item.yaml"
@@ -11989,7 +11858,7 @@ class TestMountParity:
         assert merged == {"items": {ListOp.APPEND: [{"host": "inner"}]}}
 
     def test_append_parity_between_cli_and_file(self, loader: ConfargLoader, tmp_path: Path) -> None:
-        """Test that --config.f+ FILE and f: {__append__: {__include__: FILE}} mean the same thing.
+        """--config.f+ FILE and f: {__append__: {__include__: FILE}} mean the same thing.
 
         Both extend the list with the fragment's items: appending is the append op's job
         and the mount has no say in it
@@ -12010,11 +11879,11 @@ class TestMountParity:
         assert from_file.tags == from_cli.tags
 
     def test_class_tag_in_an_include_replaces_the_node(self, loader: ConfargLoader, tmp_path: Path) -> None:
-        """Test that a class tag inside an include discards the base node, as --config does.
+        """A class tag inside an include discards the base node, as --config does.
 
-        The include merges did not thread the class key, so the rule in
-        docs-dev/architecture/design-decisions/class-tag-replaces.md#a-class-tag-replaces-not-merges held for
-        ``--config.db`` and not for ``db: {__include__: …}``.
+        The rule in
+        docs-dev/architecture/design-decisions/class-tag-replaces.md#a-class-tag-replaces-not-merges holds for
+        ``db: {__include__: …}`` as for ``--config.db``.
         """
         sqlite = tmp_path / "sqlite.yaml"
         sqlite.write_text(
@@ -12077,7 +11946,7 @@ class TestAVariantThatDemandsItsTagContract:
     """A struct with subclasses is built only through a class a tag names, so an untagged value never selects it."""
 
     def test_an_empty_value_builds_the_variant_that_takes_it(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """``{}`` builds the all-defaults variant, where it was ambiguous with the base that demands its tag."""
+        """``{}`` builds the all-defaults variant, not the base that demands its tag."""
         cfg = tmp_yaml("db: {}\n")
         result = loader.load(_DemandingBesideAllDefaults, argv=["--config", str(cfg)], env={})
         assert result == _DemandingBesideAllDefaults(db=_AllDefaultsDB())
@@ -12085,8 +11954,7 @@ class TestAVariantThatDemandsItsTagContract:
     def test_a_value_no_variant_takes_is_the_unions_refusal(self, loader: ConfargLoader, tmp_yaml) -> None:
         """A value the other variant refuses gets the union's refusal, its line for the base naming the demand.
 
-        The base once matched ``{}`` alone, so its own refusal stood for the union's and the
-        other variant's reason went unsaid.
+        The base's refusal does not stand for the union's: the other variant's reason is said too.
         """
         cfg = tmp_yaml("db: {}\n")
         with pytest.raises(TypeCoercionError) as excinfo:
@@ -12394,7 +12262,7 @@ class TestMissingFieldRemedyContract:
         """A struct root no channel supplied is missing when its constructor refuses `{}` (BUG-184).
 
         ``OneOf`` defaults every ``__init__`` parameter and still refuses an empty call, so the
-        all-default shortcut guessed wrong: the root is reported as a scalar root nothing
+        all-default shortcut does not apply: the root is reported as a scalar root nothing
         supplied, never as the constructor's own ``TypeError``.
         """
         with pytest.raises(MissingFieldError, match="No value provided for target type"):
@@ -12412,7 +12280,7 @@ class TestMissingFieldRemedyContract:
     ) -> None:
         """A field below a non-struct root is set only with the whole root, so its remedy names the root cast (BUG-172).
 
-        No flag addresses a path below such a root: ``--0.size`` read as a positional, and
+        No flag addresses a path below such a root: ``--0.size`` reads as a positional, and
         ``--app.0.size`` would be refused.
         """
         with pytest.raises(MissingFieldError) as exc_info:
@@ -12468,9 +12336,8 @@ class TestAClassKeyNamingTheRunningScriptContract:
 class TestAnAppendThroughAUnion:
     """``--xs+`` appends wherever the walk takes ``--xs.<i>``, a union's sequence variant included (D4).
 
-    A file's ``__append__`` already built on such a field, and the command line took ``--xs.0`` and
-    ``--xs.0-`` there; only the append asked the folded type whether it was a list, and a
-    union is none.
+    A file's ``__append__`` builds on such a field, and the command line takes ``--xs.0`` and
+    ``--xs.0-`` there, so the append does not ask the folded type whether it is a list.
     """
 
     @pytest.mark.parametrize(
@@ -13191,7 +13058,7 @@ _JOINER = f"{__name__}._NamingJoiner"
 class TestANodeTypesItsKeysByTheClassItNamesContract:
     """A key below a node naming a class is typed by that class, in every channel and front-end.
 
-    The walk typed a path by the declared types alone: one ``str`` segment below a Callable
+    The declared types alone would type such a path wrongly: one ``str`` segment below a Callable
     (BUG-233), one token below a class's list argument (BUG-236), every segment after a tag
     (BUG-110), and every subclass's fields folded below a base-typed field (BUG-113).
     """
@@ -13242,10 +13109,7 @@ class TestANodeTypesItsKeysByTheClassItNamesContract:
 
     @pytest.mark.parametrize("field", ["x", "f"], ids=["below-an-any", "below-a-class-opener"])
     def test_a_namedtuple_field_takes_its_positions(self, loader: ConfargLoader, field: str) -> None:
-        """The named class declares ``pt: Point``, so the flag takes one token per position.
-
-        The flag was registered as one token, which every adapter refused the second of.
-        """
+        """The named class declares ``pt: Point``, so the flag takes one token per position."""
         argv = [f"--{field}.class", _SHAPES, f"--{field}.pt", "1", "2"]
         assert loader.merge(_NamingCfg, argv=argv, env={}) == {field: {"class": _SHAPES, "pt": [1, 2]}}
         assert getattr(loader.load(_NamingCfg, argv=argv, env={}), field)() == (_NamingPoint(1, 2), None)
@@ -13516,7 +13380,7 @@ class TestALiteralMemberIsWhatPep586AllowsContract:
 
     @pytest.mark.parametrize("token", ["1", "1.0", "2.5"])
     def test_a_forbidden_member_refuses_every_value(self, loader: ConfargLoader, token: str) -> None:
-        """``--x 1`` no longer builds the float member: confarg names it, on every front-end."""
+        """``--x 1`` builds no float member: confarg names the forbidden one, on every front-end."""
         with pytest.raises(TypeCoercionError, match=re.escape("member 1.0 is of type float")):
             loader.load(_ForbiddenLiteral, argv=["--x", token], env={})
 
@@ -13579,7 +13443,7 @@ class TestANewTypeIsItsSupertypeContract:
         assert loader.merge(_WithNewTypes, argv=["--u", "7"], env={}) == {"u": 7}
 
     def test_a_collection_takes_its_tokens(self, space_sep_loader: ConfargLoader) -> None:
-        """``--t a b`` fills the list a ``Tags`` is, where the field was a leaf no flag took a run for."""
+        """``--t a b`` fills the list a ``Tags`` is: the field is no leaf."""
         assert space_sep_loader.load(_WithNewTypes, argv=["--t", "a", "b"], env={}).t == ["a", "b"]
 
     def test_a_struct_registers_its_members(self, loader: ConfargLoader) -> None:
@@ -13628,7 +13492,7 @@ class TestABuiltinSubclassIsThatBuiltinContract:
     """A subclass of a builtin reads as the builtin on every front-end, and is built as the subclass."""
 
     def test_a_dict_subclass_takes_key_flags(self, loader: ConfargLoader) -> None:
-        """``--od.a 1`` sets a key, typed by the subclass's parameters, where it was an unknown argument."""
+        """``--od.a 1`` sets a key, typed by the subclass's parameters."""
         cfg = loader.load(_WithBuiltinSubclasses, argv=["--od.a", "1", "--scores.b", "2"], env={})
         assert cfg.od == collections.OrderedDict(a=1)
         assert type(cfg.od) is collections.OrderedDict
@@ -13704,17 +13568,17 @@ class TestPendingListOpContract:
     """A list op and a patch the merge leaves pending read as the value they make, on every front-end."""
 
     def test_an_appended_item_is_read_by_index(self, loader: ConfargLoader) -> None:
-        """``${names[0]}`` found no key ``0`` in the op dict (BUG-220)."""
+        """``${names[0]}`` reads the appended item, not a key ``0`` of the op dict (BUG-220)."""
         result = loader.load(_PendingOps, argv=["--names+", "a", "--first", "${names[0]}"], env={})
         assert result.first == "a"
 
     def test_a_flag_patches_the_value_an_expression_stands_for(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """The patch over ``db: '${proto}'`` kept only itself."""
+        """A flag patches the section ``db: '${proto}'`` stands for, keeping its other fields."""
         cfg = tmp_yaml("proto: {host: ph, port: 5}\ndb: '${proto}'\n")
         assert loader.load(_PendingOps, argv=["--config", str(cfg), "--db.host", "x"], env={}).db == _PendingDb("x", 5)
 
     def test_an_appended_fragment_reads_its_own_key(self, loader: ConfargLoader, tmp_yaml) -> None:
-        """A bare reference in an appended fragment read the configuration root's ``name``."""
+        """A bare reference in an appended fragment reads the fragment's ``name``, not the root's."""
         frag = tmp_yaml("name: one\nlabel: '${name}'\n", "frag.yaml")
         result = loader.load(_PendingOps, argv=["--config.items+", str(frag)], env={})
         assert result.items == [_PendingItem("one", "one")]
@@ -13820,7 +13684,7 @@ class TestDepthContract:
     def test_a_path_through_a_union_at_every_level_loads(self, loader: ConfargLoader, channel: str) -> None:
         """A path of 64 segments, each below ``A | B | None``, is walked level by level (BUG-260).
 
-        The walk forked at each union and kept every branch, 2^63 of them here.
+        Keeping every branch of each union's fork would make 2^63 of them here.
         """
         path = ["child"] * 63 + ["x"]
         if channel == "flag":
@@ -13836,7 +13700,7 @@ class TestDepthContract:
     def test_a_ladder_of_unions_registers_each_level_once(self, loader: ConfargLoader) -> None:
         """Both variants of a union hold the next one: its flags are registered once, not once per variant (BUG-260).
 
-        The registration walk went into each variant's subtree under the same prefix, 2^40 of them here.
+        Walking each variant's subtree under the same prefix would make 2^40 of them here.
         """
         assert loader.merge(_union_ladder(40), argv=["--n.v", "1"], env={}) == {"n": {"v": 1}}
 
@@ -13858,7 +13722,7 @@ class TestDepthContract:
         assert chain(12) <= 4 * chain(6)
 
     def test_a_very_long_flag_is_refused_before_it_is_typed(self, loader: ConfargLoader) -> None:
-        """The type walk recurses once per segment, so the path is refused before it; it was a raw RecursionError."""
+        """The type walk recurses once per segment, so the path is refused before it, not with a raw RecursionError."""
         with pytest.raises(ConfargError, match="deeper than 64 levels"):
             loader.load(_Deep, argv=["--d" + ".a" * 600, "1"], env={})
 
@@ -14001,7 +13865,8 @@ class _ItemsOfAUnion:
 class TestAMetavarNamesAClassOnly:
     """A metavar is a class's name or the generic word, on every Python (REF-97).
 
-    Since 3.14 a union's ``__name__`` is ``Union``, which a ``__name__`` fallback wrote ``UNION``.
+    Since 3.14 a union's ``__name__`` is ``Union``, which a ``__name__`` fallback would write
+    ``UNION``.
     """
 
     def test_a_union_item_is_an_item(self) -> None:
@@ -14081,7 +13946,7 @@ class TestDescriptorFieldContract:
         assert loader.load(_d.Step, argv=["--transform", "resize"], env={}).transform == _d.Resize(size=3)
 
     def test_a_descriptor_returning_itself_on_class_access_is_required(self, loader: ConfargLoader) -> None:
-        """The dataclass took the descriptor as the default, which is no value of the field."""
+        """The dataclass takes the descriptor as the default, which is no value of the field: it is required."""
         with pytest.raises((MissingFieldError, SystemExit)):
             loader.load(_d.SelfDefault, argv=[], env={})
 
@@ -14127,10 +13992,9 @@ class _NamingDeep:
 class TestANamingTypesWhatItsLayerBuildsContract:
     """A naming types a key only where the layer it comes from builds it, on argv and in the environment alike.
 
-    The views looked a naming up at the node only: one spec down the environment spelled a
-    member by no class, a naming inside a list was out of reach, and a layer that named, deleted
-    or rewrote an ancestor left a lower layer's naming below it in force, though the merge drops
-    it (follow-ups of BUG-233, BUG-236).
+    A naming one spec down types the environment's member, a naming inside a list is reached,
+    and a layer that names, deletes or rewrites an ancestor ends a lower layer's naming below
+    it, as the merge drops it (follow-ups of BUG-233, BUG-236).
     """
 
     def test_the_environment_spells_a_member_one_spec_down(self, loader: ConfargLoader) -> None:
@@ -14233,9 +14097,8 @@ _WIDEN_SPEC = f"db: {{class: {__name__}._WidenSub}}\n"
 class TestANamingTypedRunWinsOverTheStaticShapeContract:
     """A flag the static walk registers as one token, and a node's naming types as a run, binds the run.
 
-    The loaders kept the static flag and dropped the wider one, so the framework refused the
-    second token, while ``merge()`` accepted the run; and the stray check counted a run the
-    framework never bound (BUG-272).
+    The loaders keep the wider flag, so the framework binds the run ``merge()`` accepts, and the
+    stray check counts only what the framework binds (BUG-272).
     """
 
     def test_a_file_naming_the_subclass_types_a_run(self, space_sep_loader: ConfargLoader, tmp_yaml) -> None:
@@ -14269,10 +14132,7 @@ class _UnionKeyed:
 
 
 class TestAUnionKeyReadsAsATokenContract:
-    """A dict keyed by a union reads each key as a union reads a token, on every channel and front-end (BUG-261).
-
-    Each key went through the leaf coercion, which takes no union, so every key was refused.
-    """
+    """A dict keyed by a union reads each key as a union reads a token, on every channel and front-end (BUG-261)."""
 
     def test_argv_and_environment(self, loader: ConfargLoader) -> None:
         """A key that spells a number is the int, any other the text; ``null`` is the None key."""
@@ -14293,8 +14153,8 @@ class TestAUnionKeyReadsAsATokenContract:
 class TestALoneRootKeyInARootFileContract:
     """A root configuration file's lone ``__root__`` holds a non-struct target's value (BUG-242).
 
-    The file was layered as an include, which unwraps a fragment's lone ``__root__``, so a scalar
-    or a list was refused as a non-mapping root and a dict lost the key ``build()`` reads.
+    The file is no include, whose lone ``__root__`` is unwrapped: a scalar or a list under it is
+    the root's value, and a dict keeps the key ``build()`` reads.
     """
 
     @pytest.mark.parametrize(
@@ -14353,8 +14213,7 @@ class _MixedRootB:
 class TestAMixedRootIsSetWholeOrByFieldContract:
     """A root union of a struct and another variant is set whole, as a non-struct root is, or by field (BUG-266).
 
-    A union with a struct variant was patched field by field only, so nothing set its other
-    variants: the bare prefix and the root cast were refused, and a root file had to be a mapping.
+    The bare prefix, the root cast and a root file that is no mapping set its other variants.
     """
 
     def _load(  # the loader and the target, then each channel
@@ -14499,8 +14358,8 @@ class TestAMixedRootIsSetWholeOrByFieldContract:
 class TestAKeyBesideARootSetWholeContract:
     """A root file's key beside ``__root__``, at a root that is no struct, is refused rather than dropped.
 
-    ``build()`` read ``__root__`` alone, so ``port: 1`` in a root file for an ``int`` built the
-    value and dropped the key, and alone it reported that no value was provided.
+    ``build()`` reads ``__root__`` alone, so ``port: 1`` in a root file for an ``int`` would be
+    dropped beside it, and alone reported as no value provided.
     """
 
     @pytest.mark.parametrize(
@@ -14666,7 +14525,7 @@ class TestWhatTheHostBinds:
 
         vanilla, argparse and cyclopts read the whole value and refuse the ``3`` as a stray, or, on
         argparse's ``=`` spelling, refuse it as an unrecognized argument of their own; click and
-        typer bound both tokens to the flag, so they are its positions, and ``[1,2]`` is no ``int``.
+        typer bind both tokens to the flag, so they are its positions, and ``[1,2]`` is no ``int``.
         """
         argparse_exits = isinstance(loader, ArgparseLoader) and argv[0].startswith("--pair=")
         with pytest.raises(SystemExit if argparse_exits else ConfargError):
@@ -15001,8 +14860,8 @@ class _StructsToldApartByAToken:
 class TestAStructMatchReadsATokenAsItsFieldTypesUnionContract:
     """A token tells struct variants apart as the union of their field types reads it, as a file's value does (BUG-351).
 
-    A token matched every field type that could read it, a ``str`` field always among them,
-    so argv and the environment refused as ambiguous what a file's value built.
+    Matching every field type that can read the token, a ``str`` field always among them, would
+    make argv and the environment refuse as ambiguous what a file's value builds.
     """
 
     @pytest.mark.parametrize(

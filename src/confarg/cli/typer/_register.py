@@ -45,8 +45,8 @@ def _option_annotation(type_: Any, *, nargs: int, multiple: bool, is_flag: bool)
 class _TypedOption(TyperOption):
     """A TyperOption built from click's option keywords, which lets an unresolved ``${...}`` through.
 
-    typer types an option by an annotation, which it validates every value against
-    through pydantic; this builds that annotation from the ``type`` keyword the shared
+    typer types an option by an annotation, which it validates every value against through
+    pydantic; this builds that annotation from the ``type`` keyword
     :func:`~confarg.cli._clicklike.option_kwargs` passes, so the shared mapping stays click's.
 
     Dev Notes:
@@ -76,10 +76,9 @@ class _ConfargOption(_clicklike.DottedNameMixin, _clicklike.StandsBareMixin, _Ty
 def _completer_kwargs(completer: Callable[[str], list[str]]) -> dict[str, Any]:
     """Wrap a confarg completer as typer's ``autocompletion`` callback.
 
-    Typer deprecates click's ``shell_complete`` in favour of ``autocompletion``,
-    which returns bare strings and is wrapped into completion items by typer itself.
-    Typer also filters the result by ``startswith(incomplete)``, which is a no-op —
-    a confarg completer already prefix-filters.
+    Typer deprecates click's ``shell_complete`` in favour of ``autocompletion``, which returns
+    bare strings typer wraps into completion items. Typer's own ``startswith(incomplete)``
+    filter keeps them all: a confarg completer already filters by prefix.
     """
 
     def _autocompletion(_ctx: Context, _args: list[str], incomplete: str) -> list[str]:
@@ -118,10 +117,9 @@ def load_flags_into_command(
 ) -> None:
     """Load a list of :class:`~confarg.cli.FlagSpec` objects into a Typer command.
 
-    Each spec becomes a :class:`typer.core.TyperOption` appended to
-    ``command.params``.  Flags whose ``name`` is already registered are silently
-    skipped.  The ``group`` field of :class:`~confarg.cli.FlagSpec` is not used —
-    Typer has no argument-group concept.
+    Each spec becomes a :class:`typer.core.TyperOption` appended to ``command.params``,
+    unless its ``name`` is already registered. Typer has no argument groups, so a spec's
+    ``group`` goes unused.
 
     Args:
         flags: The specs to register, typically from :func:`~confarg.cli.build_static_flags`
@@ -140,10 +138,9 @@ def populate_command(
 ) -> None:
     """Register fields of a dataclass type as options on a Typer command.
 
-    Mirrors :func:`~confarg.cli.click.populate_command` for Typer.  Typer builds its
-    commands from a function signature, so pass the command that
-    :func:`typer.main.get_command` returns for your :class:`typer.Typer` app rather
-    than the app itself, and invoke that command::
+    :func:`~confarg.cli.click.populate_command` for Typer. Typer builds its commands from a
+    function signature, so pass the command :func:`typer.main.get_command` returns for the
+    :class:`typer.Typer` app, not the app, and invoke that command::
 
         app = typer.Typer()
 
@@ -155,11 +152,9 @@ def populate_command(
         populate_command(Config, command)
         command()
 
-    The command function must take a :class:`typer.Context` parameter, which is how
-    :func:`from_context` reaches the parsed options.
-
-    A ``--<config_flag>`` option (default ``--config``) accepting multiple file
-    paths is also registered.  Pass ``config_flag=""`` to suppress it.
+    The command function takes a :class:`typer.Context` parameter, through which
+    :func:`from_context` reaches the parsed options. A ``--<config_flag>`` option
+    (``--config`` by default) takes config files.
 
     Args:
         target: The dataclass type whose fields to register.
