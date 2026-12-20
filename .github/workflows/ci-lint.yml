@@ -22,6 +22,8 @@ jobs:
         path: ~/.cache/pre-commit
         key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
         restore-keys: pre-commit-${{ runner.os }}-
+    # The ty hook runs `uv run ty check`, which needs the adapters' frameworks to resolve imports.
+    - run: uv sync --locked --all-extras
     - run: |
         git fetch --depth=1 origin ${{ github.event.pull_request.base.sha }}
         git fetch --depth=1 origin ${{ github.event.pull_request.head.sha }}
