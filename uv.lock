@@ -347,7 +347,7 @@ dev = [
     { name = "pydantic", specifier = ">=2.5.3" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-cov", specifier = ">=7.0.0" },
-    { name = "pytest-markdown-console", specifier = ">=0.0.1" },
+    { name = "pytest-markdown-console", specifier = ">=0.0.2" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "ruff", specifier = "==0.16.9" },
@@ -1497,14 +1497,14 @@ wheels = [
 
 [[package]]
 name = "pytest-markdown-console"
-version = "0.0.1"
+version = "0.0.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pytest" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2d/fc/7edf0c6dfeaad401fe9653f9b9c4728e1f9fdd56765b50e3fd63694edeb3/pytest_markdown_console-0.0.1.tar.gz", hash = "sha256:0ac298463309c22ec085043fbecde51474b375b5f85cb79fd984f099961bcad1", size = 9724, upload-time = "2026-06-07T20:42:10.909Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/aa/d9791a6fb39fb7242c5e780af9e1f8564b92aa4b65a102c5f6b7b54ae8cd/pytest_markdown_console-0.0.2.tar.gz", hash = "sha256:0e3be02f1b834b9437b8ec1f140c2b4f15217b73d2e0b76fd4a365b704256685", size = 9978, upload-time = "2026-12-20T17:33:50.3Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a0/2d/f7da333cc287a333ce1cb708bc3c595c39b1a0474b218f665ae033a58326/pytest_markdown_console-0.0.1-py3-none-any.whl", hash = "sha256:6fe15c00e49cb5d8320276993041e46ff1b6d258573080c07d15cc2f98c43da5", size = 12426, upload-time = "2026-06-07T20:42:09.63Z" },
+    { url = "https://files.pythonhosted.org/packages/21/a3/b87fb51b0ee6d73b350b1e02943f8b3778659726204c09417e27cd14db43/pytest_markdown_console-0.0.2-py3-none-any.whl", hash = "sha256:ceb50f2a0bcbb9df3f5724ebfa1e485917aabb121c4fc123f7205158cbc4d1bc", size = 13178, upload-time = "2026-12-20T17:33:49.167Z" },
 ]
 
 [[package]]
