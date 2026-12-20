@@ -40,7 +40,7 @@ Every channel's reading of a reserved word asks this one predicate, so they cann
 
 The class key needs no such rule: `class` is a Python keyword, so no member can be spelled like it ([the class key is `class`](../design-decisions/the-class-key-is-class.md#the-class-key-is-class)).
 The walk asks "member first, class key fallback" (`_walk_path` advances before it falls back to the class key, and every question about a path reads that one walk).
-The union's structural check reads a variant's keys through one helper, `typedload._construct._field_keys`, at the variant and at a nested struct value alike.
+The union's structural check reads a variant's keys through one helper, `_typedload._construct._field_keys`, at the variant and at a nested struct value alike.
 The predicate is asked only of cast words and the locals names, none of which is spelled `class`, so it answers nothing about the class key.
 
 ### Every class a node may build counts

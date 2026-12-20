@@ -31,6 +31,26 @@ from confarg._conformance import is_protocol
 from confarg._depth import MAX_DEPTH, refuse_overflow
 from confarg._import import dotted_name, imports_back
 from confarg._merge import ListOp, MergeDict, _DeleteSentinel, _key_spelling
+from confarg._typedload._coerce import (
+    _LEAF_SERIALIZERS,
+    _is_read_from_text,
+    _is_struct_variant,
+    _reads_as_a_key,
+    _refuse_a_forbidden_literal,
+    _registered_leaf_of,
+    _type_kind,
+    _TypeKind,
+)
+from confarg._typedload._construct import _disambiguate_struct, _spell_key, construct, read_key
+from confarg._typedload._holding import (
+    ABSENT,
+    _find_variant_type,
+    _holds,
+    _holds_anything,
+    _literal_holds,
+    _variant_holds,
+    member_value,
+)
 from confarg._types import (
     TagPolicy,
     _class_of,
@@ -57,26 +77,6 @@ from confarg._types import (
     _union_args_no_none,
 )
 from confarg.exceptions import ConfargError, ConfargWarning, FieldPath, _spell_field_path, _spelled_where
-from confarg.typedload._coerce import (
-    _LEAF_SERIALIZERS,
-    _is_read_from_text,
-    _is_struct_variant,
-    _reads_as_a_key,
-    _refuse_a_forbidden_literal,
-    _registered_leaf_of,
-    _type_kind,
-    _TypeKind,
-)
-from confarg.typedload._construct import _disambiguate_struct, _spell_key, construct, read_key
-from confarg.typedload._holding import (
-    ABSENT,
-    _find_variant_type,
-    _holds,
-    _holds_anything,
-    _literal_holds,
-    _variant_holds,
-    member_value,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Hashable, Iterable
@@ -256,7 +256,7 @@ def _refuse_an_unsupported_leaf(tp: Any, path: FieldPath) -> None:
     """Refuse to write a value at *path* typed by *tp* when *tp* is a leaf construction does not build.
 
     Raises:
-        ConfargError: If *tp* is no type :func:`~confarg.typedload._coerce._is_read_from_text` names.
+        ConfargError: If *tp* is no type :func:`~confarg._typedload._coerce._is_read_from_text` names.
 
     Dev Notes:
         docs-dev/architecture/types/serialization.md#an-unsupported-leaf-is-refused-both-ways

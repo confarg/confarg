@@ -3,7 +3,7 @@
 
 """Exception and warning classes.
 
-``dictexpr`` depends on nothing else of confarg, so this module imports only
+``_dictexpr`` depends on nothing else of confarg, so this module imports only
 ``_defaults`` when it loads: a factory takes each type, key and value it names
 already spelled.
 """

@@ -28,7 +28,7 @@ It changes two configurations that build today:
 - `u: Box2[int] | Box2[Any]` with `--u.class Box2 --u.item 1 --u.other x` builds `Box2(item=1, other='x')` today and `Box2(item='1', other='x')` under B, the text a lone `Box2[Any]` reads the token as; a file's `item: 1` still builds `1`.
 - `w: Box2[float] | Box2[Any]` with `{w: {class: Box2, item: 3, other: 4.5}, label: "v${w.item}"}` builds `item=3.0` either way, and `label` is `'v3.0'` today and `'v3'` under B, which reads the key as written where the bindings disagree.
 
-So neither A nor B makes a reference read the built value in every case: case 3 is wrong under A, the second configuration above under B. An exact answer needs the reader to read through the binding construction builds, as `typedload._construct.read_union_leaf` does for a union leaf ([a typed leaf reads as its object](../../architecture/expressions/values-and-references.md#a-typed-leaf-reads-as-its-object)), which the node's other keys decide.
+So neither A nor B makes a reference read the built value in every case: case 3 is wrong under A, the second configuration above under B. An exact answer needs the reader to read through the binding construction builds, as `_typedload._construct.read_union_leaf` does for a union leaf ([a typed leaf reads as its object](../../architecture/expressions/values-and-references.md#a-typed-leaf-reads-as-its-object)), which the node's other keys decide.
 
 Precedent, run: jsonargparse 4.53 tries each member of `Union[Box2[bool], Box2[int]]` on the whole value, and builds `Box2(1, 7)` from `--x jmod.Box2 --x.item 1 --x.other 7` and from `{"class_path": "jmod.Box2", "init_args": {"item": "1", "other": "7"}}` alike.
 

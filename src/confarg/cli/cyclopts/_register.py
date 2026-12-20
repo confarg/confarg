@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from confarg._defaults import MergeOptions
     from confarg.cli._spec import FlagSpec
 
+from confarg._dictexpr._expressions import contains_expression
 from confarg.cli._build import bound_counts, registered_flags
 from confarg.cli._markup import help_escape
 from confarg.cli._prefix import PREFIX_ATTR
@@ -32,7 +33,6 @@ from confarg.cli._sources import (
     refuse_a_second_target,
     registration_inputs,
 )
-from confarg.dictexpr import contains_expression
 
 # What confarg registered on each app, keyed by id(app): an App is unhashable (attrs frozen).
 _app_meta: dict[int, dict[str, Any]] = {}

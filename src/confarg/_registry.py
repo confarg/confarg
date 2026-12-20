@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 confarg contributors
 # SPDX-License-Identifier: MPL-2.0
 
-"""The leaf registry ``register_leaf_type`` writes, which ``typedload._coerce`` fills with the built-in leaves.
+"""The leaf registry ``register_leaf_type`` writes, which ``_typedload._coerce`` fills with the built-in leaves.
 
-It lives apart so that ``_types`` reads it without importing ``typedload``, which imports
+It lives apart so that ``_types`` reads it without importing ``_typedload``, which imports
 ``_types``: a registered subclass of a builtin is a leaf, not the builtin it subclasses.
 """
 

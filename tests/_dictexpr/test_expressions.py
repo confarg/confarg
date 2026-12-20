@@ -25,9 +25,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import confarg
-from confarg._merge import ListOp
-from confarg._types import _StrToken
-from confarg.dictexpr._expressions import (
+from confarg._dictexpr._expressions import (
     _ALLOWED_NODES,
     _AST_EVALUATORS,
     _BINOP_MAP,
@@ -53,6 +51,8 @@ from confarg.dictexpr._expressions import (
     resolve_expressions,
     unescape_data,
 )
+from confarg._merge import ListOp
+from confarg._types import _StrToken
 from confarg.exceptions import (
     CircularReferenceError,
     ConfargError,

@@ -1,8 +1,8 @@
 ---
 filed: 2026-09-22
 where:
-  - src/confarg/dictexpr/_expressions.py::_collect_names
-  - src/confarg/dictexpr/_expressions.py::_Prefixer  # and the resolver's namespace
+  - src/confarg/_dictexpr/_expressions.py::_collect_names
+  - src/confarg/_dictexpr/_expressions.py::_Prefixer  # and the resolver's namespace
   - src/confarg/_files.py  # include resolution
   - src/confarg/_pipeline.py
   - src/confarg/_tags.py

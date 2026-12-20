@@ -18,6 +18,7 @@ from confarg import _defaults
 from confarg._default_layer import drop_untouched, lay_defaults, refusal_below, settle_pending
 from confarg._defaults import KnownOptions, MergeOptions, _Options, _resolve_options
 from confarg._depth import Copies, refuse_overflow
+from confarg._dictexpr._expressions import escape_data, resolve_expressions, unescape_data
 from confarg._files import Reads, _dump_file, _native_types_of
 from confarg._merge import ListOp, MergeDict
 from confarg._parse_cli import (
@@ -40,14 +41,12 @@ from confarg._serialize import (
     written_form,
 )
 from confarg._typed_read import TypedReading, type_numbers
+from confarg._typedload._coerce import _type_kind, _TypeKind
+from confarg._typedload._construct import build_from_nothing
+from confarg._typedload._construct import construct as _tc
+from confarg._typedload._phase import decorating, two_phase
 from confarg._types import _MISSING, TagPolicy, _computed_text, _resolve_type, _root_kind, _spell_type
-from confarg.dictexpr import resolve_expressions
-from confarg.dictexpr._expressions import escape_data, unescape_data
 from confarg.exceptions import ConfargErrorGroup, MissingFieldError, MissingReferenceError, TypeCoercionError
-from confarg.typedload._coerce import _type_kind, _TypeKind
-from confarg.typedload._construct import build_from_nothing
-from confarg.typedload._construct import construct as _tc
-from confarg.typedload._phase import decorating, two_phase
 
 
 def merge(target: type | TypeAliasType | UnionType, **opts: Unpack[MergeOptions]) -> dict[str | ListOp, Any]:
@@ -387,7 +386,7 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> Me
 def _construct_resolved(target_r: Any, resolved: MergeDict, *, real: bool = True) -> Any:
     """Construct *target_r* from a resolved dict: a root set whole from ``__root__``, a struct from the whole.
 
-    In two passes (:func:`~confarg.typedload._phase.two_phase`), the dry one alone where *real* is off.
+    In two passes (:func:`~confarg._typedload._phase.two_phase`), the dry one alone where *real* is off.
 
     Raises:
         TypeCoercionError: If the dict of a root set whole holds a key beside ``__root__``: at

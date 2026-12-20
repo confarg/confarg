@@ -49,7 +49,7 @@ An index patch recurses through `_merge_existing_value`, the one "combine existi
 The base and the indices of either delete are each read by one function, `_replace_base` and `_delete_indices`, which refuse a value of the wrong shape, as only a file can write one.
 
 The value stored under `__append__` is a list or a scalar (single-value append), whichever producer wrote it, and `_to_append_list` normalizes either to a flat list.
-An index-keyed dict (`{"0": …, "1": …}`) is a construct-time concern, read by `typedload._construct` to build a sequence, and the merge never stores one under `__append__`.
+An index-keyed dict (`{"0": …, "1": …}`) is a construct-time concern, read by `_typedload._construct` to build a sequence, and the merge never stores one under `__append__`.
 
 ## A patch over an expression patches its value
 
@@ -58,7 +58,7 @@ The merge keeps the expression as the patch's base, `{__base__: '${proto}', host
 
 - Between layers, `_merge._merge_existing_value` hands a dict written over a value that is no dict to `_patched`: a list is the base its ops apply to (`_merge_list_base`), an expression the base it is carried over (`_over_an_expression`), anything else is replaced.
 - Within one source, the one descent opens an expression the way it opens a list (`_open_for_ops`), so `APP_DB='${proto}'` beside `APP_DB__HOST=x` carries the key over it.
-- An expression standing for a value is what `dictexpr._expressions.is_whole_expression` says: one `${...}` and nothing around it, the only string that may resolve to a list, a dict or a struct.
+- An expression standing for a value is what `_dictexpr._expressions.is_whole_expression` says: one `${...}` and nothing around it, the only string that may resolve to a list, a dict or a struct.
 - In `build()`, the default layer lays nothing below such a node (`_default_layer._carries_an_expression`), resolution calls `_default_layer.settle_pending` on it once the last expression below it has resolved, and every reference to the node is ordered after that one (`_pending_prefixes`).
   The settled value is the base and the patch combined by `_merge_existing_value`, typed by where the node stands, with any op the patch still holds applied over nothing.
 
@@ -107,7 +107,7 @@ Such a value comes from one source handing it whole: a caller's dict, a file's m
 A key written twice alike never reaches construction: its parser refuses it ([a document writes each key once](#a-document-writes-each-key-once)).
 Two flags or two variables are two writes, and the later writes over the earlier spelling as above (`--m.0 a --m.00 b` builds `{0: 'b'}`).
 
-Construction is the one place it is refused (`typedload._construct._refuse_keys_read_as_one`): `_construct_dict` files a dict's keys by `MergeAt.key_identity` (`_merge._key_index`), and the readers of an index-keyed dict, a fixed-length one's `_indexed_dict_to_positions` and `_lay_patch_over_positions` by `_fixed_position`, a list's `_build_items` by `_types._spelled_position`, all through `_refuse_a_position_spelled_twice`.
+Construction is the one place it is refused (`_typedload._construct._refuse_keys_read_as_one`): `_construct_dict` files a dict's keys by `MergeAt.key_identity` (`_merge._key_index`), and the readers of an index-keyed dict, a fixed-length one's `_indexed_dict_to_positions` and `_lay_patch_over_positions` by `_fixed_position`, a list's `_build_items` by `_types._spelled_position`, all through `_refuse_a_position_spelled_twice`.
 The merge carries both spellings to it: keys of one override that are one key meet nothing in `_deep_merge`, each written as the source spelled it over every base key of theirs, so `merge()` holds what the source wrote and `build()` names the dict by its whole path.
 A key that does not coerce is refused as such first, and a union's variant that refuses the value leaves it to the next: `{'0': a, '00': b}` builds as the `dict[str, str]` of `dict[int, str] | dict[str, str]`, where the two are two keys.
 An expression reading such a dict meets it first and refuses the segment as ambiguous ([spelling a path](../expressions/values-and-references.md#spelling-a-path)).

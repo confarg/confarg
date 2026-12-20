@@ -15,9 +15,9 @@ import pytest
 
 import confarg
 from confarg._merge import DICT_DELETE, ListOp
+from confarg._typedload._construct import construct
 from confarg.cli.argparse import from_namespace, populate_parser
 from confarg.exceptions import ConfargError, MissingFieldError, TypeCoercionError
-from confarg.typedload import construct
 
 # ---------------------------------------------------------------------------
 # Type fixtures

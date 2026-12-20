@@ -1,7 +1,7 @@
 # Callables, bindings and factories
 
 A `Callable[...]` field, and any field a `call:` fills, is configured with data that names something importable.
-Implementation: `_callable.py`, called from `typedload.construct`.
+Implementation: `_callable.py`, called from `_typedload._construct.construct`.
 
 ## Spec grammar
 
@@ -97,7 +97,7 @@ The value is bounded where it enters, as `build()` data is: it nests at most 64 
 The key stops being a spec where the annotation could hold it as data: a `dict` type, a Callable (which has its own rules), and a struct with a member named `call`.
 Those keep the value as written.
 Beside an object opener, the class key or `classfn`, the key is a field of what that opener builds, never a call: `_callable.opens_a_call` asks the competing openers `_spec_parts` reads, so an `Any` builds `{classfn: pkg.Owner.m, call: 3}` as a Callable does.
-The check is per construction in `typedload._construct._is_typed_call`, so a `call` key means a call on one field and data on another ([design decision](design-decisions/call-yields-to-the-data-a-type-holds.md)).
+The check is per construction in `_typedload._construct._is_typed_call`, so a `call` key means a call on one field and data on another ([design decision](design-decisions/call-yields-to-the-data-a-type-holds.md)).
 An `Any` field reads every opener ([an `Any` node reads every opener](#an-any-node-reads-every-opener)).
 
 On the CLI the key is spelled where it is a spec: `--n.call pkg.f` opens the call, and its arguments are `--n.args.<p>`, whatever opened it ([CLI](#cli)).
@@ -107,7 +107,7 @@ So does every opener on a Callable or an `Any`: `{bind: g}` over a lower `{bind:
 
 ### Class builds an instance
 
-`{class: C, <args>}` builds exactly `C`, through `typedload._construct.construct_named_class`, never through the subclass dispatch a struct field runs ([class names the type it builds](design-decisions/class-names-the-type-it-builds.md)).
+`{class: C, <args>}` builds exactly `C`, through `_typedload._construct.construct_named_class`, never through the subclass dispatch a struct field runs ([class names the type it builds](design-decisions/class-names-the-type-it-builds.md)).
 Under a Callable the instance is the callable.
 On a typed field `class:` selects a struct and builds it from the other keys ([the class key is `class`](design-decisions/the-class-key-is-class.md#the-class-key-is-class)); it must name the annotation or a subclass of it, and any other class is refused with a message pointing to `call:` ([class names a subclass](design-decisions/class-names-a-subclass-call-computes.md)).
 
@@ -128,7 +128,7 @@ The method's own arguments belong under the `args` of a `bind:` or `call:` whose
 An `Any` field reads a dict holding an opener (`_callable.holds_an_opener`) as the spec it is, through the same `_spec_parts` a Callable field reads: `{class: pkg.S, a: 1}` builds `S(a=1)`, `{call: pkg.f, args: {x: 4}}` reads `f(x=4)` as configuration written in its place, an opener in it read again, `{bind: pkg.f}` yields `f` and `{classfn: pkg.C.m, k: 1}` the bound method.
 `_callable.resolve_held_spec` is that reader for `class`, `classfn` and `bind`: it checks nothing against a Callable, so `class:` builds any class, callable or not, through `construct_named_class` as a Callable's `class:` does ([class builds an instance](#class-builds-an-instance)).
 A `call:` never reaches it: construction reads it first as a typed call on `Any` (`resolve_typed_call`), the value read again as an `Any` node.
-A dict holding no opener is a `dict[Any, Any]` and a list a `list[Any]`, so every value below is an `Any` node in turn and a spec at any depth is read (`typedload._construct._construct_any`); a bare `dict` or `list` annotation reads the same way, being `dict[Any, Any]` and `list[Any]`.
+A dict holding no opener is a `dict[Any, Any]` and a list a `list[Any]`, so every value below is an `Any` node in turn and a spec at any depth is read (`_typedload._construct._construct_any`); a bare `dict` or `list` annotation reads the same way, being `dict[Any, Any]` and `list[Any]`.
 A bare dotted string stays a string: the shorthand applies only where the type asks for a callable.
 A class that does not import, or a path that names no class, is refused, not kept as data.
 In a union, a tag naming a struct variant selects it, and one naming no variant is the `Any` variant's spec (`_construct_union_by_tag`), a Callable variant's when the union has one; a tag that does not import is refused there too.
@@ -384,7 +384,7 @@ Hydra and jsonargparse keep the `_target_` / `class_path` configuration and neve
 
 ## CLI
 
-A field holding a Callable lists its openers statically, a union's Callable variant and a root union's included: the openers construction reads there (`typedload._construct.opener_reader`), so beside a struct variant `class` is the class key, whose help also names a callable class, a key a struct variant owns stays its field (`--h.bind` on `Callable | Hook`), and `call` computes the union's value.
+A field holding a Callable lists its openers statically, a union's Callable variant and a root union's included: the openers construction reads there (`_typedload._construct.opener_reader`), so beside a struct variant `class` is the class key, whose help also names a callable class, a key a struct variant owns stays its field (`--h.bind` on `Callable | Hook`), and `call` computes the union's value.
 An `Any` reads every opener too, but lists none: its spec reading stays out of `--help`.
 Every opener flag, listed or typed on argv, is described by what reads it (`cli._build._opener_spec`): a Callable's yields the callable, a typed call's or an `Any`'s the value, a nested target spec's (`--f.bind.class`) the target; the flags around it are named by placeholder, the walk knowing no prefix ([help names a flag as typed](cli-adapters/cli-prefix-boundaries.md#help-names-a-flag-as-typed)).
 The target's parameters are discovered from the named target at `populate_*` time ([CLI adapters](cli-adapters/static-and-dynamic-flags.md#static-and-dynamic-flags)), whether argv, a file or the environment names it, on a lone Callable, a union's Callable or an `Any` alike (`cli._build._reads_as_spec`), and every flag below the spec is typed by the class its opener names, in vanilla's walk and in registration alike ([a node types its keys by the class it names](design-decisions/a-node-types-its-keys-by-the-class-it-names.md#which-naming-types-a-key)): `--f.class pkg.Joiner --f.parts a b` takes the run a `list[str]` takes, and `--f.class pkg.Wrap --f.inner.class pkg.Mul --f.inner.factor 4` opens the nested spec of `Wrap`'s Callable argument.

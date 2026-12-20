@@ -43,7 +43,7 @@ class Config:
 | Marker value | a scalar on a leaf field, a fragment on a struct field |
 | Path spelling | nested dicts and dotted keys, resolved by walking the target with the real-field-wins rule the CLI uses ([03](../../architecture/cli-parsing/casts-and-reserved-words.md#real-field-wins)); nesting is the escape for a literal dotted key |
 | Mount point | the node that declares it — the marked field, or the class |
-| Anchoring | bare references resolve in the class that wrote them, one level above a field marker's mount, applied with `dictexpr.prefix_references` |
+| Anchoring | bare references resolve in the class that wrote them, one level above a field marker's mount, applied with `_dictexpr.prefix_references` |
 | Priority | below every source, below `files=`: any file, env or CLI value wins |
 | Values | any value, not only expressions |
 | Absent nodes | fill holes, never materialize (below) |

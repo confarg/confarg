@@ -15,7 +15,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 import confarg
-from confarg.dictexpr import escape_expressions
+from confarg._dictexpr._expressions import escape_expressions
 from confarg.exceptions import ConfargError, ConfargWarning
 from tests.conftest import (
     Color,

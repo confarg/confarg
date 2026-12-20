@@ -19,13 +19,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
 from confarg import _defaults
+from confarg._dictexpr._expressions import contains_expression
 from confarg._files import Reads, _load_file
 from confarg._import import _import_dotted, ignoring_failures
 from confarg._merge import MergeDict, _deep_merge, _set_nested
+from confarg._typedload._construct import tag_selects_a_class
 from confarg._types import _is_struct, _resolve_type
-from confarg.dictexpr import contains_expression
 from confarg.exceptions import ConfargError
-from confarg.typedload._construct import tag_selects_a_class
 
 
 def class_named(path: Any) -> type | None:

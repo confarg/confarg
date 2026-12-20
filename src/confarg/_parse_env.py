@@ -71,6 +71,7 @@ from confarg._parse_cli import (
     _write_append,
     detect_force_cast,
 )
+from confarg._typedload._coerce import _try_coerce
 from confarg._types import (
     _is_struct,
     _is_struct_like,
@@ -92,7 +93,6 @@ from confarg.exceptions import (
     _missing_field_name,
     _no_element,
 )
-from confarg.typedload._coerce import _try_coerce
 
 
 def _resolve_env_parts(

@@ -23,10 +23,10 @@ from confarg._callable import _COMPUTATION_OPENERS
 from confarg._merge import ListOp, _is_pin_dict
 from confarg._tags import class_named
 from confarg._typed_merge import TypedAt, merge_root
+from confarg._typedload._coerce import _certain_leaf, _coerce_leaf, _is_registered_leaf, read_as_object
+from confarg._typedload._construct import _float_matches_value, _int_matches_value, construct, read_union_leaf
 from confarg._types import _is_union, _resolve_type, _scalar_read_as, _union_args_no_none
 from confarg.exceptions import ConfargWarning, TypeCoercionError, _spell_field_path
-from confarg.typedload._coerce import _certain_leaf, _coerce_leaf, _is_registered_leaf, read_as_object
-from confarg.typedload._construct import _float_matches_value, _int_matches_value, construct, read_union_leaf
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Sequence

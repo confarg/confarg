@@ -15,9 +15,9 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from confarg import _defaults
+from confarg._dictexpr._expressions import is_whole_expression
 from confarg._listops import MERGE_OP_KEYS, ListOp, MergeDict
 from confarg._types import _is_namedtuple, _position_key, _spell_type, _spelled_position
-from confarg.dictexpr._expressions import is_whole_expression
 from confarg.exceptions import ConfargError, InvalidConfigFileError, TypeCoercionError
 
 if TYPE_CHECKING:
@@ -287,7 +287,7 @@ def _patch_needs_the_type(base: list[Any], ops: MergeDict) -> bool:
 def _is_pin_dict(data: Any) -> bool:
     """Return whether *data* spells the file-side cast pin: exactly the ``__cast__`` and ``__value__`` keys.
 
-    The shape half of ``typedload._construct._try_pinned_dict``, which resolves it. A pin is a
+    The shape half of ``_typedload._construct._try_pinned_dict``, which resolves it. A pin is a
     value, not a patch: the merge lets it replace what lies below as a scalar would, and
     construction reads it wherever it stands.
 

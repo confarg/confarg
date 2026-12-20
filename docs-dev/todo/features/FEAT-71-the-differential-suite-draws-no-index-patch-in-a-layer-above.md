@@ -19,5 +19,5 @@ The split property of `tests/test_differential.py` (d) parts a value between a f
 Add that choice for a `Shape.SEQ` field (and `Shape.FIXED`): the lower layer holds a whole value, the upper one patches drawn indices, spelled non-negative or negative, through each channel's index spelling, and the expected object is the lower value with those items replaced.
 A patch in a file above a file is a second form of the same cell; the file-below/argv-above form comes first.
 
-Only spellings confarg already reads are drawn, so the [surface freeze](../README.md#release-gate) does not hold this back; refused spellings (`01`, `+1`) keep their hand-written tests in `tests/typedload/test_construct.py`.
+Only spellings confarg already reads are drawn, so the [surface freeze](../README.md#release-gate) does not hold this back; refused spellings (`01`, `+1`) keep their hand-written tests in `tests/_typedload/test_construct.py`.
 Update the scope paragraph of [testing.md § The differential suite](../../architecture/testing.md#the-differential-suite) once it lands.

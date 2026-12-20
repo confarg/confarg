@@ -24,6 +24,8 @@ from confarg._callable import promote_bare_spec
 from confarg._merge import ListOp, MergeAt, MergeDict, _key_spelling
 from confarg._naming import UNREADABLE, Named, is_arguments, named_child, named_variant
 from confarg._parse_cli import _advance_field_type, _takes_callable_shorthand
+from confarg._typedload._coerce import _type_kind, _TypeKind
+from confarg._typedload._construct import read_key, reads_as_new_value, tag_reading
 from confarg._types import (
     RootKind,
     _dict_kv,
@@ -35,8 +37,6 @@ from confarg._types import (
     _union_branches,
 )
 from confarg.exceptions import ConfargError
-from confarg.typedload._coerce import _type_kind, _TypeKind
-from confarg.typedload._construct import read_key, reads_as_new_value, tag_reading
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable

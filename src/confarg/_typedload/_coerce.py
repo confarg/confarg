@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 from confarg._callable import _import_class_by_path
 from confarg._conformance import class_conforms, is_protocol
+from confarg._dictexpr._expressions import contains_expression
 from confarg._import import dotted_name, script_twin
 from confarg._registry import LEAF_COERCIONS, LEAF_SERIALIZERS
 from confarg._types import (
@@ -61,7 +62,6 @@ from confarg._types import (
     _union_args,
     _union_args_no_none,
 )
-from confarg.dictexpr import contains_expression
 from confarg.exceptions import (
     FloatOverflowWarning,
     TypeCoercionError,
@@ -1050,7 +1050,7 @@ def read_as_object(ft: Any, value: Any) -> Any:
     is read as the one construction builds: a file's ``1`` at a ``float`` is ``1.0``. Text, an
     ``Any`` and a value the type refuses are read as written: construction refuses the last. A
     union of several variants is read by the variant construction picks, which
-    ``_typed_read`` asks :func:`~confarg.typedload._construct.read_union_leaf` for. The reading
+    ``_typed_read`` asks :func:`~confarg._typedload._construct.read_union_leaf` for. The reading
     never warns: construction warns of what it builds.
 
     *value* has resolved, so text spelling ``${...}`` is a literal, which reads as construction
@@ -1077,7 +1077,7 @@ def _held_by_any(value: Any) -> Any:
     token, a CSV cell's keys included, and text resolution computed from one become the plain
     ``str`` they spell. A container is
     construction's to walk, each item an ``Any`` node in turn
-    (:func:`~confarg.typedload._construct._construct_any`).
+    (:func:`~confarg._typedload._construct._construct_any`).
 
     Dev Notes:
         docs-dev/architecture/types/leaf-coercion.md#leaf-coercion
@@ -1134,7 +1134,7 @@ def _unsupported_leaf_instance(tp: Any, value: Any, path: str) -> Any:
     Dev Notes:
         docs-dev/architecture/types/construction.md#a-built-instance-is-taken-as-it-is
     """
-    from confarg.typedload._holding import _holds  # noqa: PLC0415  # import cycle: it reads the kind table here
+    from confarg._typedload._holding import _holds  # noqa: PLC0415  # import cycle: it reads the kind table here
 
     if _holds(tp, value):
         return value

@@ -46,6 +46,7 @@ from confarg._cast import (
     root_cast_folds,
 )
 from confarg._depth import refuse_long_path
+from confarg._dictexpr._expressions import _list_index, is_whole_expression
 from confarg._merge import (
     APPEND_SUFFIX,
     DELETE_SUFFIX,
@@ -71,6 +72,8 @@ from confarg._naming import (
     takes_untyped_argument,
 )
 from confarg._tags import import_tagged_classes
+from confarg._typedload._coerce import _try_coerce, _type_kind, _TypeKind
+from confarg._typedload._construct import _is_typed_call, _reads_specs, _selects_none, _takes_typed_call, opener_reader
 from confarg._types import (
     _dict_kv,
     _elem_type,
@@ -103,10 +106,7 @@ from confarg._types import (
     _union_has_varlen_variant,
     _UnionSeqToken,
 )
-from confarg.dictexpr._expressions import _list_index, is_whole_expression
 from confarg.exceptions import ConfargError, UnknownArgumentError
-from confarg.typedload._coerce import _try_coerce, _type_kind, _TypeKind
-from confarg.typedload._construct import _is_typed_call, _reads_specs, _selects_none, _takes_typed_call, opener_reader
 
 #: What the data a path is typed against names at a node, by the node's path: the dict the
 #: node holds, or None where nothing names it (:func:`_walk_path`).
@@ -116,10 +116,10 @@ NamingView = Callable[[tuple[str, ...]], Any]
 def _advance_field_type(tp: Any, part: str) -> Any | None:  # noqa: PLR0911  # one return per kind
     """Return the type one step into *tp* along the segment *part* reaches, or None.
 
-    Dispatches on :func:`~confarg.typedload._coerce._type_kind`, as construction does. A
+    Dispatches on :func:`~confarg._typedload._coerce._type_kind`, as construction does. A
     registered leaf with ``__init__`` parameters is walked as a struct: an explicit class
     tag may still open it. An open-ended sequence is entered only by an index as ``str()``
-    writes one (:func:`~confarg.dictexpr._expressions._list_index`): any other key below it
+    writes one (:func:`~confarg._dictexpr._expressions._list_index`): any other key below it
     would reach the merge as one of its own list-patch keys.
 
     Dev Notes:
@@ -274,7 +274,7 @@ def _opens_spec_subtree(stone: _Stone, part: str, depth: int) -> bool:
     target's arguments by name (``--f.args.sep -``), whatever their names
     (:func:`~confarg._callable.opens_a_subtree`). All three open one below a callable field;
     ``call`` and ``args`` below a field that takes a typed call, unless a member holds the
-    name (:func:`~confarg.typedload._construct._takes_typed_call`), so ``--n.args.x`` needs
+    name (:func:`~confarg._typedload._construct._takes_typed_call`), so ``--n.args.x`` needs
     no opener on the command line. The root (*depth* 0) holds no typed call: its flags share
     the namespace with a host framework's own, and nor does the mapping under ``args``,
     whose keys are a target's parameters.
@@ -537,7 +537,7 @@ def _opener_at(target: Any, parts: list[str], named: NamingView | None = None) -
 def _opener_reader_at(target: Any, parts: list[str], named: NamingView | None = None) -> Any:
     """Return the type reading the last segment of *parts* as an opener of a spec at the path before it, or None.
 
-    What reads it is :func:`~confarg.typedload._construct.opener_reader`'s answer for the
+    What reads it is :func:`~confarg._typedload._construct.opener_reader`'s answer for the
     type the walk reached there, so a struct variant owning the key keeps it, and a Callable
     reads it before an ``Any`` whatever their order. The walk only says where a spec can be
     opened: below a node that reads specs, or a field that takes a typed call
@@ -714,7 +714,7 @@ def _delete_index(target: Any, parts: list[str], named: NamingView | None = None
 
     The one decoder of a delete's last segment, for a flag (``--xs.1-``) and a variable
     (``XS__1-``) alike. A segment spelling no index as ``str()`` writes one
-    (:func:`~confarg.dictexpr._expressions._list_index`) is a key. One spelling an index is a
+    (:func:`~confarg._dictexpr._expressions._list_index`) is a key. One spelling an index is a
     key where every branch of the walk taking the path stands on a dict, a struct or a
     fixed-length sequence, whose position a delete unsets in place, and an index
     anywhere else: a list, a set or a variadic tuple, a node no type describes (an ``Any``, a
@@ -986,7 +986,7 @@ def _read_item(et: Any, token: str, spelling: str, at: Sequence[str | int]) -> A
     """Read the item *token* of a collection whose items are of type *et*, as a whole value of *et* is read.
 
     JSON where *et* reads the shape it opens (:func:`_read_json`), else a token coerced as
-    the merged dict holds it (:func:`~confarg.typedload._coerce._try_coerce`); *at* is the
+    the merged dict holds it (:func:`~confarg._typedload._coerce._try_coerce`); *at* is the
     item's own position.
 
     Dev Notes:
@@ -1893,7 +1893,7 @@ def _lone_whole_value(ft: Any, tokens: Sequence[str], spelling: str, at: Sequenc
     """Return what *tokens* are as the whole value of *ft* when they are one whole-value token, else None.
 
     A whole-value token is a ``[``-led one, or one ``${...}`` and nothing around it
-    (:func:`~confarg.dictexpr._expressions.is_whole_expression`), which resolves to whatever
+    (:func:`~confarg._dictexpr._expressions.is_whole_expression`), which resolves to whatever
     it reads and so may stand for the whole collection; an interpolation resolves to a
     string and an escape to its text, so each stays an item. Either is a whole value only
     when it stands alone: a second token — from the same occurrence or a later one — makes
@@ -2071,7 +2071,7 @@ def _restart_restated_node(data: MergeDict, path: list[str], target: Any) -> boo
     """Empty the node whose opener or tag the value about to be stored at *path* restates.
 
     A node that already names what it builds (an opener's target, the class key's class:
-    :func:`~confarg.typedload._construct.reads_as_new_value`) and gets a second one starts
+    :func:`~confarg._typedload._construct.reads_as_new_value`) and gets a second one starts
     afresh, as it does when a higher layer names one: what it held was written for the first.
     The first opener restates nothing, so the keys written before it stay, in any order; nor
     does an object opener (``class``, ``classfn``) written beside a computation word, which it

@@ -77,7 +77,7 @@ A lone token holding an interpolation or an escape keeps what the parser decided
 The computed text is a value, as every interpolation's is ([a cast resolves its value before it applies](../design-decisions/a-cast-resolves-its-value-before-it-applies.md#a-cast-resolves-its-value-before-it-applies)): `--q '8${d}'` at `int | list[int]` is refused, as `--n '8${d}'` at an `int` is, and a computed `'none'` is no none word.
 
 So the shape and the typing are two classes: `_UnionSeqText` and `_LoneRunText` carry the shape, and `_UnionSeqToken` and `_LoneRunItem` are each the token holding it.
-`_types._computed_text` answers what a string resolution rewrote keeps — the shape class of the string as written, never a token — and reaches `dictexpr` as the `keep` hook, which resolution's interpolation asks and so does `unescape_data`, so `from_dict()` reads `merge()`'s escape as `build()` does.
+`_types._computed_text` answers what a string resolution rewrote keeps — the shape class of the string as written, never a token — and reaches `_dictexpr` as the `keep` hook, which resolution's interpolation asks and so does `unescape_data`, so `from_dict()` reads `merge()`'s escape as `build()` does.
 Construction asks the shape classes: the fallback (`_construct_union_leaf`) and the remedy (`_reads_none_word`); selecting `None` (`_selects_none`) asks for a token.
 
 Rejected:

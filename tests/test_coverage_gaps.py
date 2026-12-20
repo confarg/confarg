@@ -40,6 +40,15 @@ from confarg._callable import (
     _SpecWriter,
 )
 from confarg._depth import Copies
+from confarg._dictexpr._expressions import (
+    _attribute_chain,
+    _eval_expr,
+    _extract_references,
+    _get_nested,
+    _Namespace,
+    _set_nested_by_path,
+    resolve_expressions,
+)
 from confarg._files import (
     Reads,
     _dump_file,
@@ -58,6 +67,8 @@ from confarg._merge import (
     _to_append_list,
 )
 from confarg._parse_cli import _handle_append_token, _ParseCtx, _resolve_field_type
+from confarg._typedload._coerce import _coerce_leaf, _coerce_type_ref, _try_coerce
+from confarg._typedload._construct import _value_matches_type, builds_from_nothing, construct
 from confarg._types import (
     _allows_none,
     _init_fields,
@@ -67,18 +78,7 @@ from confarg._types import (
     _unwrap_optional,
     _var_params,
 )
-from confarg.dictexpr._expressions import (
-    _attribute_chain,
-    _eval_expr,
-    _extract_references,
-    _get_nested,
-    _Namespace,
-    _set_nested_by_path,
-    resolve_expressions,
-)
 from confarg.exceptions import ConfargWarning, SymbolImportError, TypeCoercionError
-from confarg.typedload._coerce import _coerce_leaf, _coerce_type_ref, _try_coerce
-from confarg.typedload._construct import _value_matches_type, builds_from_nothing, construct
 from tests._cov_helpers import _COV_MOD, _ConstructAVariant, _ConstructBVariant
 from tests.conftest import WithDefaults, make_target
 
@@ -857,7 +857,7 @@ class TestSerializeBranches:
 
 
 # ---------------------------------------------------------------------------
-# dictexpr — uncovered branches
+# _dictexpr — uncovered branches
 # ---------------------------------------------------------------------------
 
 
@@ -941,7 +941,7 @@ class TestExpressionBranches:
 
 
 # ---------------------------------------------------------------------------
-# typedload._coerce — uncovered branches
+# _typedload._coerce — uncovered branches
 # ---------------------------------------------------------------------------
 
 
@@ -964,7 +964,7 @@ class TestCoerceEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# typedload._construct — uncovered branches
+# _typedload._construct — uncovered branches
 # ---------------------------------------------------------------------------
 
 
@@ -1217,7 +1217,7 @@ class TestSerializeUnionVariantNotFound:
 
 
 # ---------------------------------------------------------------------------
-# dictexpr — keyword args in method call, non-integer subscript,
+# _dictexpr — keyword args in method call, non-integer subscript,
 #            unexpected exceptions in pure and interpolation modes
 # ---------------------------------------------------------------------------
 
@@ -1269,7 +1269,7 @@ class TestExpressionsBranches:
 
 
 # ---------------------------------------------------------------------------
-# typedload/_coerce — non-token non-numeric float, non-str value for str type
+# _typedload/_coerce — non-token non-numeric float, non-str value for str type
 # ---------------------------------------------------------------------------
 
 
@@ -1288,7 +1288,7 @@ class TestCoerceBranches:
 
 
 # ---------------------------------------------------------------------------
-# typedload/_construct — union single-tuple variant from dict, tuple from
+# _typedload/_construct — union single-tuple variant from dict, tuple from
 #   dict with bad keys / out-of-range index, tuple variants in union, bool|int
 # ---------------------------------------------------------------------------
 
@@ -1497,7 +1497,7 @@ class TestFilesIncludeGaps:
 
 
 # ---------------------------------------------------------------------------
-# typedload/_coerce — TypeRef non-class
+# _typedload/_coerce — TypeRef non-class
 # ---------------------------------------------------------------------------
 
 

@@ -30,6 +30,7 @@ from confarg._merge import (
     MERGE_OP_KEYS,
     ListOp,
 )
+from confarg._typedload._construct import _construct_struct_dispatch, construct
 from confarg._types import _is_struct, _StrToken, _UnionSeqToken
 from confarg.exceptions import (
     AmbiguousUnionError,
@@ -38,7 +39,6 @@ from confarg.exceptions import (
     SymbolImportError,
     TypeCoercionError,
 )
-from confarg.typedload._construct import _construct_struct_dispatch, construct
 from tests.conftest import OneOf
 
 # Each scenario uses its own base class so __subclasses__() does not bleed across tests.

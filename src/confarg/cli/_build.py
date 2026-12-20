@@ -49,6 +49,16 @@ from confarg._tags import (
     config_positions,
     import_tagged_classes,
 )
+from confarg._typedload._coerce import (
+    _NONE_TOKENS,
+    _enum_choices,
+    _enum_member_spellings,
+    _is_coercible_leaf,
+    _is_registered_leaf,
+    _type_kind,
+    _TypeKind,
+)
+from confarg._typedload._construct import _is_typed_call, _reads_specs, opener_reader
 from confarg._types import (
     RootKind,
     _allows_none,
@@ -91,16 +101,6 @@ from confarg._types import (
 from confarg.cli._prefix import apply_prefix, in_prefix, strip_argv_prefix
 from confarg.cli._spec import FlagSpec, HelpParts, _build_help, _get_field_docstrings, _get_field_meta, _struct_doc
 from confarg.exceptions import ConfargWarning, SymbolImportError
-from confarg.typedload._coerce import (
-    _NONE_TOKENS,
-    _enum_choices,
-    _enum_member_spellings,
-    _is_coercible_leaf,
-    _is_registered_leaf,
-    _type_kind,
-    _TypeKind,
-)
-from confarg.typedload._construct import _is_typed_call, _reads_specs, opener_reader
 
 _log = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ def _literal_cli_choices(vals: tuple[Any, ...]) -> list[str] | None:
     """Return every token a Literal's members are read from; None if a member's tokens are open-ended.
 
     An ``Enum`` member is read from its repr, its names and its value, as
-    :func:`~confarg.typedload._coerce._match_literal_member` reads it; a ``Flag`` member from
+    :func:`~confarg._typedload._coerce._match_literal_member` reads it; a ``Flag`` member from
     any spelling of its value (``R|W``, ``0x3``), which no list holds.
 
     Dev Notes:
@@ -412,7 +412,7 @@ def _opener_spec(
 ) -> FlagSpec:
     """Build the FlagSpec of the opener flag ``--<flag>.<opener>``, described by what its *reader* builds.
 
-    *reader* is the type reading the opener there (:func:`~confarg.typedload._construct.opener_reader`):
+    *reader* is the type reading the opener there (:func:`~confarg._typedload._construct.opener_reader`):
     a Callable's spec yields the callable, and any other reader's, an ``Any`` or the type a
     typed call fills, the value. The help names the node by its path, and the flags around it
     by a placeholder, since the walk knows no prefix.
@@ -448,7 +448,7 @@ def _opener_specs(
 ) -> list[FlagSpec]:
     """Build the opener flags of the node at *flag*, of type *tp*, when it holds a Callable, else none.
 
-    One flag per opener a spec there reads (:func:`~confarg.typedload._construct.opener_reader`):
+    One flag per opener a spec there reads (:func:`~confarg._typedload._construct.opener_reader`):
     all four on a lone Callable; beside another variant, none a struct variant owns, and not
     the class key a struct variant can take, whose own flag also names a callable class
     (:func:`_build_class_key_spec`). An ``Any`` reads them too, but lists none.
@@ -486,7 +486,7 @@ def _build_class_key_spec(  # noqa: PLR0913  # the union, its class key, and whe
     """Build a FlagSpec for ``--<flag>.class`` with an optional path completer.
 
     *callable_class*: the union holds a Callable, which a class no variant holds instantiates
-    (:func:`~confarg.typedload._construct._construct_union_by_tag`). *root*: the union is the
+    (:func:`~confarg._typedload._construct._construct_union_by_tag`). *root*: the union is the
     target, whose tag selects the variant itself and names one of them as its example.
     """
     paths = [dotted_name(v) for v in variant_types]
@@ -768,7 +768,7 @@ def _fn_paths_at(positions: Iterable[tuple[tuple[str, ...], tuple[Any, ...], Any
     """Return the targets the callable specs held at *positions* name.
 
     A spec is a value a field reads as one (:func:`_reads_as_spec`), or a ``call:`` filling
-    a field of any other type (:func:`~confarg.typedload._construct._is_typed_call`), on any way
+    a field of any other type (:func:`~confarg._typedload._construct._is_typed_call`), on any way
     the walk reaches it, at the positions :func:`~confarg._tags.config_positions` walks in a
     ``--config`` file and :func:`~confarg._tags.argv_document_positions` in argv; keyed as
     :func:`_spec_openings` keys them. Both shapes argv writes are read, as a file may spell a
@@ -1098,7 +1098,7 @@ def _specs_for_field(  # noqa: PLR0911, PLR0913, PLR0917  # one return per kind,
 ) -> list[FlagSpec]:
     """Return FlagSpecs for one field of a struct type, or of a namedtuple at *position*.
 
-    Dispatches on :func:`~confarg.typedload._coerce._type_kind` of the field's type, an
+    Dispatches on :func:`~confarg._typedload._coerce._type_kind` of the field's type, an
     ``Optional`` unwrapped, as every walk over a type tree does. A node already on
     *descent*'s path registers its own flags and none of its members'.
 

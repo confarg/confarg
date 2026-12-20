@@ -30,6 +30,7 @@ from confarg._callable import (
 )
 from confarg._cast import cast_name_for_type, holds_the_cast, type_for_cast_name
 from confarg._conformance import class_conforms, instance_conforms, is_protocol, stub_constructor
+from confarg._dictexpr._expressions import contains_expression
 from confarg._import import dotted_name, script_twin
 from confarg._merge import (
     MERGE_OP_KEYS,
@@ -42,6 +43,41 @@ from confarg._merge import (
     _key_index,
     _merge_existing_value,
     _replace_base,
+)
+from confarg._typedload._coerce import (
+    _FALSY,
+    _NONE_TOKENS,
+    _TRUTHY,
+    _coerce_leaf,
+    _coerce_type_ref,
+    _float_from_text,
+    _held_by_any,
+    _int_from_text,
+    _is_coercible_leaf,
+    _is_struct_variant,
+    _is_taggable_leaf,
+    _reads_as_a_key,
+    _refuse_a_forbidden_literal,
+    _steal_order,
+    _steal_rank,
+    _type_kind,
+    _TypeKind,
+    as_subclass,
+)
+from confarg._typedload._holding import _holds, _holds_anything, first_holding_variant, read_as, unheld_member
+from confarg._typedload._phase import (
+    ConstructorFailed,
+    Phase,
+    Unbuilt,
+    decorating,
+    each,
+    failing_fast,
+    holds_unbuilt,
+    phase,
+    read_once,
+    unbuilt,
+    user_code,
+    user_code_failed,
 )
 from confarg._types import (
     _allows_none,
@@ -99,7 +135,6 @@ from confarg._types import (
     _UnionSeqText,
     _var_params,
 )
-from confarg.dictexpr import contains_expression
 from confarg.exceptions import (
     AmbiguousUnionError,
     ConfargError,
@@ -112,48 +147,13 @@ from confarg.exceptions import (
     _spelled_where,
     _variant_reason,
 )
-from confarg.typedload._coerce import (
-    _FALSY,
-    _NONE_TOKENS,
-    _TRUTHY,
-    _coerce_leaf,
-    _coerce_type_ref,
-    _float_from_text,
-    _held_by_any,
-    _int_from_text,
-    _is_coercible_leaf,
-    _is_struct_variant,
-    _is_taggable_leaf,
-    _reads_as_a_key,
-    _refuse_a_forbidden_literal,
-    _steal_order,
-    _steal_rank,
-    _type_kind,
-    _TypeKind,
-    as_subclass,
-)
-from confarg.typedload._holding import _holds, _holds_anything, first_holding_variant, read_as, unheld_member
-from confarg.typedload._phase import (
-    ConstructorFailed,
-    Phase,
-    Unbuilt,
-    decorating,
-    each,
-    failing_fast,
-    holds_unbuilt,
-    phase,
-    read_once,
-    unbuilt,
-    user_code,
-    user_code_failed,
-)
 
 
 def _call_constructor(cls: Any, args: Sequence[Any], kwargs: dict[str, Any], path: FieldPath) -> Any:
     """Return ``cls(*args, **kwargs)``, built at *path*: an :class:`Unbuilt` in the dry pass.
 
     In the real pass, what it raises passes every walk up to ``build()``, which raises it as
-    :func:`~confarg.typedload._phase.user_code_failed` reads it. A TypedDict is a plain
+    :func:`~confarg._typedload._phase.user_code_failed` reads it. A TypedDict is a plain
     ``dict``, which runs no user code: it is built in both passes.
     """
     current = phase()
@@ -1961,7 +1961,7 @@ def struct_variant_matched_before_resolution(tp: Any, data: MergeDict) -> Struct
     The match :func:`_disambiguate_struct` makes, asked before resolution, by the default
     layer: one variant when the match picks one, none when it picks none or several. Where
     the keys leave several and a value it would read is an expression, it is deferred
-    (:func:`~confarg.dictexpr.contains_expression`): the value step would read the text
+    (:func:`~confarg._dictexpr._expressions.contains_expression`): the value step would read the text
     where construction reads what it resolves to. A variant only the fallback that tries
     each struct would build is none too, as finding it runs the class.
 

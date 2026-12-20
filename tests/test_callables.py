@@ -31,6 +31,7 @@ from confarg._callable import (
     _SpecContext,
     _SpecWriter,
 )
+from confarg._typedload._construct import construct
 from confarg._types import TagPolicy, _expected_call_signature, _is_callable, _StrToken
 from confarg.exceptions import (
     ConfargError,
@@ -40,7 +41,6 @@ from confarg.exceptions import (
     SymbolImportError,
     TypeCoercionError,
 )
-from confarg.typedload._construct import construct
 
 # ---------------------------------------------------------------------------
 # Helpers defined at module level so they are importable by dotted path

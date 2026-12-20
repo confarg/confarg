@@ -5,8 +5,8 @@ where:
   - src/confarg/_types.py::_union_args  # spreads such a Protocol into its scalars and its tag half
   - src/confarg/_types.py::_class_of  # the tag half answers its Protocol
   - src/confarg/_types.py::_spell_type
-  - src/confarg/typedload/_coerce.py::_KIND_ORDER  # the tag half is a STRUCT
-  - src/confarg/typedload/_construct.py::_construct_union  # the refusal closes with the Protocol's line
+  - src/confarg/_typedload/_coerce.py::_KIND_ORDER  # the tag half is a STRUCT
+  - src/confarg/_typedload/_construct.py::_construct_union  # the refusal closes with the Protocol's line
   - src/confarg/exceptions.py::TypeCoercionError  # FEAT-57's tag demand names the scalars
   # and src/confarg/_conformance.py, which FEAT-57 creates: protocol_scalars
 effort: L  # every walk changes its answer through the two union readers, and a design decision is recorded

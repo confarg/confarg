@@ -98,13 +98,13 @@ On the example's `Optional[Union[Paint, Color]]`, pydantic 2.14 (smart and `left
 ## Shape dispatch
 
 Every walk over a type tree branches on the same question, what shape is this node, and five of them branch on all of it: construction (`_construct_typed`), serialization (`_serialize_by_type`), the union-variant test (`_variant_holds`), the CLI type walk (`_advance_field_type`, with `_is_collection_patch_path` asking the same walk a narrower question) and flag registration (`cli._build._specs_for_field`, an `Optional` unwrapped first).
-`typedload._coerce._type_kind` is the one answer: it asks the shape predicates in one ordered table, `_KIND_ORDER`, and returns a `_TypeKind`; each walk is a `match` on it.
+`_typedload._coerce._type_kind` is the one answer: it asks the shape predicates in one ordered table, `_KIND_ORDER`, and returns a `_TypeKind`; each walk is a `match` on it.
 
 - The predicates stay canonical; the table owns their order.
   `_types.py` answers each shape question, and `_is_struct_variant` / `_is_taggable_leaf` answer the struct one.
   Most of the predicates are disjoint, so the order matters only where they are not (`Any` would pass the plain-class test, and a registered leaf with `__init__` parameters is a struct to `_is_struct`), but nothing outside the table may rely on that remaining so.
 - The function lives beside the leaf registry, not in `_types.py`.
-  Splitting a struct into `STRUCT` and `TAGGABLE_LEAF` needs the registry `register_leaf_type` writes, which lives in `typedload/_coerce.py`, and `_coerce` already imports `_types`, so `_types` cannot ask it back.
+  Splitting a struct into `STRUCT` and `TAGGABLE_LEAF` needs the registry `register_leaf_type` writes, which lives in `_typedload/_coerce.py`, and `_coerce` already imports `_types`, so `_types` cannot ask it back.
   The CLI walk imports it from there as it already imports `_try_coerce`.
 - `TAGGABLE_LEAF` is its own kind because the walks disagree about it on purpose: construction and serialization treat it as a leaf, while the CLI walk enters its members, because an explicit class tag may still build it from its fields; registration lists it as a leaf, its members registered once argv's tag opens it ([design decisions](../design-decisions/an-explicit-tag-opts-a-leaf-back-in.md#an-explicit-tag-opts-a-leaf-back-in)).
   A single `STRUCT` kind would force one of them to re-ask the registry at its own site.
@@ -186,8 +186,8 @@ A struct's members are read with the type parameters of the class declaring each
 Construction calls the class, not the alias, which would set `__orig_class__` on the instance.
 Every per-class cache keys on the alias as on a class: `typing` caches `Box[int]`, and it is weakly referenced.
 
-The class alone does not tell `Box[int]` from `Box[str]`, so where a union holds both, `dump()` asks what the instance holds as well (`typedload._holding._holds_members`).
-An instance of a subclass is asked by the binding its class is read as there, as a tag naming the class binds it ([below](#a-tag-binds-the-class-it-names-through-its-bases), `typedload._holding.read_as`), its own members included: `Extended(item=1, extra='x')`, with `class Extended[T](Tagged[T])` declaring `extra: T | None`, is no `Tagged[int]`, as `{class: Extended, item: 1, extra: x}` is refused there, and a subclass whose bases fix another argument is no value of it at all.
+The class alone does not tell `Box[int]` from `Box[str]`, so where a union holds both, `dump()` asks what the instance holds as well (`_typedload._holding._holds_members`).
+An instance of a subclass is asked by the binding its class is read as there, as a tag naming the class binds it ([below](#a-tag-binds-the-class-it-names-through-its-bases), `_typedload._holding.read_as`), its own members included: `Extended(item=1, extra='x')`, with `class Extended[T](Tagged[T])` declaring `extra: T | None`, is no `Tagged[int]`, as `{class: Extended, item: 1, extra: x}` is refused there, and a subclass whose bases fix another argument is no value of it at all.
 Asked by the declared class's members alone, that instance would pass for a `Tagged[int]`, and a base declaring no member (`Src[int]`) would hold any subclass instance whatever it held.
 
 ## A tag binds the class it names through its bases

@@ -1,8 +1,8 @@
 ---
 filed: 2026-11-12
 where:
-  - src/confarg/typedload/_construct.py::_takes_typed_call  # drops None, so Callable | None reads as a lone Callable
-  - src/confarg/typedload/_construct.py::spec_reading_variant  # hands the call to the Callable variant
+  - src/confarg/_typedload/_construct.py::_takes_typed_call  # drops None, so Callable | None reads as a lone Callable
+  - src/confarg/_typedload/_construct.py::spec_reading_variant  # hands the call to the Callable variant
   - src/confarg/_parse_cli.py::_opens_spec_subtree  # the CLI walk asks _takes_typed_call of call and args
 effort: M  # the routing is one predicate, but the CLI walk, registration and the merge ask it too
 risk: medium  # _takes_typed_call decides how argv, registration and the merge read call and args

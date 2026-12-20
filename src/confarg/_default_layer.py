@@ -25,6 +25,7 @@ import enum
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from confarg import _defaults
+from confarg._dictexpr._expressions import _scan_path, contains_expression, escape_expressions
 from confarg._listops import ListOp, _holds_list_ops
 from confarg._merge import (
     _SHAPE,
@@ -38,6 +39,20 @@ from confarg._merge import (
 from confarg._parse_cli import _locals_keys
 from confarg._tags import _tag_named_struct
 from confarg._typed_merge import TypedAt, merge_at, merge_root
+from confarg._typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
+from confarg._typedload._construct import _UNSET as _UNSET_POSITION
+from confarg._typedload._construct import (
+    TagReading,
+    _is_typed_call,
+    builds_from_nothing,
+    construct,
+    reads_as_new_value,
+    spec_reading_variant,
+    struct_variant_matched_before_resolution,
+    tag_reading,
+    unset_position,
+)
+from confarg._typedload._phase import two_phase
 from confarg._types import (
     RootKind,
     _demands_tag,
@@ -60,29 +75,13 @@ from confarg._types import (
     _union_branches,
     _union_has_seq_variant,
 )
-from confarg.dictexpr import contains_expression, escape_expressions
-from confarg.dictexpr._expressions import _scan_path
 from confarg.exceptions import ConfargError, TypeCoercionError, _spell_field_path
-from confarg.typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
-from confarg.typedload._construct import _UNSET as _UNSET_POSITION
-from confarg.typedload._construct import (
-    TagReading,
-    _is_typed_call,
-    builds_from_nothing,
-    construct,
-    reads_as_new_value,
-    spec_reading_variant,
-    struct_variant_matched_before_resolution,
-    tag_reading,
-    unset_position,
-)
-from confarg.typedload._phase import two_phase
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable, Sequence
 
+    from confarg._dictexpr._expressions import Settler
     from confarg._merge import MergeDict
-    from confarg.dictexpr._expressions import Settler
     from confarg.exceptions import MissingReferenceError
 
 #: A position in the data, one segment per step: a dict key as the data holds it (a pending
@@ -442,7 +441,7 @@ def _union(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
     The only variant; a sequence variant taking a node of list ops; the struct a class key
     selects; else, unless a variant reads the node as a callable spec, the struct variant
     construction's struct match picks, over the node with its unmet deletes dropped, as
-    construction reads it (:func:`~confarg.typedload._construct.struct_variant_matched_before_resolution`).
+    construction reads it (:func:`~confarg._typedload._construct.struct_variant_matched_before_resolution`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#tier-1-defaults-read-without-running-code
@@ -582,7 +581,7 @@ def _patches_a_list(value: Any, ft: Any) -> bool:
     """Whether *value*, at a field of type *ft*, is a patch the field's list default is the base of.
 
     A dict carrying its own base, a cast pin, or one construction reads as a value of its own
-    (a tag, a typed call: :func:`~confarg.typedload._construct.reads_as_new_value`) replaces
+    (a tag, a typed call: :func:`~confarg._typedload._construct.reads_as_new_value`) replaces
     what lies below rather than patching it, so the default is not laid under it.
     """
     return (
@@ -660,7 +659,7 @@ def _applied_over_nothing(tp: Any, node: MergeDict, path: DataPath) -> list[Any]
 def _lay_unset_positions(tp: Any, out: MergeDict, path: DataPath, walk: _Walk) -> None:
     """Lay, at each position the keyed fixed-length node *out* leaves unset, what construction fills it with, in place.
 
-    So a reference reads what the field builds to (:func:`~confarg.typedload._construct.unset_position`):
+    So a reference reads what the field builds to (:func:`~confarg._typedload._construct.unset_position`):
     a namedtuple field's class default, a fixed tuple's ``None`` where its type takes it. Each
     is recorded as untouched, and taken out again before construction, which fills it itself.
     Only for resolution, and only on a node holding no pending op.

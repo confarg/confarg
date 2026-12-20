@@ -1,7 +1,7 @@
 ---
 filed: 2026-10-06
 where:
-  - src/confarg/dictexpr/_expressions.py
+  - src/confarg/_dictexpr/_expressions.py
   - src/confarg/_api.py
 effort: L
 risk: high

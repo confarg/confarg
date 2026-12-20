@@ -1,7 +1,7 @@
 ---
 filed: 2026-09-12
 where:
-  - src/confarg/dictexpr/_expressions.py::_ALLOWED_NODES  # and the call whitelist
+  - src/confarg/_dictexpr/_expressions.py::_ALLOWED_NODES  # and the call whitelist
 effort: L  # list literals alone; XL with dict and set literals
 risk: high
 impact: behavior

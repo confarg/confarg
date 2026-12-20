@@ -74,9 +74,9 @@ The notes are not numbered: a reader arrives from a `Dev Notes:` citation or fro
 | `_parse_env.py` | [environment parsing](environment-parsing.md) |
 | `_parse_cli.py`, `_cast.py` | [CLI parsing](cli-parsing/README.md) |
 | `cli/**` | [CLI adapters](cli-adapters/README.md), and [CLI parsing](cli-parsing/README.md) |
-| `_types.py`, `_naming.py`, `_tags.py`, `_registry.py`, `typedload/**`, `_serialize.py`, `_import.py` | [types](types/README.md) |
+| `_types.py`, `_naming.py`, `_tags.py`, `_registry.py`, `_typedload/**`, `_serialize.py`, `_import.py` | [types](types/README.md) |
 | `_callable.py`, `_conformance.py`, anything `Callable`-typed | [callables](callables.md) |
-| `dictexpr/**`, `_typed_read.py`, any value gate that runs before `build()` | [expressions](expressions/README.md) |
+| `_dictexpr/**`, `_typed_read.py`, any value gate that runs before `build()` | [expressions](expressions/README.md) |
 | anything mentioning `locals` / `_locals` | [locals](locals.md) |
 | a new feature or public behavior | [design decisions](design-decisions/README.md), [limitations](limitations.md), and the boards in [../todo/](../todo/README.md) |
 | tests | [testing](testing.md) |
@@ -101,8 +101,8 @@ The notes are not numbered: a reader arrives from a `Dev Notes:` citation or fro
 
 ## Source map
 
-Dependencies flow downwards: the public API uses the pipeline, the pipeline uses the parsers and the merge core, and the two engines at the bottom (`typedload`, `dictexpr`) know nothing about channels.
-`dictexpr` imports only the standard library, `confarg.exceptions` and three leaves below it: the list-op markers and `MergeDict` of `confarg._listops`, a position in the data crossing a pending op, the reserved key names of `confarg._defaults`, and the copy budget of `confarg._depth`, which imports nothing else; what the merge means stays with callers, handed in as hooks (`read`, `write`, `leave`, `keep`, `settle`).
+Dependencies flow downwards: the public API uses the pipeline, the pipeline uses the parsers and the merge core, and the two engines at the bottom (`_typedload`, `_dictexpr`) know nothing about channels.
+`_dictexpr` imports only the standard library, `confarg.exceptions` and three leaves below it: the list-op markers and `MergeDict` of `confarg._listops`, a position in the data crossing a pending op, the reserved key names of `confarg._defaults`, and the copy budget of `confarg._depth`, which imports nothing else; what the merge means stays with callers, handed in as hooks (`read`, `write`, `leave`, `keep`, `settle`).
 
 ```text
 confarg/
@@ -137,8 +137,8 @@ confarg/
 ├── _import.py           dotted-path import with builtins fallback
 ├── _typed_read.py       what an expression reads of a target's data, and its numbers
 ├── _serialize.py        typed object → dict (inverse of construction)
-├── typedload/           resolved dict → typed object; leaf coercion
-├── dictexpr/            ${...} parsing, safety check, evaluation, reference anchoring
+├── _typedload/           resolved dict → typed object; leaf coercion
+├── _dictexpr/            ${...} parsing, safety check, evaluation, reference anchoring
 │
 │   CLI adapters
 └── cli/

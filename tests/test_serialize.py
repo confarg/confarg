@@ -30,9 +30,9 @@ import pytest
 
 import confarg
 from confarg._serialize import _serialize_leaf, _serialize_untyped
+from confarg._typedload._construct import construct
 from confarg._types import TagPolicy, _StrToken, _UnionSeqToken
 from confarg.exceptions import ConfargError, ConfargWarning
-from confarg.typedload._construct import construct
 from tests._generics import Box
 from tests.conftest import (
     AppConfig,

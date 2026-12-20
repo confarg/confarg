@@ -1,7 +1,7 @@
 # A registration is one construction reaches
 
 `register_leaf_type` accepts a class construction asks the registry for, and refuses every other key with a `TypeError` (maintainer's choice, BUG-222).
-The one answer is `typedload._coerce._registration_refusal`.
+The one answer is `_typedload._coerce._registration_refusal`.
 
 | Key | Why no value would ever reach it |
 |---|---|

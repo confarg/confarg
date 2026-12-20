@@ -50,7 +50,7 @@ A bare delete is refused wherever it would delete nothing, or would be a second 
 - A list item, an item of an `__append__`, a single appended value, and an item `--config.xs+` or `CONFIG__XS+` appends (`_merge._as_list_item`): an item has no layer below it, so it deletes nothing, and dropping it would drop an item silently.
   An item with keys beside the delete keeps those keys, the delete removed (`_merge._without_key_deletes`).
 - A bare index patch under a list, `xs: {"0": {__unset__: true}}`: it would leave nothing in the slot, so it could only remove the item, a list op with a spelling of its own, `__delete__: [0]`.
-  It is refused naming that spelling, by the index readers of the merge (`_merge._apply_list_ops`) and of construction (`typedload._construct._indexed_dict_to_positions`, and `_build_items` for a list built from index keys alone), since only the type tells a list from a dict.
+  It is refused naming that spelling, by the index readers of the merge (`_merge._apply_list_ops`) and of construction (`_typedload._construct._indexed_dict_to_positions`, and `_build_items` for a list built from index keys alone), since only the type tells a list from a dict.
   Under a dict, `"0"` is a key like `a`, and its delete removes it; under a fixed tuple or a namedtuple, it unsets the position, which keeps its place ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#a-files-list-delete-is-refused-there)).
   A delete spelled as a patch key would also count its index after the deletes and the appends, as every patch key does (`{__delete__: [0], "0": X}` over `[a, b, c]` builds `[X, c]`), beside a `__delete__` counting it before them.
 

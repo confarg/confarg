@@ -56,7 +56,7 @@ The answer is cached per class once the annotations resolve, as every struct que
 
 ## A value is one by the keys it holds
 
-A TypedDict is no class `isinstance` answers for, so a value is one by what it holds (`typedload._holding._typeddict_holds`): a dict holding every required key, no undeclared one, each value of its key's type.
+A TypedDict is no class `isinstance` answers for, so a value is one by what it holds (`_typedload._holding._typeddict_holds`): a dict holding every required key, no undeclared one, each value of its key's type.
 Construction refuses an undeclared key as a typo, so the reading is closed, where the typing specification's TypedDict is open: a dict holding more keys is assignable to it, but would not read back, so `dump()` writes it as an `Any` field holds it, with the `ConfargWarning` it gives any value its type does not hold ([serialization](../types/serialization.md#a-value-its-type-does-not-hold-dumps-as-an-any-node-holds-it)).
 A dict met again inside itself counts as held, for the dump to refuse by itself.
 

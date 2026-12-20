@@ -144,7 +144,7 @@ def _computed_text(written: str, text: str) -> str:
     An interpolation or an escape resolves to text, which is a value and never a token, so
     ``'8${d}'`` is no ``int``. What the parser decided of a lone token survives it: the
     one-item fallback of a ``_UnionSeqToken`` and the none remedy of a ``_LoneRunItem``.
-    The one answer for resolution's interpolation and :func:`~confarg.dictexpr._expressions.unescape_data`.
+    The one answer for resolution's interpolation and :func:`~confarg._dictexpr._expressions.unescape_data`.
 
     Dev Notes:
         docs-dev/architecture/cli-parsing/token-consumption.md#a-lone-computed-token-keeps-its-shape

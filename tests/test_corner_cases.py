@@ -19,17 +19,17 @@ from typing import Literal, Optional, Union
 import pytest
 
 import confarg
+from confarg._dictexpr._expressions import resolve_expressions
 from confarg._merge import (
     ListOp,
     MergeAt,
     MergeDict,
     _deep_merge,
 )
+from confarg._typedload._coerce import _coerce_leaf
+from confarg._typedload._construct import construct
 from confarg._types import _is_frozenset, _is_set, _StrToken
-from confarg.dictexpr import resolve_expressions
 from confarg.exceptions import ConfargError, TypeCoercionError
-from confarg.typedload import construct
-from confarg.typedload._coerce import _coerce_leaf
 from tests.conftest import (
     AppConfig,
     CacheConfig,

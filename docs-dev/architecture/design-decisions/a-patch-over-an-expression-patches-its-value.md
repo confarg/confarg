@@ -9,7 +9,7 @@ That contradicts the rule that a reference reads the value the field builds to: 
 
 ## What is carried
 
-Only a string that is one `${...}` and nothing around it is carried (`dictexpr.is_whole_expression`): an interpolation always resolves to a string, which a patch replaces as it replaces any scalar, so carrying it would change nothing.
+Only a string that is one `${...}` and nothing around it is carried (`_dictexpr.is_whole_expression`): an interpolation always resolves to a string, which a patch replaces as it replaces any scalar, so carrying it would change nothing.
 A whole value over the expression replaces it, as it replaces any value: `--names z` over `names: '${other}'` builds `['z']`.
 A patch that names a new value, a class key or a typed `call:`, replaces it too ([the type decides whether a value replaces or refines](the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines)), and a `Callable` field opens the expression into `{bind: …}` first, as it opens any shorthand.
 
@@ -20,7 +20,7 @@ A patch that names a new value, a class key or a typed `call:`, replaces it too 
 
 The default layer lays nothing below a carried node: what lies below the patch is unknown until the expression resolves, and it replaces the field's default anyway.
 Resolution settles the node the moment the last expression below it resolves (`resolve_expressions`' `settle` hook, `_default_layer.settle_pending`), and a reference to the node depends on every expression below it, so a reader sees the settled value: `${len(names)}` counts `other`'s items and `c`.
-`dictexpr` knows no type and no merge: the hook is handed the node and its position, and the default layer combines the two with `_merge._merge_existing_value`, typed by where the node stands.
+`_dictexpr` knows no type and no merge: the hook is handed the node and its position, and the default layer combines the two with `_merge._merge_existing_value`, typed by where the node stands.
 
 An expression inside the patch that reads the patched node itself through a data key, `db: {__base__: '${proto}', host: '${.port}'}`, waits for the node it is part of, and is refused as a cycle ([limitations](../limitations.md#expressions)).
 

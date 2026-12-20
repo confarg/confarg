@@ -2,8 +2,8 @@
 filed: 2026-11-25
 where:
   - src/confarg/_types.py::_typeddict_keys
-  - src/confarg/typedload/_holding.py::_typeddict_holds
-  - src/confarg/typedload/_construct.py::_construct_struct  # an undeclared key refused
+  - src/confarg/_typedload/_holding.py::_typeddict_holds
+  - src/confarg/_typedload/_construct.py::_construct_struct  # an undeclared key refused
   - src/confarg/_parse_cli.py::_member_names  # a name below the node no struct member lists
 effort: M
 needs_design: true  # a struct node taking any name as a dict does: the walk, registration and the merge

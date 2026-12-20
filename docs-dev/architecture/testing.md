@@ -2,7 +2,7 @@
 
 ## Layout
 
-Tests mirror `src/confarg/`: `tests/cli/` for `src/confarg/cli/`, `tests/typedload/` for `src/confarg/typedload/`, `tests/dictexpr/` for `src/confarg/dictexpr/`; cross-cutting tests live directly in `tests/`.
+Tests mirror `src/confarg/`: `tests/cli/` for `src/confarg/cli/`, `tests/_typedload/` for `src/confarg/_typedload/`, `tests/_dictexpr/` for `src/confarg/_dictexpr/`; cross-cutting tests live directly in `tests/`.
 
 `tests/tooling/` mirrors nothing, because what it covers ships with nobody: the repository's own scripts, `docs-dev/todo/index.py` first.
 They sit under `tests/` rather than beside the scripts so that one suite runs everything and the test files inherit the `tests/**` lint profile.

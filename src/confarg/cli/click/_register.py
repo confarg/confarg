@@ -16,8 +16,8 @@ if TYPE_CHECKING:
     from confarg._defaults import MergeOptions
     from confarg.cli._spec import FlagSpec
 
+from confarg._dictexpr._expressions import contains_expression
 from confarg.cli import _clicklike
-from confarg.dictexpr import contains_expression
 
 
 class _ExpressionTolerantChoice(click.Choice):
