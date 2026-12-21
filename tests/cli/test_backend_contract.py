@@ -12649,8 +12649,8 @@ class _WithStructUnions:
     """Unions of structs no class key names, and a label referencing below them (BUG-357)."""
 
     k: int = 5
-    db: _Sqlite | _Postgres = dataclasses.field(default_factory=_Sqlite)
-    v: _IntX | _StrX = dataclasses.field(default_factory=_IntX)
+    db: _Sqlite | _Postgres | None = None
+    v: _IntX | _StrX | None = None
     job: _Job | dict[str, str] = dataclasses.field(default_factory=dict)
     label: str = ""
 
@@ -15129,6 +15129,181 @@ class TestAFactoryDefaultIsTheBaseLayerContract:
 
 
 @dataclass
+class _InstPart:
+    a: int = 1
+    p: int = 2
+
+
+@dataclass
+class _InstBase:
+    p: int = 2
+
+
+@dataclass
+class _InstDerived(_InstBase):
+    extra: int = 0
+
+
+@dataclass
+class _InstSqlite:
+    path: str = "db.sqlite"
+    timeout: int = 5
+
+
+@dataclass
+class _InstPostgres:
+    host: str
+    port: int = 5432
+
+
+@dataclass
+class _InstHolder:
+    db: _InstSqlite | _InstPostgres = dataclasses_field(default_factory=_InstSqlite)
+
+
+@dataclass
+class _InstJob:
+    name: str
+
+
+@dataclass
+class _InstDoubler:
+    n: int = 1
+    m: int = 0
+
+    def __post_init__(self) -> None:
+        self.n *= 2
+
+
+class _InstGreeter(Protocol):
+    name: str
+
+    def greet(self) -> str: ...
+
+
+@dataclass
+class _InstHello:
+    name: str = "world"
+
+    def greet(self) -> str:
+        return f"hello {self.name}"
+
+
+@dataclass
+class _InstanceDefaults:
+    """Struct instance defaults, laid as the base layer (FEAT-39)."""
+
+    sub: _InstPart = dataclasses_field(default_factory=lambda: _InstPart(a=10, p=5))
+    base: _InstBase = dataclasses_field(default_factory=lambda: _InstDerived(extra=3))
+    db: _InstSqlite | _InstPostgres = dataclasses_field(default_factory=lambda: _InstSqlite(timeout=30))
+    pg: _InstSqlite | _InstPostgres = dataclasses_field(default_factory=lambda: _InstPostgres("prod"))
+    holder: _InstHolder = dataclasses_field(default_factory=lambda: _InstHolder(_InstSqlite(timeout=30)))
+    named: dict[str, _InstSqlite | _InstPostgres] = dataclasses_field(
+        default_factory=lambda: {"k": _InstSqlite(timeout=30)},
+    )
+    job: _InstJob | dict[str, str] = dataclasses_field(default_factory=lambda: _InstJob("x"))
+    dbl: _InstDoubler = dataclasses_field(default_factory=lambda: _InstDoubler(3))
+    greeter: _InstGreeter = dataclasses_field(default_factory=_InstHello)
+    label: str = ""
+
+
+class TestAnInstanceDefaultIsTheBaseLayerContract:
+    """A struct instance default is the layer below every source, on every front-end and channel (FEAT-39)."""
+
+    def test_a_field_refines_it(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A flag, a variable and a file each set ``p`` over the instance's ``a=10``."""
+        expected = _InstPart(a=10, p=7)
+        assert loader.load(_InstanceDefaults, argv=["--sub.p", "7"], env={}).sub == expected
+        assert loader.load(_InstanceDefaults, argv=[], env={"APP_SUB__P": "7"}, env_prefix="APP_").sub == expected
+        config = ["--config", str(tmp_yaml("sub: {p: 7}\n"))]
+        assert loader.load(_InstanceDefaults, argv=config, env={}).sub == expected
+
+    def test_an_expression_reads_it(self, loader: ConfargLoader) -> None:
+        """``${sub.a}`` reads the instance's value, no source naming ``sub``."""
+        assert loader.load(_InstanceDefaults, argv=["--label", "a=${sub.a}"], env={}).label == "a=10"
+
+    def test_a_delete_falls_back_to_the_class_default_over_a_file_too(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``--sub.p-`` removes the file's ``p`` and the instance's alike: ``_InstPart``'s own ``p``."""
+        expected = _InstPart(a=10, p=2)
+        assert loader.load(_InstanceDefaults, argv=["--sub.p-"], env={}).sub == expected
+        config = ["--config", str(tmp_yaml("sub: {p: 3}\n"))]
+        assert loader.load(_InstanceDefaults, argv=[*config, "--sub.p-"], env={}).sub == expected
+        by_env = loader.load(_InstanceDefaults, argv=config, env={"APP_SUB__P-": ""}, env_prefix="APP_")
+        assert by_env.sub == expected
+
+    def test_a_refined_instance_runs_its_post_init_again(self, loader: ConfargLoader) -> None:
+        """``_InstDoubler(3)`` holds ``n=6``; refined, it is built from ``n=6`` again, as its dump reloads."""
+        assert loader.load(_InstanceDefaults, argv=[], env={}).dbl.n == 6
+        refined = loader.load(_InstanceDefaults, argv=["--dbl.m", "1"], env={}).dbl
+        assert (refined.n, refined.m) == (12, 1)
+
+    def test_a_protocol_fields_instance_is_refined_on_every_channel(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """Below a Protocol nothing names, a key is read as below ``Any``, by the class the default is laid with."""
+        expected = _InstHello("y")
+        assert loader.load(_InstanceDefaults, argv=["--greeter.name", "y"], env={}).greeter == expected
+        by_env = loader.load(_InstanceDefaults, argv=[], env={"APP_GREETER__NAME": "y"}, env_prefix="APP_")
+        assert by_env.greeter == expected
+        config = ["--config", str(tmp_yaml("greeter: {name: y}\n"))]
+        assert loader.load(_InstanceDefaults, argv=config, env={}).greeter == expected
+        assert loader.load(_InstanceDefaults, argv=["--label", "${greeter.name}"], env={}).label == "world"
+
+    def test_a_key_below_a_protocol_its_class_lacks_is_refused(self, loader: ConfargLoader) -> None:
+        """A key the default's class lacks is refused by construction, as below ``Any``."""
+        with pytest.raises((ConfargError, SystemExit)):
+            loader.load(_InstanceDefaults, argv=["--greeter.surname", "y"], env={})
+
+    def test_a_subclass_instance_keeps_its_class(self, loader: ConfargLoader) -> None:
+        """The default is laid with its class key, so ``--base.p 7`` builds ``_InstDerived``."""
+        assert loader.load(_InstanceDefaults, argv=["--base.p", "7"], env={}).base == _InstDerived(p=7, extra=3)
+
+    @pytest.mark.parametrize(
+        ("argv", "field", "expected"),
+        [
+            (["--db.path", "x.db"], "db", _InstSqlite("x.db", 30)),
+            (["--db.host", "h"], "db", _InstPostgres("h")),
+            (["--pg.port", "1"], "pg", _InstPostgres("prod", 1)),
+            (["--holder.db.path", "x.db"], "holder", _InstHolder(_InstSqlite("x.db", 30))),
+            (["--holder.db.host", "h"], "holder", _InstHolder(_InstPostgres("h"))),
+            (["--named.k.path", "x.db"], "named", {"k": _InstSqlite("x.db", 30)}),
+            (["--named.k.host", "h"], "named", {"k": _InstPostgres("h")}),
+            (["--job.name", "y"], "job", _InstJob("y")),
+            (["--job.a", "b"], "job", {"a": "b"}),
+        ],
+        ids=[
+            "refines-its-variant",
+            "keys-pick-another",
+            "a-required-field-it-holds-counts",
+            "below-an-instance-refines-its-variant",
+            "below-an-instance-keys-pick-another",
+            "in-a-dict-refines-its-variant",
+            "in-a-dict-keys-pick-another",
+            "beside-a-dict-refines-its-variant",
+            "beside-a-dict-keys-pick-the-dict",
+        ],
+    )
+    def test_a_unions_default_is_the_base_of_its_variant(
+        self,
+        loader: ConfargLoader,
+        argv: list[str],
+        field: str,
+        expected: object,
+    ) -> None:
+        """Keys the default's variant takes refine it; keys picking another variant replace it."""
+        assert getattr(loader.load(_InstanceDefaults, argv=argv, env={}), field) == expected
+
+    def test_a_unions_empty_node_is_its_default(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A file's ``{}`` writes no key: the default's class decides, even where ``{}`` alone builds the other."""
+        config = ["--config", str(tmp_yaml("db: {}\npg: {}\n"))]
+        built = loader.load(_InstanceDefaults, argv=config, env={})
+        assert (built.db, built.pg) == (_InstSqlite(timeout=30), _InstPostgres("prod"))
+
+    def test_a_unions_default_is_back_once_every_written_key_is_deleted(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``--pg.path-`` over a file's ``pg: {path: x}`` leaves no key written: ``_InstPostgres("prod")``."""
+        config = ["--config", str(tmp_yaml("pg: {path: x}\n"))]
+        assert loader.load(_InstanceDefaults, argv=[*config, "--pg.path-"], env={}).pg == _InstPostgres("prod")
+
+
+@dataclass
 class _DeletedInner:
     v: int = 0
 
@@ -15156,7 +15331,7 @@ class _DictOrStruct:
 
     d: dict[str, int] | _DeletedInner
     s: _DeletedA | _DeletedB = dataclasses_field(default_factory=lambda: _DeletedA(0))
-    tied: _DeletedB | _DeletedB2 = dataclasses_field(default_factory=lambda: _DeletedB(0))
+    tied: _DeletedB | _DeletedB2 | None = None
 
 
 @dataclass
@@ -15186,6 +15361,7 @@ class _SwitchesVariant:
 
     db: _DeletedSqlite | _DeletedPostgres = dataclasses_field(default_factory=lambda: _DeletedSqlite("p"))
     sub: _DeletedSub = dataclasses_field(default_factory=_DeletedSub)
+    bare: _DeletedSqlite | _DeletedPostgres | None = None
 
 
 @dataclass
@@ -15268,9 +15444,15 @@ class TestAKeyDeleteKeepsTheUnionsVariantContract:
 
     def test_a_deleted_required_field_is_no_variant_left(self, loader: ConfargLoader, tmp_yaml) -> None:
         """``host`` and ``port`` deleted, ``_DeletedPostgres`` builds nothing: the union refuses ``{}`` as written."""
-        config = ["--config", str(tmp_yaml("db: {host: h, port: 1}\n"))]
+        config = ["--config", str(tmp_yaml("bare: {host: h, port: 1}\n"))]
         with pytest.raises(TypeCoercionError, match=r"Cannot coerce dict \{\} to _DeletedSqlite \| _DeletedPostgres"):
-            loader.load(_SwitchesVariant, argv=[*config, "--db.host-", "--db.port-"], env={})
+            loader.load(_SwitchesVariant, argv=[*config, "--bare.host-", "--bare.port-"], env={})
+
+    def test_every_key_deleted_falls_back_to_the_instance_default(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """No variant left of what the file wrote, the default ``_DeletedSqlite("p")`` is the base (FEAT-39)."""
+        config = ["--config", str(tmp_yaml("db: {host: h, port: 1}\n"))]
+        built = loader.load(_SwitchesVariant, argv=[*config, "--db.host-", "--db.port-"], env={})
+        assert built.db == _DeletedSqlite("p")
 
     def test_a_struct_fields_deleted_tag_builds_the_declared_class(self, loader: ConfargLoader, tmp_yaml) -> None:
         """At a struct the class key replaces what lies below: ``--sub.class-`` leaves the field's own default."""

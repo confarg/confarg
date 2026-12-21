@@ -17,5 +17,6 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 | [BUG-335 — A call returning `None` under an optional Callable is refused](BUG-335-a-call-returning-none-under-an-optional-callable-is-refused.md) | minor, exotic |  | M | medium | behavior | FEAT-61 |
 | [BUG-337 — An index key fills every position below it, without a bound](BUG-337-an-index-key-fills-every-position-below-it-without-a-bound.md) | minor, exotic |  | M | medium | behavior | PR-5 |
 | [BUG-370 — A local in an item appended over a laid default is read at the wrong index](BUG-370-a-local-in-an-item-appended-over-a-laid-default-is-read-at-the-wrong-index.md) | minor, exotic |  | M | medium | behavior | BUG-219 |
+| [BUG-372 — A reference reads a fixed-length node by one spelling only](BUG-372-a-reference-reads-a-fixed-length-node-by-one-spelling-only.md) | minor |  | M | high | behavior | FEAT-37 |
 
 <!-- tickets:end -->

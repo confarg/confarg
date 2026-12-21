@@ -25,6 +25,7 @@ import enum
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from confarg import _defaults
+from confarg._depth import MAX_DEPTH
 from confarg._dictexpr._expressions import contains_expression, escape_expressions
 from confarg._listops import ListOp, _copied_if_changed, _holds_list_ops, _index_keys_over_nothing
 from confarg._merge import (
@@ -42,6 +43,7 @@ from confarg._merge import (
 )
 from confarg._naming import _tag_bindings
 from confarg._parse_cli import _locals_keys
+from confarg._serialize import _class_path, _held_attribute, struct_written_as
 from confarg._typed_merge import TypedAt, merge_at, merge_root
 from confarg._typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
 from confarg._typedload._construct import _UNSET as _UNSET_POSITION
@@ -57,9 +59,11 @@ from confarg._typedload._construct import (
     tag_reading,
     unset_position,
 )
+from confarg._typedload._holding import _find_variant_type
 from confarg._typedload._phase import two_phase
 from confarg._types import (
     RootKind,
+    _class_of,
     _demands_tag,
     _dict_kv,
     _elem_type,
@@ -638,7 +642,7 @@ def _struct(cls: Any, node: MergeDict, path: DataPath, walk: _Walk) -> Any:
             if _is_made_default(cls, name):
                 walk.made[fpath] = MadeDefault(default.value)
         elif default.value is not _NOT_LAID and _is_made_default(cls, name):
-            # Made but not laid (a struct instance in it): construction takes it all the same.
+            # Made but not laid (a value no file writes in it): construction takes it all the same.
             walk.untouched.append(fpath)
             walk.made[fpath] = MadeDefault(default.value)
         elif name in required and builds_from_nothing(ft):
@@ -670,8 +674,7 @@ class _Default:
         """The default as the class gives it, ``_NOT_LAID`` where it has none or making it raised."""
         if self._value is _UNMADE:
             self._value = _NOT_LAID
-            # A struct-typed field's default is an instance, which is not laid: its factory is not called for it.
-            if self._make is not None and not _takes_only_structs(self._ft):
+            if self._make is not None:
                 try:
                     self._value = self._make()
                 except Exception:  # noqa: BLE001  # construction calls it again, and reports it
@@ -687,11 +690,6 @@ class _Default:
 
 # A default not made yet.
 _UNMADE: Any = object()
-
-
-def _takes_only_structs(ft: Any) -> bool:
-    """Whether every value a field of type *ft* takes, ``None`` aside, is a struct instance, which is never laid."""
-    return all(_type_kind(branch) is _TypeKind.STRUCT for branch in _union_branches(ft))
 
 
 def _namespace_keys(cls: Any) -> tuple[str, ...]:
@@ -719,7 +717,9 @@ def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) 
     """
     if isinstance(value, _DeleteSentinel) or not _patches_a_default(value, ft):
         return _node(ft, value, fpath, walk)
-    laid = default.laid
+    laid = _left_by(ft, value, default.laid)
+    if laid is _NOT_LAID:
+        return _node(ft, value, fpath, walk)
     at = merge_at(ft)
     if laid and (
         isinstance(laid, dict) or (isinstance(laid, list) and (_is_seq_variant(ft) or _union_has_seq_variant(ft)))
@@ -729,11 +729,130 @@ def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) 
             # Nothing but deletes no layer met: the field reads as one the data omits (_kept).
             return _node(ft, value, fpath, walk)
         walk.met_deletes.extend(met)
-        value = _merge_existing_value(laid, value, _spelled(fpath), at)
-        if isinstance(value, dict) and ListOp.BASE not in value:
+        merged = _merge_existing_value(laid, value, _spelled(fpath), at)
+        if isinstance(merged, dict) and ListOp.BASE not in merged:
             # A met delete stays for a union's struct match to count (_union); a dict drops it (_kept).
-            value = {k: v for k, v in value.items() if v is _MET_DELETE or not isinstance(v, _DeleteSentinel)}
+            merged = {k: v for k, v in merged.items() if v is _MET_DELETE or not isinstance(v, _DeleteSentinel)}
+            # A source holding every key of the default is still the caller's own.
+            merged = _copied_if_changed(value, merged)
+        value = merged
     return _node(ft, value, fpath, walk)
+
+
+def _left_by(tp: Any, value: Any, laid: Any) -> Any:
+    """Return the laid default *laid*, of type *tp*, without each union node whose variant the patch *value* leaves not.
+
+    Asked at *laid* and at every node below it the patch reaches (:func:`_variant_left_for`):
+    a struct's member or a dict's entry is taken out alone, the patch alone building it; a
+    sequence, laid whole or not at all, is ``_NOT_LAID`` whole, and so is *laid* itself.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-unions-instance-default-is-the-base-of-the-variant-it-is
+    """
+    if not isinstance(laid, dict | list) or not isinstance(value, dict) or not _patches_a_default(value, tp):
+        return laid
+    if not _variant_left_for(tp, value, laid):
+        return _NOT_LAID
+    held = _laid_member_type(tp, laid)
+    if held is None:
+        return laid
+    if isinstance(laid, list):
+        return _positions_left_by(tp, value, laid, held)
+    keys = {merge_at(tp).key_identity(k): k for k in laid}
+    out = dict(laid)
+    for k, v in value.items():
+        if isinstance(k, ListOp) or (key := keys.get(merge_at(tp).key_identity(k), _UNMADE)) is _UNMADE:
+            continue
+        if (below := _left_by(held(key), v, laid[key])) is _NOT_LAID:
+            del out[key]
+        else:
+            out[key] = below
+    return _copied_if_changed(laid, out)
+
+
+def _positions_left_by(tp: Any, value: MergeDict, laid: list[Any], held: Callable[[Any], Any]) -> Any:
+    """Return the laid sequence *laid*, each position the patch *value* reaches left by :func:`_left_by`."""
+    items = list(laid)
+    for k, v in value.items():
+        i = None if isinstance(k, ListOp) else _laid_position(tp, k)
+        if i is None or not 0 <= i < len(items):
+            continue
+        items[i] = _left_by(held(k), v, items[i])
+        if items[i] is _NOT_LAID:
+            return _NOT_LAID
+    return _copied_if_changed(laid, items)
+
+
+def _laid_member_type(tp: Any, laid: Any) -> Callable[[Any], Any] | None:
+    """Return the type the laid node *laid*, of type *tp*, holds at a key, None where no type is certain.
+
+    A union's is its only variant than None, or the struct variant the class key *laid* holds
+    names; a node no type settles, as under ``Any``, holds nothing typed (:func:`_node`).
+    """
+    tp = _resolve_type(tp)
+    if _type_kind(tp) is _TypeKind.UNION:
+        variants = [v for v in _union_branches(tp) if v is not type(None)]
+        if isinstance(laid, dict) and _defaults.CLASS_KEY in laid:
+            variants = _tag_bindings(laid[_defaults.CLASS_KEY], filter(_is_struct, variants))
+        if len(variants) != 1:
+            return None
+        tp = _resolve_type(variants[0])
+    kind = _type_kind(tp)
+    if kind in _SEQUENCE_KINDS and isinstance(laid, list):
+        return _element_type(tp)
+    if kind is _TypeKind.DICT and isinstance(laid, dict):
+        _, vt = _dict_kv(tp)
+        return lambda _: vt
+    cls = _struct_built_from(tp, laid) if kind is _TypeKind.STRUCT and isinstance(laid, dict) else None
+    if cls is None:
+        return None
+    fields = _struct_fields(cls)
+    return lambda name: fields.get(name, Any)
+
+
+def _laid_position(tp: Any, key: Any) -> int | None:
+    """Return the position a patch's *key* reaches in a sequence of type *tp*, None for none."""
+    tp = _resolve_type(tp)
+    if _type_kind(tp) is _TypeKind.UNION:
+        sequences = [v for v in _union_branches(tp) if _type_kind(v) in _SEQUENCE_KINDS]
+        if len(sequences) != 1:
+            return None
+        tp = sequences[0]
+    return _spelled_position(key) if _fixed_seq_types(tp) is None else _fixed_position(tp, key)
+
+
+def _variant_left_for(ft: Any, value: MergeDict, laid: Any) -> bool:
+    """Whether the instance default *laid*, tagged at a union, is a variant the source *value* leaves.
+
+    A source with no class key picks its variant by construction's struct match. Asked over the
+    keys the source writes, its deletes aside and a field a variant needs counted as given, the
+    match picking another variant replaces the default, as a class key naming it would, and so
+    does one deferring, by the deferral rule. A source writing no key picks nothing. The match
+    is then asked over the default's members with the source over them, its deletes counted as
+    :func:`_union` counts them: the default is the base where its class is among the variants
+    left, the one picked or several the match cannot tell apart, and not where no variant takes
+    the keys, which construction refuses as written: a variant that is no struct, such as a dict,
+    builds them then. Any other default, or any other type, is laid.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-unions-instance-default-is-the-base-of-the-variant-it-is
+    """
+    tp = _resolve_type(ft)
+    if not (isinstance(laid, dict) and _defaults.CLASS_KEY in laid and _type_kind(tp) is _TypeKind.UNION):
+        return True
+    tag = laid[_defaults.CLASS_KEY]
+    kept = _untyped(value)
+    written = {} if kept is _PRUNED else kept
+    read = {**written, **{k: v for k, v in value.items() if v is _MET_DELETE}}
+    members = {k: v for k, v in laid.items() if k != _defaults.CLASS_KEY}
+    try:
+        if written:
+            alone = struct_variant_matched_before_resolution(tp, written, needs_given=True)
+            if alone.deferred or (alone.variant is not None and not _tag_bindings(tag, [alone.variant])):
+                return False
+        return bool(_tag_bindings(tag, struct_variant_matched_before_resolution(tp, {**members, **read}).left))
+    except _INTROSPECTION_ERRORS:
+        return False
 
 
 def _patches_a_default(value: Any, ft: Any) -> bool:
@@ -947,33 +1066,97 @@ def _element_type(tp: Any) -> Callable[[Any], Any]:
     return element
 
 
-def _merged_form(value: Any, ft: Any, walk: _Walk) -> Any:
-    """Return a default as the merged dict holds such a value, or ``_NOT_LAID`` when it is not laid.
+def _merged_form(value: Any, ft: Any, walk: _Walk, holders: tuple[int, ...] = ()) -> Any:
+    """Return the default *value* of a field of type *ft* as the merged dict holds it, or ``_NOT_LAID``.
 
-    A leaf, ``None``, and a list, a dict, a set or a tuple of them at any depth are laid, as
-    a file would write them: a sequence as the positional list, a tuple only at a
-    sequence-typed field. A struct instance, anywhere in the value, is not.
+    A leaf, ``None``, a struct instance, and a list, a dict, a set or a tuple of them at any
+    depth are laid as a file would write them: a sequence as the positional list, a tuple only
+    at a sequence-typed field, an instance as the members it holds (:func:`_instance_form`).
+    A value holding anything else, at any depth, is not laid. *holders* are the ids of the
+    instances being laid above *value*, of which a value that holds itself is one.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
     """
     if isinstance(value, tuple) and not (_is_seq_variant(ft) or _union_has_seq_variant(ft)):
         return _NOT_LAID
-    return _element_form(value, walk)
+    return _element_form(value, ft, walk, holders)
 
 
-def _element_form(value: Any, walk: _Walk) -> Any:
-    """Return a leaf, or a container's element, in its merged form; ``_NOT_LAID`` for anything else."""
-    if isinstance(value, enum.Enum):
-        return value
-    if isinstance(value, str):
+def _element_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) -> Any:
+    """Return a value of type *tp*, a container's element too, in its merged form; else ``_NOT_LAID``."""
+    if isinstance(value, str) and not isinstance(value, enum.Enum):
         return escape_expressions(value) if walk.for_resolution else value
-    if value is None or isinstance(value, (bool, int, float)) or _registered_leaf_of(value) is not None:
+    if value is None or isinstance(value, (enum.Enum, bool, int, float)) or _registered_leaf_of(value) is not None:
         return value
+    if len(holders) >= MAX_DEPTH:
+        return _NOT_LAID
+    container = _holding_container(tp, value)
     if isinstance(value, tuple | list | set | frozenset):
-        items = [_element_form(v, walk) for v in value]
+        element = _element_type(container) if _type_kind(container) in _SEQUENCE_KINDS else lambda _: Any
+        items = [_element_form(v, element(i), walk, holders) for i, v in enumerate(value)]
         return _NOT_LAID if any(i is _NOT_LAID for i in items) else items
     if isinstance(value, dict):
-        entries = {k: _element_form(v, walk) for k, v in value.items()}
+        vt = _dict_kv(container)[1] if _type_kind(container) is _TypeKind.DICT else Any
+        entries = {k: _element_form(v, vt, walk, holders) for k, v in value.items()}
         return _NOT_LAID if any(v is _NOT_LAID for v in entries.values()) else entries
-    return _NOT_LAID
+    return _instance_form(value, tp, walk, holders)
+
+
+def _holding_container(tp: Any, value: Any) -> Any:
+    """Return the type a container *value* of type *tp* is held as: at a union, the variant the dump finds."""
+    tp = _resolve_type(tp)
+    if _type_kind(tp) is not _TypeKind.UNION:
+        return tp
+    variant = _find_variant_type(tp, value)
+    return Any if variant is None else _resolve_type(variant)
+
+
+def _instance_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) -> Any:
+    """Return the struct instance *value*, of type *tp*, as the members it holds, or ``_NOT_LAID``.
+
+    Its members are its constructor's parameters, each read off the instance as the dump reads
+    a plain class's (:func:`~confarg._serialize._held_attribute`), and the class key is written
+    where the dump writes it (:func:`~confarg._serialize.struct_written_as`), naming a class by
+    a path that imports back. So a source refining it builds the class the default is, over the
+    values it holds, as over a lower file holding it.
+
+    Not laid: a value of no struct, an instance holding itself, one not holding a member or whose
+    reading raises, one holding a value not laid, and one whose class key does not import back
+    or that has a member spelled like it.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#an-instance-default-is-laid-as-its-members
+    """
+    written = struct_written_as(tp, value)
+    if written is None or id(value) in holders:
+        return _NOT_LAID
+    cls, tagged = written
+    try:
+        members = _struct_fields(cls)
+    except _INTROSPECTION_ERRORS:
+        return _NOT_LAID
+    out: dict[str, Any] = {}
+    for name, mt in members.items():
+        try:
+            member = _held_attribute(value, name)
+        except Exception:  # noqa: BLE001  # a property may raise anything; such an instance is not laid
+            return _NOT_LAID
+        laid = _merged_form(member, mt, walk, (*holders, id(value)))
+        if laid is _NOT_LAID:
+            return _NOT_LAID
+        out[name] = laid
+    if tagged:
+        key = None if _defaults.CLASS_KEY in out else _importable_path(cls)
+        if key is None:
+            return _NOT_LAID
+        out[_defaults.CLASS_KEY] = key
+    return out
+
+
+def _importable_path(cls: Any) -> str | None:
+    """Return the dotted path a class key names *cls* by, None where it does not import back."""
+    try:
+        return _class_path(_class_of(cls))
+    except ConfargError:
+        return None

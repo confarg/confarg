@@ -16,11 +16,9 @@ The default layer is the one place a default meets a patch, for every type.
 
 ## Which defaults are laid
 
-A dataclass field's `default` or `default_factory`, a plain class's `__init__` parameter default (`_types._struct_default_makers`) and a namedtuple's own defaults are laid when the value is a leaf (`None`, `bool`, `int`, `float`, `str`, an enum member, a registered leaf type), or a list, a dict, a set or a tuple of them at any depth, a tuple only at a sequence-typed field, each laid as a file writes it (a sequence as the positional list).
+A dataclass field's `default` or `default_factory`, a plain class's `__init__` parameter default (`_types._struct_default_makers`) and a namedtuple's own defaults are laid when the value is a leaf (`None`, `bool`, `int`, `float`, `str`, an enum member, a registered leaf type), a struct instance, or a list, a dict, a set or a tuple of them at any depth, a tuple only at a sequence-typed field, each laid as a file writes it (a sequence as the positional list, an instance as its members: [below](#an-instance-default-is-laid-as-its-members)).
 So `xs: list[int] = field(default_factory=lambda: [0])` with `--xs+ 1` builds `[0, 1]`, as it does over a file's `xs: [0]`, and a plain class's mutable `xs=[0]` alike.
 
-- A struct instance default (`sub: Sub = field(default_factory=Sub)`, a frozen instance), or a value holding one at any depth, is not laid: laying it means building the instance and serializing it back into merged-dict form.
-  The factory of a struct-typed field is not called to be laid, since what it makes is an instance.
 - A struct field with no default whose class defaults every field is laid as its class's defaults, since construction builds it from `{}` anyway; one with a required field is not, so no `MissingFieldError` moves from `db` to `db.host`.
 - A fixed-length node a source spells by key gets, at each position it leaves unset, what construction fills it with (`_typedload._construct.unset_position`): a namedtuple field's class default, a fixed tuple's `None` where its type takes it.
   So `${pt.x}` reads 1 under `--pt.y 5` whatever the field default, as `pt.x` builds to, and a position a delete unset reads its class default ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#how-each-stage-carries-it)).
@@ -33,9 +31,55 @@ So `xs: list[int] = field(default_factory=lambda: [0])` with `--xs+ 1` builds `[
   Rejected: the keys alone deciding (`_builds_by_fields`), which no value misleads, but which leaves `--v.x 7` with no default laid where the built value holds `IntX`'s, a second, narrower copy of the match (maintainer's choice).
 - A node that replaces what lies below is never combined with a default: one carrying its own `__base__`, a cast pin, or one construction reads as naming what it builds, a class key or a typed `call:` (`_typedload._construct.reads_as_new_value`).
 
+## An instance default is laid as its members
+
+A struct instance a field defaults to, declared (a frozen dataclass's instance, a plain class's `sub=Sub()`) or made by a `default_factory`, is laid as the members construction reads, its constructor's parameters, each read off the instance as the dump reads a plain class's (`_serialize._held_attribute`), at any depth: in a list, a dict, a tuple, a namedtuple or another instance (`_default_layer._instance_form`).
+With `sub: Sub = field(default_factory=lambda: Sub(a=10, p=5))`, `--sub.p 7`, `SUB__P=7`, a file's `sub: {p: 7}` and `from_dict(T, {"sub": {"p": 7}})` build `Sub(a=10, p=7)`, and `${sub.a}` reads 10, as over a lower file holding `sub: {a: 10, p: 5}`.
+Untouched, it is taken out again, and construction takes the object itself ([a made default is made once](#a-made-default-is-made-once)).
+
+- The class key is laid where the dump writes it (`_serialize.struct_written_as`): for an instance of a subclass, of a struct that demands its key, at a union of several structs and under `Any`, named by a path that imports back.
+  So `--base.p 7` over `base: Base = field(default_factory=lambda: Derived(extra=3))` builds `Derived(p=7, extra=3)`.
+- The members are the constructor's parameters, not the stored fields the object dump writes ([the object dump is forensic](the-object-dump-writes-state.md#the-object-dump-is-forensic)): an `init=False` field is not laid, since no source sets it, and a refined instance runs `__init__` and `__post_init__` again over its members.
+- An instance is laid whole or not at all, as a list holding a value no file writes is: one that does not hold a member (an `InitVar`, a plain-class parameter kept under another name), whose reading raises, that holds such a value or itself, or whose class key does not import back is not laid ([limitations](../limitations.md#field-defaults)).
+
+Rejected:
+
+- Laying the stored fields the dump writes: an `init=False` field would make `--w.a 3` refused as an unknown field.
+- Laying the members alone, no class key: a subclass default would build its base class, and under `A | B`, `B` holding `A`'s `x` and a `y`, the default `A(x=1)` with `--v.y 2` would build `B(x=1, y=2)`, the default's value moving into another class (maintainer's choice).
+- Laying it only under an option, replacing it otherwise, as pydantic-settings' `nested_model_default_partial_update`: a second rule, under which a dict default is refined and an instance one is not (maintainer's choice).
+- Not laying an instance whose class defines `__post_init__` or its own `__init__`, so that a transform of its arguments applies once: every dataclass that only validates there would lose its refinement, and `${dbl.n}` would miss (maintainer's choice; OmegaConf and jsonargparse also build `Doubler(n=12, m=1)`).
+
+Precedent (run against the same classes): jsonargparse and OmegaConf's `structured()` build `Sub(a=10, p=7)` for `sub.p=7`, and OmegaConf's `${sub.a}` reads 10; pydantic-settings builds `a=1 p=7` unless `nested_model_default_partial_update=True`.
+
+## A union's instance default is the base of the variant it is
+
+Where the instance default is laid with its class key at a union (several structs, or a struct beside a dict or a leaf), a source with no class key picks its variant by construction's struct match, and the default is laid under it only where that variant is the default's (`_default_layer._variant_left_for`).
+The rule holds at every union node the laid default holds, below another instance or in a dict, a list or a tuple, wherever the source patches it (`_default_layer._left_by`): a member or a dict entry whose variant the source leaves not is the source's alone, the rest of the default staying below; a sequence, laid whole, is not laid at all.
+The match is first asked over the keys the source writes, its deletes aside and a field a variant needs counted as given (`needs_given`), since the default below may hold it: a source picking another variant replaces the default, as a class key naming that variant would, and so does one the match defers on, by the [deferral rule](../expressions/deferral-rule.md#deferral-rule); a source writing no key picks nothing.
+It is then asked over the default's members with the source over them, its deletes counted as `_union` counts them: the default is laid where its class is among the variants left, the one picked or several the match cannot tell apart, and not where no variant takes the keys, which construction refuses as written.
+With `db: Sqlite | Postgres = field(default_factory=lambda: Sqlite(timeout=30))` and `pg: Sqlite | Postgres = field(default_factory=lambda: Postgres("prod"))`, `Postgres.host` required:
+
+| Source | Builds |
+|---|---|
+| `--db.path x.db` | `Sqlite("x.db", 30)` |
+| `--db.host h` | `Postgres("h")`: the keys pick another variant |
+| a file's `db: {}` | `Sqlite(timeout=30)`: a source writing no key picks no variant, and the default's class decides, as a lower file naming it would |
+| a file's `pg: {}` | `Postgres("prod")`, though `{}` alone builds only `Sqlite` |
+| `--pg.port 1` | `Postgres("prod", 1)`: the default's `host` counts |
+| a file's `pg: {path: x}`, then `--pg.path-` | `Postgres("prod")`: the source writes no key left, and the default's class decides |
+| `--db.host h --db.path x` | refused as written: no variant takes both keys |
+| `--job.a b` over `job: Job \| dict[str, str] = field(default_factory=lambda: Job("x"))` | `{"a": "b"}`: no struct takes `a`, and the dict variant builds it |
+| `--holder.db.host h` over `holder: Holder = field(default_factory=lambda: Holder(Sqlite(timeout=30)))`, `Holder.db: Sqlite \| Postgres` | `Holder(Postgres("h"))`, as at a field of its own |
+
+Rejected (maintainer's choice):
+
+- Laying it with its class key under every source, the class pinned: `--db.host h` would be refused as unknown for `Sqlite`, and no source could switch the variant by its keys.
+- Never laying it at a union of several structs: `--db.path x.db` would build `Sqlite("x.db", 5)`, the instance's `timeout` lost.
+- Asking the match over the source alone, as construction reads it: `--pg.port 1` would be refused for the `host` the default holds, and `pg: {}` would build `Sqlite`.
+
 ## A reference below an undecided union reports its refusal
 
-A union's dict whose struct match picks no variant, or several, gets no default laid, and construction refuses it unless its fallback builds a struct by trying each.
+A union's dict whose struct match picks no variant, or several, and which no instance default decides, gets no default laid, and construction refuses it unless its fallback builds a struct by trying each.
 Resolution runs first, so a reference below it, `${db.port}` beside `db: {}` under `Sqlite | Postgres`, would miss with a `MissingReferenceError` hiding the refusal that names the cause and the class key.
 The layer records each such node (`Undecided`), and a miss reaching below one raises what construction's dry pass refuses there (`_default_layer.refusal_below`), the miss as its `__cause__`: the `AmbiguousUnionError` for `db: {}`, the `TypeCoercionError` listing each variant's unknown fields for `db: {host: db1, path: x}` (BUG-357, maintainer's choice).
 
@@ -71,19 +115,22 @@ Kept, it would reach construction as the merge's sentinel, which a typed field r
 - `merge()` keeps it.
   It is "save as written", so a dumped merge writes the delete as `{__unset__: true}` and deletes what a lower file holds when it is layered over one.
   `resolve()` and `from_dict()` lay the defaults, so they drop it.
-- A default that is not laid is not met: an instance default is no base, so `--sub.p-` over `sub = field(default_factory=lambda: Sub(p=5))` keeps `p` at 5.
+- An instance default is met: `--sub.p-` over `sub = field(default_factory=lambda: Sub(a=10, p=5))` builds `Sub(a=10, p=2)`, the class's own `p`.
 
 ## A dict's deleted key stays gone
 
-A key delete at a node the type may read as a dict, a dict or a union holding a dict variant, or as a fixed-length sequence, reaches the default even when a source met it first: the merge keeps it where it stands rather than spending it (`MergeAt.keeps_key_delete`, asked by `_merge._spent_if_met` and `_deep_merge`).
+A key delete at a node the type may read as a dict, a dict or a union holding a dict variant, as a struct, or as a fixed-length sequence, reaches the default even when a source met it first: the merge keeps it where it stands rather than spending it (`MergeAt.keeps_key_delete`, asked by `_merge._spent_if_met` and `_deep_merge`).
 With `d: dict[str, int] = field(default_factory=lambda: {"x": 1, "z": 3})`, `--d.x-` builds `{"z": 3}` over nothing and over a file's `d: {x: 2}` alike, and `--d.x- --d.x 9` builds `{"x": 9, "z": 3}`.
-A dict key has no default of its own, only the whole dict has one, so falling back to it would return the value the delete removed; a struct field's delete is spent on the source it meets and falls back to the class default, `--sub.p-` building `Sub`'s `p` whether or not a file set it.
+A dict key has no default of its own, only the whole dict has one, so falling back to it would return the value the delete removed.
+A struct field's delete reaches an instance default the same way, and the field falls back to its class's default: over `sub = field(default_factory=lambda: Sub(a=10, p=5))`, `--sub.p-` builds `Sub(a=10, p=2)` over nothing and over a file's `sub: {p: 3}` alike, as `--pt.x-` builds `Pt(1, 6)` over `Pt(5, 6)`; the delete of its class key is spent.
 A delete kept at a dict that met a key a source set is kept met (`_merge._MET_DELETE`): the dict it stands in was set, so it is no dict its unmet deletes alone filled (`_default_layer._kept`), and with `d: dict[str, int]` and no default, a file's `d: {a: 1}` and `--d.a-` build `{}`.
 One that met no key in a dict a lower layer set is kept set (`_merge._SET_DELETE`), for the same reason: a file's `d: {}` and `--d.a-` build `{}`.
 `merge()` writes the kept delete, `x: {__unset__: true}`, met or not: read back alone, a dict holding nothing else reads as unset.
 
 Rejected: spending the delete on the source it met, the default's key coming back, `{"x": 1, "z": 3}` over the file and `{"z": 3}` over nothing (maintainer's choice), as for a fixed-length position ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#the-delete-removes-the-position-from-the-default-too)).
 Followed: RFC 7396 and Helm, where a deleted member is gone from the result; OmegaConf's `~d.x` removes the key from a tree that holds the structured defaults already.
+Rejected for a struct (maintainer's choice): spending the delete on the source it met, so that over the file the instance's `p` comes back, `Sub(a=10, p=5)`; and never letting it reach the instance, its values read as per-field defaults, `p` back to 5 with or without the file, where a namedtuple instance's position falls back to its class's.
+Hydra and OmegaConf refuse to delete a structured config's field, so they give no precedent here.
 
 A node only `Any` types is not read as a dict, so its delete is spent: over an `Any` field defaulting to a dict, a key a file held and a delete removed comes back from the default.
 
@@ -105,12 +152,19 @@ Rejected: `from_dict()` replacing a dict default rather than refining it, which 
 
 The layer calls a `default_factory` once per run, the first time a field needs its default, and construction takes the object it made where no source touched the field (`_typedload._construct.MadeDefault`), so `${run_id}` over `run_id: str = field(default_factory=lambda: uuid4().hex)` reads the value the field holds.
 Construction calls a factory only for a member it fills, and in the real pass alone: the dry pass holds its value as a stand-in, as it holds an object it does not build ([no constructor runs before every error is found](no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
-A factory at a field that may take a laid value is called before the dry pass, since a reference or a patch reads its value; where its value holds a struct instance it is not laid, and construction takes what it made all the same.
-One at a field taking only struct instances, a struct type or a union of them and `None`, is not called, its value never laid, so `field(default_factory=Db)` builds no `Db` before every error is found.
+Every factory a field's default needs is called before the dry pass, since a reference or a patch reads its value; where its value is not laid, construction takes what it made all the same.
+So `field(default_factory=Db)` builds one `Db` before every error is found, and a configuration refused for another field has run it, side effects included.
 A factory that raises lays nothing, and construction calls it again and reports what it raises.
 
 `resolve()` leaves an untouched made default out, as every untouched default: a factory giving a new value on each call is called again by `from_dict(T, resolve(T, raw))`, so a resolved `${run_id}` and the rebuilt field disagree ([limitations](../limitations.md#field-defaults)).
 Rejected: writing a made default an expression read, or every made default, into `resolve()`'s output: a second rule beside the untouched declared defaults, built through `construct()`, which changes some ([above](#untouched-defaults-are-taken-out-again)); whether a resolved dict pins such a value is the replay's question.
+
+Rejected (maintainer's choice):
+
+- Calling a struct-typed field's factory before the dry pass only where a source writes below the field or the data holds an expression: it keeps the factory out of most refused runs, at the cost of a second condition beside the one rule that every factory is called once.
+- Laying declared instances only, calling no struct-typed field's factory: a mutable dataclass instance is a default only through a factory, so the common case would stay unrefined.
+
+Precedent: OmegaConf's `structured()` and jsonargparse's parser call each `default_factory` when they read the class, before any value is parsed.
 
 ## A default string stays text
 
@@ -138,4 +192,4 @@ The layer lays a string escaped (`_dictexpr._expressions.escape_expressions`, wh
 
 OmegaConf `structured()` materializes a dataclass's defaults as nodes, calling each `default_factory` and reading back what a nested instance's `__post_init__` computed, and refuses a field typed by a plain class; interpolation reads those nodes.
 Hydra composes on that tree, and jsonargparse starts from the parser's defaults, its `omegaconf+` mode resolving over the merged result. pydantic-settings ranks defaults lowest and has no patch operations or references. jsonargparse's `--xs+=1` appends to the parser's default list.
-confarg follows them on what a reference and a patch see, and departs on where: the defaults enter at `build()`, and a struct instance is not laid.
+confarg follows them on what a reference and a patch see, and departs on where: the defaults enter at `build()`.

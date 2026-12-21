@@ -1784,9 +1784,15 @@ def _matched_with_deletes(
     data: MergeDict,
     keys: set[str | ListOp],
     deleted: frozenset[str],
+    *,
+    needs_given: bool = False,
 ) -> list[Any]:
-    """Return the struct *variants*, resolved, *data*'s *keys* and the *deleted* ones build, needing no deleted one."""
-    return [rv for rv in _built_by_fields(variants, data, keys | deleted) if _struct_needs(rv) <= keys]
+    """Return the struct *variants*, resolved, *data*'s *keys* and the *deleted* ones build, needing no deleted one.
+
+    With *needs_given*, a field a variant needs counts as given: the variants whose fields take the keys.
+    """
+    built = _built_by_fields(variants, data, keys | deleted)
+    return built if needs_given else [rv for rv in built if _struct_needs(rv) <= keys]
 
 
 def deletes_apart(data: Any, variants: list[Any]) -> tuple[Any, frozenset[str]]:
@@ -1839,13 +1845,16 @@ class StructMatch(NamedTuple):
     Attributes:
         variant: The one struct variant it picks, None where it picks none or several.
         deferred: Whether it decided nothing because a value it would read is an expression.
+        left: The struct variants it leaves, the keys and the values read: the one it picks,
+            the several it cannot tell apart, none where no variant takes the keys or it deferred.
     """
 
     variant: Any
     deferred: bool = False
+    left: tuple[Any, ...] = ()
 
 
-def struct_variant_matched_before_resolution(tp: Any, data: MergeDict) -> StructMatch:
+def struct_variant_matched_before_resolution(tp: Any, data: MergeDict, *, needs_given: bool = False) -> StructMatch:
     """Return the struct variant of the union *tp* that construction's struct match builds *data* as, if one.
 
     The match :func:`_disambiguate_struct` makes, asked before resolution, by the default
@@ -1855,6 +1864,9 @@ def struct_variant_matched_before_resolution(tp: Any, data: MergeDict) -> Struct
     where construction reads what it resolves to. A variant only the fallback that tries
     each struct would build is none too, as finding it runs the class.
 
+    With *needs_given*, a field a variant needs counts as given, as by a default below *data*
+    that holds it: the match reads which variants take *data*'s keys and values.
+
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
         docs-dev/architecture/expressions/deferral-rule.md#deferral-rule
@@ -1862,11 +1874,11 @@ def struct_variant_matched_before_resolution(tp: Any, data: MergeDict) -> Struct
     variants = [v for v in _union_args_no_none(tp) if _is_struct_variant(_resolve_type(v))]
     data, deleted = deletes_apart(data, _union_args_no_none(tp))
     keys = _field_keys(data)
-    candidates = _matched_with_deletes(variants, data, keys, deleted)
+    candidates = _matched_with_deletes(variants, data, keys, deleted, needs_given=needs_given)
     if len(candidates) > 1 and any(contains_expression(data[k]) for k in keys if isinstance(k, str)):
         return StructMatch(None, deferred=True)
     matches = _refined(candidates, data, keys)
-    return StructMatch(matches[0] if len(matches) == 1 else None)
+    return StructMatch(matches[0] if len(matches) == 1 else None, left=tuple(matches))
 
 
 def _refined(candidates: list[Any], data: MergeDict, keys: set[str | ListOp]) -> list[Any]:

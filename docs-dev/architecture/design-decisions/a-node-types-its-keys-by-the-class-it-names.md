@@ -47,11 +47,15 @@ Rejected:
 ## No naming known
 
 No naming written, a `${…}` value, a class that does not import (the parse swallows the failure, construction raises it), a tag naming no subclass: the walk answers what the declared types answer.
-Below a Callable that is an untyped token at any depth (`_parse_cli._unnamed_spec_step`), so a nested spec's flags parse before its opener; below an `Any`, an `Any` node; below a struct or a union, the fold over its subclasses or variants.
+Below a Callable that is an untyped token at any depth (`_parse_cli._unnamed_spec_step`), so a nested spec's flags parse before its opener; below an `Any`, an `Any` node; below a Protocol, an `Any` node too, construction reading it by the class the node's class key, or its instance default's, names (`_parse_cli._is_protocol_node`): its implementers are named, never listed; below a struct or a union, the fold over its subclasses or variants.
+So `--g.name y` over `g: Greeter = field(default_factory=Hello)` builds `Hello("y")` on argv and in the environment, as a file's `g: {name: y}` does.
 A node reached through a spec holds no `locals` namespace, on the command line as in a file.
 
 Rejected: untyped at any depth everywhere below a Callable, with no class read.
 It reaches a nested spec's flags, but leaves a list argument to an index or a `.json` cast.
+
+Rejected for a Protocol: its instance default's class naming the node, as a lower layer's naming does (maintainer's choice).
+A typo would be refused at the parse and a list member take its run, but the default would be made while argv and the environment are read and again at an adapter's registration, a `default_factory` called twice.
 
 ## The adapters
 

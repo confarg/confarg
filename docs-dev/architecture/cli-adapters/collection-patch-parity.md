@@ -5,7 +5,7 @@ Frameworks own whole-field spellings (so click keeps its repeated-flag list synt
 What they write is not the framework's to say: the adapters' CLI channel is vanilla's loop over argv ([argv is the only writer](model.md#argv-is-the-only-writer)), which applies every patch in command order exactly as vanilla does.
 
 Registration asks `_parse_cli._registered_when_typed`: a collection patch (`_is_collection_patch_path`, so `--input.1.str yes`, a cast on an element, is a patch), or a class key the walk reaches by its fallback ([a tag is a replayed write](#a-tag-is-a-replayed-write)).
-A key below an `Any` naming no class is a patch too, since a keyed `Any` is a `dict[Any, Any]`, one token each; below one that names a class, the key is that class's, typed and registered as vanilla's loop types it ([callables](../callables.md#an-any-node-reads-every-opener)).
+A key below an `Any` naming no class is a patch too, since a keyed `Any` is a `dict[Any, Any]`, one token each, and so is one below a Protocol, read as below an `Any`; below one that names a class, the key is that class's, typed and registered as vanilla's loop types it ([callables](../callables.md#an-any-node-reads-every-opener)).
 
 A subkey or element flag registers the shape of the type it addresses, as a field flag of that type does, through the one decision both ask (`_build._shaped`): a run for a multi-token type, the exact count and the whole value for a fixed-arity one, one token elsewhere.
 It is greedy for argparse and cyclopts exactly where that shape is a run or a fixed count.

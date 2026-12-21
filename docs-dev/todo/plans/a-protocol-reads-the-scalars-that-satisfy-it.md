@@ -189,4 +189,4 @@ Run the touched tests on 3.12 to 3.15, as FEAT-57's, since `is_protocol` and the
 
 ## Related, not part of this plan
 
-- [FEAT-39](../features/FEAT-39-a-struct-instance-default-is-no-base.md): a Protocol field defaulting to an implementer's instance is no base; a scalar default is one already.
+- A Protocol field defaulting to an implementer's instance is laid as its members, with its class key ([an instance default is laid as its members](../../architecture/design-decisions/a-field-default-is-the-base-layer.md#an-instance-default-is-laid-as-its-members)); a scalar default is laid already.

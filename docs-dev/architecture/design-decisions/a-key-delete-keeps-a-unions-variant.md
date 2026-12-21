@@ -19,7 +19,7 @@ Where the deleted keys leave the match ambiguous, the refusal lists them apart, 
 
 ## How each stage carries it
 
-The merge keeps a met delete at such a union, as at a dict, where it would spend it at a struct (`TypedAt.keeps_key_delete`, asked per key, so a tag's delete is spent).
+The merge keeps a met delete at such a union, as at a dict and a struct (`TypedAt.keeps_key_delete`, asked per key, so a tag's delete is spent).
 One that removed a key is kept met (`_merge._MET_DELETE`); one that met nothing in a dict a lower layer set is kept set (`_merge._SET_DELETE`), which keeps the dict set, as a met one does, but which the match does not count.
 The default layer counts the met deletes in the struct match it lays defaults by, takes them out so that resolution never reads a sentinel, and records where they stood; `drop_untouched` puts them back for construction, and into `resolve()`'s output, where `from_dict()` reads them as `build()` does.
 Where a `default_factory` made the default at a deleted key, construction is given that default instead, so the factory is not called again: the key it stands at counts as the delete would.

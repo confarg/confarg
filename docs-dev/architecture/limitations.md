@@ -72,7 +72,9 @@ Open work belongs on the boards in [`../todo/`](../todo/README.md), and the reas
 
 A field default is the layer below every source only where its value is laid ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid)):
 
-- A struct instance default is not laid, nor its fields: `${sub.a}` misses under `sub: Sub = field(default_factory=Sub)` unless a source names `sub`.
+- A struct instance default is laid whole or not at all: one holding an `InitVar` or a parameter it keeps under another name, a function, or itself, or one whose class key is needed but names a class defined in a function, is not laid, so `${sub.a}` misses unless a source names `sub`, and a source naming `sub` builds over the class's defaults, not the instance's ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#an-instance-default-is-laid-as-its-members)).
+- A refined instance default is built again from the members it holds, so a `__post_init__` or `__init__` that transforms its arguments applies once more: with `Doubler(3)` holding `n=6` by a doubling `__post_init__`, `--dbl.m 1` builds `Doubler(n=12, m=1)`, as reloading its dump would ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#an-instance-default-is-laid-as-its-members)).
+- A `default_factory` runs before every error is found, to lay its value, so a factory's side effects run on a configuration then refused ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#a-made-default-is-made-once)).
 - A `default_factory` that gives a new value on each call is called again by `from_dict(T, resolve(T, raw))`, since `resolve()` leaves an untouched default out: a resolved `${run_id}` then disagrees with the rebuilt `run_id` ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#a-made-default-is-made-once)).
 - Over a field only `Any` types, defaulting to a dict, a key a file held and a delete removed comes back from the default: the type reads no dict there, so the delete is spent on the file ([design decisions](design-decisions/a-field-default-is-the-base-layer.md#a-dicts-deleted-key-stays-gone)).
 - A default of a leaf type confarg has no registration for (`complex`, `ZoneInfo`) is not laid.
@@ -138,6 +140,7 @@ A field default is the layer below every source only where its value is laid ([d
 
 These bound [a class conforms to a Protocol by its members](design-decisions/a-class-conforms-to-a-protocol-by-its-members.md#a-class-conforms-to-a-protocol-by-its-members).
 
+- Below a Protocol field argv and the environment read a key as below an `Any`, the implementer known only at construction: a misspelled key is refused there, not at the parse, a list member takes one token, and help lists no member flag ([design decisions](design-decisions/a-node-types-its-keys-by-the-class-it-names.md#no-naming-known)).
 - A Protocol field takes a class its class key names, never a plain value: `ratio: SupportsFloat` refuses `--ratio 3.5`, and a conforming value that is no struct, a `str` under a Protocol declaring `upper`, dumps as a file that does not load back.
 - Annotations are not compared: a method whose parameter or return types differ from the Protocol's is accepted when its call shape fits, a false acceptance the type checker catches.
 - A method is accepted where a data member is declared, since a data member is checked by `hasattr` alone.
