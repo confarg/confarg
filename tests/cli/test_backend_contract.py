@@ -12775,7 +12775,7 @@ class TestAReferenceBelowAnUndecidedUnionReportsItsRefusal:
             ("src: {}\nitems: ['${src}']\nlabel: '${items[0].port}'\n", ["--items.0.path-"], r"at 'items\[0\]'"),
             ("src: {}\nitems: ['${src}']\nlabel: '${items[-1].port}'\n", ["--items.0.path-"], r"at 'items\[0\]'"),
             (
-                "srcl: [{path: x}]\nitems: '${srcl}'\nlabel: '${items[-1].port}'\n",
+                "srcl: [{}]\nitems: '${srcl}'\nlabel: '${items[-1].port}'\n",
                 ["--items.0.path-"],
                 r"at 'items\[0\]'",
             ),
@@ -12795,6 +12795,14 @@ class TestAReferenceBelowAnUndecidedUnionReportsItsRefusal:
         with pytest.raises(AmbiguousUnionError, match=match) as raised:
             loader.load(_SettlesStructUnions, files=[cfg], argv=argv, env={})
         assert isinstance(raised.value.__cause__, MissingReferenceError)
+
+    def test_a_delete_that_met_a_key_of_the_settled_dict_decides(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``--items.0.path-`` removes the ``path`` ``${srcl}`` gave: ``_Sqlite`` builds, ``port`` misses (BUG-371)."""
+        built = tmp_yaml("srcl: [{path: x}]\nitems: '${srcl}'\n")
+        assert loader.load(_SettlesStructUnions, files=[built], argv=["--items.0.path-"], env={}).items == [_Sqlite()]
+        cfg = tmp_yaml("srcl: [{path: x}]\nitems: '${srcl}'\nlabel: '${items[-1].port}'\n")
+        with pytest.raises(MissingReferenceError, match=r"items\.-1\.port"):
+            loader.load(_SettlesStructUnions, files=[cfg], argv=["--items.0.path-"], env={})
 
     def test_a_union_an_outer_settle_decides_keeps_the_miss(self, loader: ConfargLoader, tmp_path: Path) -> None:
         """``sub.db`` settles into ``{}``, then ``sub`` over ``{db: {host: h}}``: ``_Postgres`` (BUG-367)."""
@@ -15118,3 +15126,196 @@ class TestAFactoryDefaultIsTheBaseLayerContract:
         env = {"APP_EMPTY__0": "5", "APP_EMPTY__1": "6"}
         by_env = loader.load(_FactoryDefaults, argv=[], env=env, env_prefix="APP_")
         assert by_argv.empty == by_env.empty == [5, 6]
+
+
+@dataclass
+class _DeletedInner:
+    v: int = 0
+
+
+@dataclass
+class _DeletedA:
+    x: int
+
+
+@dataclass
+class _DeletedB:
+    x: int
+    y: int = 5
+
+
+@dataclass
+class _DeletedB2:
+    x: int
+    y: int = 6
+
+
+@dataclass
+class _DictOrStruct:
+    """Unions whose struct match a key delete must not turn (BUG-371)."""
+
+    d: dict[str, int] | _DeletedInner
+    s: _DeletedA | _DeletedB = dataclasses_field(default_factory=lambda: _DeletedA(0))
+    tied: _DeletedB | _DeletedB2 = dataclasses_field(default_factory=lambda: _DeletedB(0))
+
+
+@dataclass
+class _DeletedSqlite:
+    path: str
+
+
+@dataclass
+class _DeletedPostgres:
+    host: str
+    port: int
+
+
+@dataclass
+class _DeletedSub:
+    p: int = 0
+
+
+@dataclass
+class _DeletedSubX(_DeletedSub):
+    q: int = 0
+
+
+@dataclass
+class _SwitchesVariant:
+    """Unions a delete leaves no variant holding the keys below of, and fields beside them (BUG-371)."""
+
+    db: _DeletedSqlite | _DeletedPostgres = dataclasses_field(default_factory=lambda: _DeletedSqlite("p"))
+    sub: _DeletedSub = dataclasses_field(default_factory=_DeletedSub)
+
+
+@dataclass
+class _UnionDictDefaults:
+    """A dict default at unions with a dict variant, the base layer below every source (BUG-371)."""
+
+    d: dict[str, int] | _DeletedInner = dataclasses_field(default_factory=lambda: {"a": 1, "b": 2})
+    n: dict[str, int] | int = dataclasses_field(default_factory=lambda: {"a": 1, "b": 2})
+
+
+class TestAKeyDeleteKeepsTheUnionsVariantContract:
+    """A key a delete removed after a layer set it still counts for the union's struct match (BUG-371)."""
+
+    @pytest.mark.parametrize(
+        ("text", "argv", "env", "expected"),
+        [
+            pytest.param("d: {a: 1}\n", ["--d.a-"], {"APP_D__A-": ""}, {}, id="emptied"),
+            pytest.param("d: {a: 1, v: 2}\n", ["--d.a-"], {"APP_D__A-": ""}, {"v": 2}, id="left-a-field-name"),
+            pytest.param("d: {v: 1}\n", ["--d.v-"], {"APP_D__V-": ""}, _DeletedInner(), id="struct-below"),
+            pytest.param("d: {v: 1}\n", ["--d.zz-"], {"APP_D__ZZ-": ""}, _DeletedInner(1), id="unmet-counts-nothing"),
+        ],
+    )
+    def test_a_dict_or_struct_union_builds_the_variant_below(  # noqa: PLR0913, PLR0917  # the cases' four columns
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        text: str,
+        argv: list[str],
+        env: dict[str, str],
+        expected: Any,
+    ) -> None:
+        """A dict below stays a dict, a struct below stays the struct, by a flag and a variable alike."""
+        config = ["--config", str(tmp_yaml(text))]
+        by_argv = loader.load(_DictOrStruct, argv=[*config, *argv], env={})
+        by_env = loader.load(_DictOrStruct, argv=config, env=env, env_prefix="APP_")
+        assert by_argv.d == by_env.d == expected
+        assert type(by_argv.d) is type(by_env.d) is type(expected)
+
+    def test_a_struct_union_keeps_the_struct_below(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``--s.y-`` over a file's ``{x: 1, y: 2}``, which builds ``B``, falls back to ``B``'s ``y``."""
+        config = ["--config", str(tmp_yaml("d: {}\ns: {x: 1, y: 2}\n"))]
+        assert loader.load(_DictOrStruct, argv=[*config, "--s.y-"], env={}).s == _DeletedB(1, 5)
+
+    def test_a_tie_names_the_deleted_keys(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """Two structs holding the deleted key both still match it: the refusal says it was deleted."""
+        config = ["--config", str(tmp_yaml("d: {}\ntied: {x: 1, y: 2}\n"))]
+        with pytest.raises(AmbiguousUnionError, match=r"Provided fields: \['x'\]; deleted: \['y'\]"):
+            loader.load(_DictOrStruct, argv=[*config, "--tied.y-"], env={})
+
+    def test_a_deleted_tag_removes_only_the_tag(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``--d.class-`` leaves the keys beside the tag to the struct match, which reads ``{v: 1}`` as the struct."""
+        tag = dotted_name(_DeletedInner)
+        config = ["--config", str(tmp_yaml(f"d: {{class: {tag}, v: 1}}\n"))]
+        assert loader.load(_DictOrStruct, argv=[*config, "--d.class-"], env={}).d == _DeletedInner(1)
+
+    @pytest.mark.parametrize("field", ["d", "n"])
+    def test_a_deleted_key_stays_gone_from_a_union_default(self, loader: ConfargLoader, tmp_yaml, field: str) -> None:
+        """``--d.a-`` removes the file's ``a`` and the default's alike, as at a lone dict."""
+        config = ["--config", str(tmp_yaml(f"{field}: {{a: 5}}\n"))]
+        assert getattr(loader.load(_UnionDictDefaults, argv=[f"--{field}.a-"], env={}), field) == {"b": 2}
+        assert getattr(loader.load(_UnionDictDefaults, argv=[*config, f"--{field}.a-"], env={}), field) == {"b": 2}
+
+    def test_a_written_empty_dict_stays_written(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """A file's ``{}`` a delete misses in stays set: ``{}`` at a lone dict, the struct ``{}`` builds at a union."""
+        config = ["--config", str(tmp_yaml("req: {}\n"))]
+        assert loader.load(_EmptiedDicts, argv=[*config, "--req.a-"], env={}).req == {}
+        config = ["--config", str(tmp_yaml("d: {}\n"))]
+        assert loader.load(_DictOrStruct, argv=[*config, "--d.a-"], env={}).d == _DeletedInner()
+
+    def test_a_default_emptied_by_its_deletes_stays_a_dict(self, loader: ConfargLoader) -> None:
+        """Every key of the default deleted, the field holds ``{}``, not the struct ``{}`` reads as alone."""
+        built = loader.load(_UnionDictDefaults, argv=["--d.a-", "--d.b-"], env={})
+        assert built.d == {}
+
+    def test_deleting_the_keys_below_switches_the_variant(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """No variant holds ``host``, ``port`` and ``path``: the keys written decide, ``--db.path x`` the struct."""
+        config = ["--config", str(tmp_yaml("db: {host: h, port: 1}\n"))]
+        argv = [*config, "--db.host-", "--db.port-", "--db.path", "x"]
+        assert loader.load(_SwitchesVariant, argv=argv, env={}).db == _DeletedSqlite("x")
+
+    def test_a_deleted_required_field_is_no_variant_left(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``host`` and ``port`` deleted, ``_DeletedPostgres`` builds nothing: the union refuses ``{}`` as written."""
+        config = ["--config", str(tmp_yaml("db: {host: h, port: 1}\n"))]
+        with pytest.raises(TypeCoercionError, match=r"Cannot coerce dict \{\} to _DeletedSqlite \| _DeletedPostgres"):
+            loader.load(_SwitchesVariant, argv=[*config, "--db.host-", "--db.port-"], env={})
+
+    def test_a_struct_fields_deleted_tag_builds_the_declared_class(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """At a struct the class key replaces what lies below: ``--sub.class-`` leaves the field's own default."""
+        tag = dotted_name(_DeletedSubX)
+        config = ["--config", str(tmp_yaml(f"sub: {{class: {tag}, p: 3, q: 4}}\n"))]
+        assert loader.load(_SwitchesVariant, argv=[*config, "--sub.class-"], env={}).sub == _DeletedSub()
+
+    def test_a_delete_twice_over_a_written_empty_dict_counts_nothing(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``APP_D__A-`` and ``--d.a-`` both miss in the file's ``{}``: the struct ``{}`` builds, as for one."""
+        config = ["--config", str(tmp_yaml("d: {}\n"))]
+        built = loader.load(_DictOrStruct, argv=[*config, "--d.a-"], env={"APP_D__A-": ""}, env_prefix="APP_")
+        assert built.d == _DeletedInner()
+
+    def test_a_delete_missing_in_its_sources_own_empty_dict_keeps_it(self, loader: ConfargLoader) -> None:
+        """``--req '{}' --req.a-`` builds ``{}``, as a file's ``{}`` below ``--req.a-`` does."""
+        assert loader.load(_EmptiedDicts, argv=["--req", "{}", "--req.a-"], env={}).req == {}
+
+
+@dataclass
+class _PatchesAnExpressionsDict:
+    """Dict-holding fields an expression sets, a delete patching them (BUG-371)."""
+
+    src: dict[str, Any] = dataclasses_field(default_factory=dict)
+    d: dict[str, int] = dataclasses_field(default_factory=lambda: {"q": 1})
+    u: dict[str, int] | _DeletedInner = dataclasses_field(default_factory=lambda: {"q": 1})
+
+
+class TestAKeyDeleteOverAnExpressionsDictContract:
+    """A delete patching the dict an expression resolves to reads as one over a file's (BUG-371)."""
+
+    @pytest.mark.parametrize(("field", "expected"), [("d", {}), ("u", _DeletedInner())])
+    def test_a_delete_of_an_absent_key_deletes_nothing(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        field: str,
+        expected: Any,
+    ) -> None:
+        """``${src}`` resolving to ``{}`` set the field: ``--d.a-`` deletes nothing, and ``{}`` reads as written."""
+        config = ["--config", str(tmp_yaml(f"{field}: ${{src}}\n"))]
+        built = getattr(loader.load(_PatchesAnExpressionsDict, argv=[*config, f"--{field}.a-"], env={}), field)
+        assert built == expected
+        assert type(built) is type(expected)
+
+    def test_a_union_keeps_the_variant_the_expression_built(self, loader: ConfargLoader, tmp_yaml) -> None:
+        """``${src}`` resolving to ``{a: 1}`` builds the dict: deleting ``a`` leaves the dict ``{}``."""
+        config = ["--config", str(tmp_yaml("src: {a: 1}\nu: ${src}\n"))]
+        assert loader.load(_PatchesAnExpressionsDict, argv=[*config, "--u.a-"], env={}).u == {}

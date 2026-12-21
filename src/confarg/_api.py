@@ -374,7 +374,7 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies, *, fo
         docs-dev/architecture/expressions/values-and-references.md#a-typed-leaf-reads-as-its-object
     """
     laid = lay_defaults(target_r, data, for_resolution=True)
-    settle = settle_pending(target_r, laid.undecided)
+    settle = settle_pending(target_r, laid)
     try:
         resolved = resolve_expressions(
             laid.data,
@@ -561,8 +561,9 @@ def from_dict[T](
     # Read before the defaults are laid, which are the class's text, and once the locals,
     # which nothing builds, are out.
     read = unescape_data(_strip_locals(data, target_r), keep=_computed_text)
-    laid = lay_defaults(target_r, read, for_resolution=False).data
-    return _construct_resolved(target_r, _strip_locals(laid, target_r))
+    laid = lay_defaults(target_r, read, for_resolution=False)
+    data = drop_untouched(laid.data, laid, for_construction=True)
+    return _construct_resolved(target_r, _strip_locals(data, target_r))
 
 
 @overload

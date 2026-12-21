@@ -389,7 +389,7 @@ class TestWhereItIsLaid:
     def test_a_settle_replaces_the_record_below_it(self) -> None:
         """A node settled into ``{}`` is recorded; a settle above it that decides it takes the entry out (BUG-367)."""
         laid = lay_defaults(_HoldsNestedStructUnion, {}, for_resolution=True)
-        settle = settle_pending(_HoldsNestedStructUnion, laid.undecided)
+        settle = settle_pending(_HoldsNestedStructUnion, laid)
         settle({"sub": {"db": {}}}, ("sub", "db"), {})
         assert [u.path for u in laid.undecided] == [("sub", "db")]
         settle({"sub": {"db": {"host": "h"}}}, ("sub",), {"db": {"host": "h"}})
@@ -398,7 +398,7 @@ class TestWhereItIsLaid:
     def test_a_settled_list_item_is_recorded_at_its_position(self) -> None:
         """Resolution names an item by its position's text; the record names it as the laying walk does (BUG-367)."""
         laid = lay_defaults(_HoldsNestedStructUnion, {}, for_resolution=True)
-        settle_pending(_HoldsNestedStructUnion, laid.undecided)({"items": [{}]}, ("items", "0"), {})
+        settle_pending(_HoldsNestedStructUnion, laid)({"items": [{}]}, ("items", "0"), {})
         assert [u.path for u in laid.undecided] == [("items", 0)]
 
     def test_containers_are_walked(self) -> None:
