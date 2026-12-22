@@ -74,6 +74,7 @@ The merge keeps the expression as the patch's base, `{__base__: '${proto}', host
 
 A key a higher layer writes meets every key below it that the type reads as the same key, whatever spelled them.
 `MergeAt.key_identity` answers what a key is where the merge stands, and every place keys meet asks it, between layers and within one source; the CLI and the environment hand their writers the typed root (`merge_root` of the walk target).
+A reference's segment reaches a key by it too ([values and references](../expressions/values-and-references.md#a-segment-reads-the-key-it-means)).
 
 - A dict's key is its key type.
   At a `dict[K, V]` two keys are one when they read as the same `K`, by the reading construction builds the dict with (`_construct.read_key`, the key as a token), a union `K` ranking a key as it ranks a token value: `1` and `a` of a `dict[int | str, V]` read as the int and the text, and `null` and `none` of a `dict[int | None, V]` are one key, `None`.

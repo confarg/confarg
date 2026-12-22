@@ -89,6 +89,10 @@ No read reaches what the graph did not order.
 Evaluation reads only along the path the graph named, or indexes a value the walk stopped at that is no dict or list, a string or an object, which holds no expression of its own and is ordered itself when it is one.
 A miss inside a dict or a list indexes nothing, so no base is read whole with expressions in it that the reference never waited for.
 
+A segment the graph misses may be reached at evaluation, when a class key above it is an expression: `${v.pt[0]}` over `v: {class: '${cls}', pt: {x: '${j}'}}` names `pt.x` only once `v` has a class to read `pt` by ([a segment reads the key it means](values-and-references.md#a-segment-reads-the-key-it-means)).
+Such a reference depends on that class key and on every expression below the last node it reached, any of which the segment may name.
+The class key counts only above that node: a struct's own fields are read by the name they spell, so a misspelled field beside a computed class key is a miss, not a cycle.
+
 A reference to an ancestor from inside it is a cycle.
 `svc.a: ${svc}` reads `svc`, which holds `svc.a` itself, so `svc.a` depends on itself and `CircularReferenceError` names it.
 Substituting it would build a dict that contains itself.

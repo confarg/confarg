@@ -43,7 +43,7 @@ from confarg._merge import (
 )
 from confarg._naming import _tag_bindings
 from confarg._parse_cli import _locals_keys
-from confarg._serialize import _class_path, _held_attribute, struct_written_as
+from confarg._serialize import _class_path, _held_attribute, _serialize_leaf, struct_written_as
 from confarg._typed_merge import TypedAt, merge_at, merge_root
 from confarg._typedload._coerce import _registered_leaf_of, _type_kind, _TypeKind
 from confarg._typedload._construct import _UNSET as _UNSET_POSITION
@@ -53,6 +53,7 @@ from confarg._typedload._construct import (
     _is_typed_call,
     builds_from_nothing,
     construct,
+    read_key,
     reads_as_new_value,
     spec_reading_variant,
     struct_variant_matched_before_resolution,
@@ -1097,10 +1098,43 @@ def _element_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) ->
         items = [_element_form(v, element(i), walk, holders) for i, v in enumerate(value)]
         return _NOT_LAID if any(i is _NOT_LAID for i in items) else items
     if isinstance(value, dict):
-        vt = _dict_kv(container)[1] if _type_kind(container) is _TypeKind.DICT else Any
-        entries = {k: _element_form(v, vt, walk, holders) for k, v in value.items()}
-        return _NOT_LAID if any(v is _NOT_LAID for v in entries.values()) else entries
+        return _dict_form(value, container, walk, holders)
     return _instance_form(value, tp, walk, holders)
+
+
+def _dict_form(value: dict[Any, Any], container: Any, walk: _Walk, holders: tuple[int, ...]) -> Any:
+    """Return the dict *value*, held as *container*, in its merged form, each key by :func:`_laid_key`.
+
+    Where two keys would be laid alike, every key is laid as the object it is, so no entry is
+    lost. ``_NOT_LAID`` where a value is not laid.
+    """
+    kt, vt = _dict_kv(container) if _type_kind(container) is _TypeKind.DICT else (Any, Any)
+    forms = [_element_form(v, vt, walk, holders) for v in value.values()]
+    if any(form is _NOT_LAID for form in forms):
+        return _NOT_LAID
+    entries = dict(zip((_laid_key(kt, k) for k in value), forms, strict=True))
+    return entries if len(entries) == len(value) else dict(zip(value, forms, strict=True))
+
+
+def _laid_key(kt: Any, key: Any) -> Any:
+    """Return the dict key *key* of type *kt* as a file writes it where that reads back as it, else *key* itself.
+
+    An enum member is its value, a registered leaf its text, a class the dotted path that
+    imports back as it, so a source's spelling of the key meets it and ``resolve()`` returns a
+    key every writer spells. A form that is no key, or that *kt* reads as another key, as
+    ``Any`` reads every text, would build a key the default does not hold.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
+    """
+    try:
+        written = _serialize_leaf(kt, key)
+        hash(written)
+        read = read_key(kt, written, ())
+        reads_back = type(read) is type(key) and bool(read == key)
+    except Exception:  # noqa: BLE001  # a registered leaf's serializer, reader or __eq__ may raise anything
+        return key
+    return written if reads_back else key
 
 
 def _holding_container(tp: Any, value: Any) -> Any:

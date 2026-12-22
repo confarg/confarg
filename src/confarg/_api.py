@@ -375,10 +375,12 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies, *, fo
     """
     laid = lay_defaults(target_r, data, for_resolution=True)
     settle = settle_pending(target_r, laid)
+    reading = TypedReading(target_r)
     try:
         resolved = resolve_expressions(
             laid.data,
-            read=TypedReading(target_r),
+            read=reading,
+            key_reading=reading,
             write=written_form,
             leave=left_form,
             keep=_computed_text,

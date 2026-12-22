@@ -21,12 +21,21 @@ from typing import TYPE_CHECKING, Any, cast
 from confarg import _defaults
 from confarg._callable import _COMPUTATION_OPENERS
 from confarg._listops import _copied_if_changed
-from confarg._merge import ListOp, _is_pin_dict
+from confarg._merge import ListOp, _DeleteSentinel, _is_pin_dict
 from confarg._naming import class_named
 from confarg._typed_merge import TypedAt, merge_root
 from confarg._typedload._coerce import _certain_leaf, _coerce_leaf, _is_registered_leaf, read_as_object
 from confarg._typedload._construct import _float_matches_value, _int_matches_value, construct, read_union_leaf
-from confarg._types import _is_union, _resolve_type, _scalar_read_as, _union_args_no_none
+from confarg._types import (
+    _fixed_position,
+    _fixed_seq_types,
+    _is_namedtuple,
+    _is_union,
+    _position_key,
+    _resolve_type,
+    _scalar_read_as,
+    _union_args_no_none,
+)
 from confarg.exceptions import ConfargWarning, TypeCoercionError, _spell_field_path
 
 if TYPE_CHECKING:
@@ -37,10 +46,11 @@ if TYPE_CHECKING:
 
 
 class TypedReading:
-    """The reading of a configuration of one target type that ``resolve_expressions`` reads its values through.
+    """The reading of a configuration of one target type that ``resolve_expressions`` reads its values and keys through.
 
     Dev Notes:
         docs-dev/architecture/expressions/values-and-references.md#a-typed-leaf-reads-as-its-object
+        docs-dev/architecture/expressions/values-and-references.md#a-segment-reads-the-key-it-means
     """
 
     __slots__ = ("_root",)
@@ -54,13 +64,50 @@ class TypedReading:
         *path* is named as the data names it, a list element by its position, so each step
         reaches a node *data* holds.
         """
+        return _read(self._at(data, path)[0], value)
+
+    def held(self, data: MergeDict, path: Sequence[Hashable], part: Hashable) -> tuple[Hashable, ...]:
+        """Return the keys the node *data* holds at *path* holds what the segment *part* means under.
+
+        Each is one key with *part* as the merge reads it (:meth:`~confarg._typed_merge.TypedAt.key_identity`):
+        a fixed-length position by its name or either index, a dict's key by its key type, a
+        key no type reads by JSON's spelling. At a list, the position, which only a
+        fixed-length type gives.
+        """
+        at, node = self._at(data, path)
+        if not isinstance(at, TypedAt):
+            return ()
+        if isinstance(node, list):
+            fixed = at.fixed_length()
+            position = None if fixed is None else _fixed_position(fixed, part)
+            return () if position is None else (position,)
+        if not isinstance(node, dict):
+            return ()
+        identity = at.key_identity(part)
+        return tuple(k for k in node if not isinstance(k, ListOp) and at.key_identity(k) == identity)
+
+    def named(self, data: MergeDict, path: Sequence[Hashable], key: Hashable) -> Hashable | None:
+        """Return the key ``key()`` gives for *key* of the node *data* holds at *path*, None for *key* itself.
+
+        A fixed-length position is named by its type, whatever spelled it in the data: a
+        namedtuple's by its field's name, a fixed tuple's by its index, an ``int`` as a list
+        element's. Every other key is the one the data holds.
+        """
+        at, _ = self._at(data, path)
+        fixed = at.fixed_length() if isinstance(at, TypedAt) else None
+        if fixed is None or (position := _fixed_position(fixed, key)) is None:
+            return None
+        return _position_key(fixed, position) if _is_namedtuple(fixed) else position
+
+    def _at(self, data: MergeDict, path: Sequence[Hashable]) -> tuple[MergeAt, Any]:
+        """Return where the typed merge stands at *path*, named as the data names it, and the node *data* holds."""
         at: MergeAt = self._root
         node: Any = data
         for segment in path:
             at = at.child(segment, node, None)
             # A list element is named by its position, never by an op.
             node = node[segment] if isinstance(node, dict) else node[int(cast("str", segment))]
-        return _read(at, value)
+        return at, node
 
 
 # What a walk's dict reader returns for a dict the walk enters.
@@ -105,12 +152,39 @@ def _read(at: MergeAt, value: Any) -> Any:
 
 
 def _read_whole(at: MergeAt, value: MergeDict) -> Any:
-    """Return what an expression reads of the dict *value* whole, a cast's value or a tagged leaf; else ``_ENTER``."""
+    """Return what the dict *value* reads as whole: a cast's value, a tagged leaf, its positions; else ``_ENTER``."""
     if _is_pin_dict(value):
         return _read_cast(at.tp if isinstance(at, TypedAt) else Any, value)
     if isinstance(at, TypedAt) and (leaf := _read_tagged_leaf(at.tp, value)) is not value:
         return leaf
+    if isinstance(at, TypedAt) and (positions := _positions(at, value)) is not None:
+        return _read(at, positions)
     return _ENTER
+
+
+def _positions(at: TypedAt, value: MergeDict) -> list[Any] | None:
+    """Return the keyed fixed-length node *value* as its positional list, None where it is no such node or lacks one.
+
+    Each key is read by :func:`~confarg._types._fixed_position`, so a node keyed by names, by
+    indices or by both reads as the list a file writes. A node holding a pending op, a delete
+    or a key naming no position, or leaving a position unset, has no list to read, and is read
+    as it stands, for construction to read or refuse.
+
+    Dev Notes:
+        docs-dev/architecture/expressions/values-and-references.md#a-fixed-length-node-reads-as-its-positions
+    """
+    fixed = at.fixed_length()
+    if fixed is None:
+        return None
+    by_position: dict[int, Any] = {}
+    for k, v in value.items():
+        if isinstance(k, ListOp) or isinstance(v, _DeleteSentinel) or (position := _fixed_position(fixed, k)) is None:
+            return None
+        by_position[position] = v
+    arity = len(_fixed_seq_types(fixed) or ())
+    if len(by_position) != len(value) or sorted(by_position) != list(range(arity)):
+        return None
+    return [by_position[i] for i in range(arity)]
 
 
 def type_numbers(target: Any, data: MergeDict) -> MergeDict:

@@ -6369,6 +6369,30 @@ class TestExpressionOverCliContract:
         assert result.block.derived == 30
 
 
+class _RefPt(NamedTuple):
+    x: int = 1
+    y: int = 2
+
+
+@dataclass
+class _RefsAPosition:
+    """A namedtuple whose default disagrees with its class's, and a field reading one of its positions."""
+
+    pt: _RefPt = _RefPt(5, 6)  # noqa: RUF009  # an immutable default that disagrees with the class's
+    m: int = 0
+
+
+class TestAReferenceReadsAPositionByEitherSpellingContract:
+    """A reference reads a namedtuple's position by name or index, whatever form the data holds it in (BUG-372)."""
+
+    @pytest.mark.parametrize("reference", ["${pt.y}", "${pt[1]}", "${pt[-1]}"])
+    @pytest.mark.parametrize("patch", [[], ["--pt.x", "3"], ["--pt.0", "3"]], ids=["untouched", "by-name", "by-index"])
+    def test_every_spelling_reads_the_position(self, loader: ConfargLoader, reference: str, patch: list[str]) -> None:
+        """The default is laid as the positional list, a write by name keys the node: neither decides the spelling."""
+        cfg = loader.load(_RefsAPosition, argv=["--m", reference, *patch], env={})
+        assert cfg.m == cfg.pt.y == 6
+
+
 @dataclass
 class _CastExprCfg:
     """A union a scalar cast pins, an ``Any`` one pins, a value its expressions read, and a field reading the cast."""
