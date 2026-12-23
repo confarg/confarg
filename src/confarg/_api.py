@@ -20,7 +20,7 @@ from confarg._defaults import KnownOptions, MergeOptions, _Options, _resolve_opt
 from confarg._depth import Copies, refuse_overflow
 from confarg._dictexpr._expressions import escape_data, resolve_expressions, unescape_data
 from confarg._files import Reads, _dump_file, _native_types_of
-from confarg._listops import _copied_if_changed
+from confarg._listops import _copied_if_changed, without_set_marks
 from confarg._merge import ListOp, MergeDict
 from confarg._parse_cli import (
     _config_pairs_in,
@@ -396,7 +396,7 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies, *, fo
     # An expression standing for a value copies it where it is written, so the resolved tree can be
     # deeper than *data*; a default nothing touched is left out, as construction never walks it.
     refuse_overflow(resolved, f"resolve the expressions of {_spell_type(target_r)}")
-    return resolved
+    return without_set_marks(resolved)
 
 
 def _construct_resolved(target_r: Any, resolved: MergeDict, *, real: bool = True) -> Any:
@@ -564,7 +564,7 @@ def from_dict[T](
     # which nothing builds, are out.
     read = unescape_data(_strip_locals(data, target_r), keep=_computed_text)
     laid = lay_defaults(target_r, read, for_resolution=False)
-    data = drop_untouched(laid.data, laid, for_construction=True)
+    data = without_set_marks(drop_untouched(laid.data, laid, for_construction=True))
     return _construct_resolved(target_r, _strip_locals(data, target_r))
 
 

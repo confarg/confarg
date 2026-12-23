@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from confarg import _defaults
 from confarg._dictexpr._expressions import is_whole_expression
-from confarg._listops import MERGE_OP_KEYS, ListOp, MergeDict, _copied_if_changed
+from confarg._listops import MERGE_OP_KEYS, ListOp, MergeDict, _copied_if_changed, _copied_list
 from confarg._types import _is_namedtuple, _position_key, _spell_type, _spelled_position
 from confarg.exceptions import ConfargError, InvalidConfigFileError, TypeCoercionError
 
@@ -496,7 +496,7 @@ def _merge_list_base(bv: list[Any], val: MergeDict, key: str, at: MergeAt) -> An
         # Defer to build(): an out-of-range index is an error for a list, a slot for a tuple;
         # a name key is an error for a list, a field for a namedtuple.
         return {ListOp.BASE: list(bv), **val}
-    return _apply_list_ops(list(bv), val, key, at)
+    return _apply_list_ops(_copied_list(bv, bv), val, key, at)
 
 
 #: The merge with no type to read: the shape rule.

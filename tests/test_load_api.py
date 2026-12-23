@@ -29,6 +29,7 @@ from confarg.exceptions import (
     ConfargError,
     ConfargErrorGroup,
     ConfargWarning,
+    MissingReferenceError,
     TypeCoercionError,
 )
 from tests.conftest import (
@@ -1790,6 +1791,98 @@ class TestASetDefaultHasNoPosition:
         resolved = confarg.resolve(_HoldsSets, confarg.merge(_HoldsSets, argv=["--by.k+", "z"], env={}))
         assert {type(v) for v in resolved["by"].values()} == {list}
         confarg.dump_file(resolved, tmp_path / "saved.yaml")
+
+
+class _RefColorOfASet(enum.Enum):
+    RED = "red"
+    BLUE = "blue"
+
+
+@dataclasses.dataclass(frozen=True)
+class _SetItem:
+    x: int = 0
+    y: int = 0
+
+
+@dataclasses.dataclass
+class _ReadsSets:
+    tags: set[str] = dataclasses.field(default_factory=lambda: {"a", "b", "c"})
+    frozen: frozenset[int] = frozenset({1, 2})
+    by: dict[str, set[str]] = dataclasses.field(default_factory=lambda: {"k": {"a", "b"}, "l": {"c"}})
+    empty: set[str] = dataclasses.field(default_factory=set)
+    items: set[_SetItem] = dataclasses.field(default_factory=lambda: {_SetItem(1, 1)})
+    colors: set[_RefColorOfASet] = dataclasses.field(default_factory=lambda: set(_RefColorOfASet))
+    copy: list[str] = dataclasses.field(default_factory=list)
+    i: int = 0
+    s: str = "d"
+    m: Any = None
+
+
+class TestAReferenceNamesNoPositionOfASetDefault:
+    """A set's order changes from run to run, so a reference to a position would read another element (BUG-374)."""
+
+    @pytest.mark.parametrize(
+        ("argv", "where"),
+        [
+            (["--m", "${tags[0]}"], "tags"),
+            (["--m", "x${tags[-1]}"], "tags"),
+            (["--m", "${tags[i]}"], "tags"),
+            (["--m", "${frozen[1]}"], "frozen"),
+            (["--m", "${by.k[0]}"], r"by\.k"),
+            (["--m", "${items[0].x}"], "items"),
+            (["--m", "${tags[0]}", "--tags+", "d"], "tags"),
+            (["--m", "${tags[0]}", "--tags+", "${s}"], "tags"),
+            (["--m", "${by.k[0]}", "--by.k+", "z"], r"by\.k"),
+            (["--m", "${colors[0]}", "--colors+", "RED"], "colors"),
+            (["--m", "${copy[0]}", "--copy", "${tags}"], "copy"),
+        ],
+        ids=[
+            "whole",
+            "interpolated",
+            "computed",
+            "frozenset",
+            "below-a-dict",
+            "a-member",
+            "after-an-append",
+            "after-an-appended-expression",
+            "after-an-append-below-a-dict",
+            "of-enums-after-an-append",
+            "through-a-copy",
+        ],
+    )
+    def test_a_position_is_refused(self, argv: list[str], where: str) -> None:
+        """Laid as a list, it would read whichever element the run's hash seed puts there."""
+        with pytest.raises(MissingReferenceError, match=rf"'{where}' holds .* a set default"):
+            confarg.load(_ReadsSets, argv=argv, env={})
+
+    def test_a_position_of_a_computed_value_is_refused(self) -> None:
+        """A subscript of no config path indexes the same items."""
+        with pytest.raises(MissingReferenceError, match="a set default"):
+            confarg.load(_ReadsSets, argv=["--m", "${(tags if i == 0 else copy)[0]}"], env={})
+
+    def test_the_whole_set_is_read(self) -> None:
+        """A reference to the set names no position, and leaves a plain list."""
+        built = confarg.load(_ReadsSets, argv=["--m", "${tags}", "--i", "${len(tags)}"], env={})
+        assert type(built.m) is list
+        assert (len(built.m), set(built.m), built.i, built.tags) == (3, {"a", "b", "c"}, 3, {"a", "b", "c"})
+
+    def test_a_resolved_dict_holds_plain_lists(self) -> None:
+        """What marks a set default's items is not written out."""
+        merged = confarg.merge(_ReadsSets, argv=["--m", "${tags}", "--tags+", "d", "--by.k+", "z"], env={})
+        resolved = confarg.resolve(_ReadsSets, merged)
+        assert [type(v) for v in (resolved["m"], resolved["tags"], resolved["by"]["k"])] == [list, list, list]
+
+    def test_a_list_a_source_wrote_has_positions(self) -> None:
+        """A list written at a set field, or spelled over an empty set, is in the order written."""
+        argv = ["--tags", "z", "y", "--empty+", "e", "--by.k", "w", "--m", "${tags[0]}${empty[0]}${by.k[0]}"]
+        assert confarg.load(_ReadsSets, argv=argv, env={}).m == "zew"
+
+    def test_an_appended_item_reads_its_own_members(self, tmp_path: Path) -> None:
+        """A relative reference names no position, though its path crosses the item's own."""
+        base = tmp_path / "base.yaml"
+        base.write_text("items: {__append__: [{x: 5, y: '${.x}'}]}\n")
+        built = confarg.load(_ReadsSets, argv=["--config", str(base)], env={})
+        assert built.items == {_SetItem(1, 1), _SetItem(5, 5)}
 
 
 _MADE = iter(range(10**9))

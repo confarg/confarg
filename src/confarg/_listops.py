@@ -76,17 +76,49 @@ MERGE_OP_KEYS: dict[str, ListOp] = {op.value: op for op in ListOp}
 _LIST_OPS: frozenset[ListOp] = frozenset(ListOp)
 
 
+class SetItems(list[Any]):
+    """The items of a set default as the merged data holds them, in the set's own order, which changes from run to run.
+
+    The default layer lays them, and the marker stays until resolution is done, through an append
+    and every copy, so that neither a patch nor an expression names a position of them.
+    :func:`without_set_marks` then leaves plain lists.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-set-default-has-no-position
+    """
+
+    def __add__(self, appended: list[Any]) -> SetItems:
+        return SetItems([*self, *appended])
+
+
+def _copied_list(original: list[Any], items: list[Any]) -> list[Any]:
+    """Return *items*, which stand for those of *original*, as a new list, marked as a set default's where it is."""
+    return SetItems(items) if isinstance(original, SetItems) else list(items)
+
+
+def without_set_marks(data: Any) -> Any:
+    """Return *data* with each :class:`SetItems` in it as a plain list, itself where it holds none."""
+    if isinstance(data, dict):
+        return _copied_if_changed(data, {k: without_set_marks(v) for k, v in data.items()})
+    if isinstance(data, list):
+        items = [without_set_marks(v) for v in data]
+        return items if isinstance(data, SetItems) else _copied_if_changed(data, items)
+    return data
+
+
 def _copied_if_changed(original: Any, rebuilt: Any) -> Any:
     """Return *original*, a dict or a list, when *rebuilt* holds the very same values, else *rebuilt*.
 
     The one test of the walks that copy a node only where something below it changed, so an
-    untouched node stays shared.
+    untouched node stays shared. A set default's items stay marked as such (:class:`SetItems`).
     """
     if isinstance(original, dict):
         same = original.keys() == rebuilt.keys() and all(rebuilt[k] is v for k, v in original.items())
     else:
         same = len(original) == len(rebuilt) and all(a is b for a, b in zip(original, rebuilt, strict=True))
-    return original if same else rebuilt
+    if same:
+        return original
+    return _copied_list(original, rebuilt) if isinstance(original, list) else rebuilt
 
 
 def _holds_list_ops(node: Any) -> bool:

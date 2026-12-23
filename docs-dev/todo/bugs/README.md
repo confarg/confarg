@@ -9,7 +9,6 @@ Cross-channel parity is mandatory ([invariants.md#cross-channel-parity](../../ar
 
 | Ticket | Severity | Blocked by | Effort | Risk | Impact | Introduced by |
 |---|---|---|---|---|---|---|
-| [BUG-374 — A reference to a position of a set default reads another element on each run](BUG-374-a-reference-to-a-position-of-a-set-default-reads-another-element-on-each-run.md) | critical |  | M | medium | behavior | FEAT-38 |
 | [BUG-281 — A method a module publishes off its own instance does not dump as its path](BUG-281-a-method-a-module-publishes-off-its-own-instance-does-not-dump-as-its-path.md) | minor, exotic |  | S | medium | behavior | PR-5 |
 | [BUG-373 — Two keys sharing a placeholder lose the first one's value](BUG-373-two-keys-sharing-a-placeholder-lose-the-first-ones-value.md) | minor, exotic |  | S | low | behavior | FEAT-77 |
 | [BUG-113 — A path below a field the subclasses type differently is refused by vanilla and accepted by the adapters](BUG-113-a-path-below-a-field-the-subclasses-type-differently-is-refused-by-vanilla-and-accepted-by-the-adapters.md) | minor, exotic |  | M | medium | behavior | PR-38 |
