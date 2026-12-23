@@ -1170,8 +1170,9 @@ def _merged_form(value: Any, ft: Any, walk: _Walk, holders: tuple[int, ...] = ()
     A leaf, ``None``, a struct instance, and a list, a dict, a set or a tuple of them at any
     depth are laid as a file would write them: a sequence as the positional list, a tuple only
     at a sequence-typed field, an instance as the members it holds (:func:`_instance_form`).
-    A value holding anything else, at any depth, is not laid. *holders* are the ids of the
-    instances being laid above *value*, of which a value that holds itself is one.
+    A value holding anything else, at any depth, is not laid, nor one that holds itself or nests
+    deeper than a configuration may (:data:`~confarg._depth.MAX_DEPTH`). *holders* are the ids of
+    the containers and instances being laid above *value*.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
@@ -1187,8 +1188,9 @@ def _element_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) ->
         return escape_expressions(value) if walk.for_resolution else value
     if value is None or isinstance(value, (enum.Enum, bool, int, float)) or _registered_leaf_of(value) is not None:
         return value
-    if len(holders) >= MAX_DEPTH:
+    if len(holders) >= MAX_DEPTH or id(value) in holders:
         return _NOT_LAID
+    holders = (*holders, id(value))
     container = _holding_container(tp, value)
     if isinstance(value, tuple | list | set | frozenset):
         return _items_form(value, container, walk, holders)
@@ -1267,7 +1269,7 @@ def _instance_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) -
     a path that imports back. So a source refining it builds the class the default is, over the
     values it holds, as over a lower file holding it.
 
-    Not laid: a value of no struct, an instance holding itself, one not holding a member or whose
+    Not laid: a value of no struct, one not holding a member or whose
     reading raises, one holding a value not laid, and one whose class key does not import back
     or that has a member spelled like it.
 
@@ -1275,7 +1277,7 @@ def _instance_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) -
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#an-instance-default-is-laid-as-its-members
     """
     written = struct_written_as(tp, value)
-    if written is None or id(value) in holders:
+    if written is None:
         return _NOT_LAID
     cls, tagged = written
     try:
@@ -1288,7 +1290,7 @@ def _instance_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) -
             member = _held_attribute(value, name)
         except Exception:  # noqa: BLE001  # a property may raise anything; such an instance is not laid
             return _NOT_LAID
-        laid = _merged_form(member, mt, walk, (*holders, id(value)))
+        laid = _merged_form(member, mt, walk, holders)
         if laid is _NOT_LAID:
             return _NOT_LAID
         out[name] = laid
