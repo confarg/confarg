@@ -102,6 +102,14 @@ Rejected:
 
 Precedent: Python's `raise … from …`, which reports the root cause with the error it caused.
 
+## A set default has no position
+
+A set is laid as the list of its items, so an append adds to it: `--tags+ d` over `tags = field(default_factory=lambda: {"a", "b"})` builds `{"a", "b", "d"}`.
+A set holds its items in no order, and that of strings changes with each run's hash seed, so a patch naming a position of it, `--tags.0-` or `--tags.0 z`, is refused, at any depth of the default (`_default_layer._refuse_a_position_in_a_set`).
+A list a source writes has the order it was written in, so its positions stay patchable at a set field, and so do the index keys over an empty set, which spell the list.
+
+Rejected (maintainer's choice): laying the items sorted, which makes the result repeatable but leaves `--tags.0-` naming a position the user cannot see, over items that may not compare.
+
 ## A delete meets the defaults last
 
 The defaults are the last layer a key delete can meet.
