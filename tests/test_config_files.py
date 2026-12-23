@@ -1294,10 +1294,10 @@ class TestAFileWritesAKeyAsItsFormatHoldsIt:
 
     @pytest.mark.parametrize("suffix", _FORMATS)
     def test_two_keys_spelled_alike_in_a_dict_are_refused(self, tmp_path: Path, suffix: str) -> None:
-        """A dict is a document to write as it is: ``1`` and ``'1'`` are refused, naming both keys and the path."""
+        """A dict is written as it is: ``1`` and ``'1'`` are refused, offering no format, as none holds both."""
         out = tmp_path / f"c{suffix}"
         fmt = _FORMAT_NAMES[suffix]
-        with pytest.raises(ConfargError, match=rf"keys 1 and '1' at 'a' to {fmt}"):
+        with pytest.raises(ConfargError, match=rf"keys 1 and '1' at 'a' to {fmt}: both are written '1'\.$"):
             confarg.dump_file({"a": {1: 5, "1": 6}}, out)
         assert not out.exists()
 
