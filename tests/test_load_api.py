@@ -24,7 +24,7 @@ import confarg.cli.cyclopts as confargcyclopts
 import confarg.cli.typer as confargtyper
 from confarg import _defaults
 from confarg._merge import DICT_DELETE, ListOp, MergeDict, _deep_merge
-from confarg.exceptions import ConfargError, ConfargErrorGroup, ConfargWarning
+from confarg.exceptions import AmbiguousUnionError, ConfargError, ConfargErrorGroup, ConfargWarning
 from tests.conftest import (
     AppConfig,
     CacheConfig,
@@ -1814,6 +1814,74 @@ class TestAMadeDefaultIsMadeOnce:
         """Below a field built from ``{}``, a made default is taken whole too."""
         run = confarg.load(_MadeOuter, argv=["--log", "id-${inner.run_id}"], env={})
         assert run.log == f"id-{run.inner.run_id}"
+
+
+@dataclasses.dataclass
+class _MadeA:
+    x: int
+    n: int = dataclasses.field(default_factory=lambda: 7)
+
+
+@dataclasses.dataclass
+class _MadeB:
+    x: str
+    n: str = dataclasses.field(default_factory=lambda: "z")
+
+
+@dataclasses.dataclass
+class _NeedsN:
+    x: int
+    n: int
+
+
+@dataclasses.dataclass
+class _HoldsMade:
+    x: int
+    inner: _MadeInner
+
+
+@dataclasses.dataclass
+class _NeedsAnInner:
+    x: int
+    inner: dict[str, int]
+
+
+@dataclasses.dataclass
+class _MadeUnions:
+    """Unions whose variant the keys written pick, a made default standing at a key another variant holds."""
+
+    by_value: _MadeA | _MadeB | None = None
+    by_need: _MadeA | _NeedsN | None = None
+    by_struct: _HoldsMade | _NeedsAnInner | None = None
+    log: str = ""
+
+
+class TestAMadeDefaultIsNoKeyWritten:
+    """A union's struct match reads the keys the sources wrote, not the made defaults laid beside them."""
+
+    @pytest.mark.parametrize(
+        ("argv", "field", "expected"),
+        [
+            (["--by_value.x", "1"], "by_value", _MadeA(1)),
+            (["--by_value.x", "a"], "by_value", _MadeB("a")),
+            (["--by_need.x", "1"], "by_need", _MadeA(1)),
+            (["--by_need.x", "1", "--by_need.n", "2"], "by_need", None),
+        ],
+        ids=["value-first", "value-second", "needed-by-the-other", "written"],
+    )
+    def test_the_variant_is_the_one_the_written_keys_pick(self, argv: list[str], field: str, expected: Any) -> None:
+        """``--u.x 1`` builds the variant whose default was laid; ``n`` counts only where a source wrote it."""
+        if expected is None:
+            with pytest.raises(AmbiguousUnionError):
+                confarg.load(_MadeUnions, argv=argv, env={})
+            return
+        assert getattr(confarg.load(_MadeUnions, argv=argv, env={}), field) == expected
+
+    def test_a_struct_built_from_nothing_is_no_key_written(self) -> None:
+        """Nor is a field laid from ``{}`` for the made defaults below it; a reference reads what it holds."""
+        run = confarg.load(_MadeUnions, argv=["--by_struct.x", "1", "--log", "id-${by_struct.inner.run_id}"], env={})
+        assert isinstance(run.by_struct, _HoldsMade)
+        assert run.log == f"id-{run.by_struct.inner.run_id}"
 
 
 @dataclasses.dataclass
