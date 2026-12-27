@@ -885,6 +885,26 @@ class TestRepeatedFlagAccumulationContract:
         merged = loader.merge(WithList, argv=["--tags", "x", "--tags", "y"], env={})
         assert merged == {"tags": ["x", "y"]}
 
+    @pytest.mark.parametrize(
+        ("first", "again"),
+        [
+            pytest.param("colors.RED", "colors.r", id="enum-key"),
+            pytest.param("flags.true", "flags.True", id="bool-key"),
+        ],
+    )
+    def test_two_spellings_of_one_key_accumulate(self, loader: ConfargLoader, first: str, again: str) -> None:
+        """The run belongs to the node the flag reaches, whichever spelling of its key reaches it (BUG-37)."""
+        argv = [f"--{first}.class", f"{__name__}._RestatedTask", f"--{first}.tags", "a", f"--{again}.tags", "b"]
+        cfg = loader.load(_RestatedBelow, argv=argv, env={})
+        assert [*cfg.colors.values(), *cfg.flags.values()] == [_RestatedTask(tags=["a", "b"])]
+
+    def test_each_appended_item_has_its_own_run(self, loader: ConfargLoader) -> None:
+        """``-1`` reaches the newest item, so a run written below an earlier one does not carry over."""
+        item = json.dumps({"class": f"{__name__}._RestatedTask"})
+        argv = ["--items+", item, "--items.-1.tags", "a", "--items+", item, "--items.-1.tags", "b"]
+        cfg = loader.load(_RestatedBelow, argv=argv, env={})
+        assert cfg.items == [_RestatedTask(tags=["a"]), _RestatedTask(tags=["b"])]
+
     def test_mixed_spellings_accumulate(self, space_sep_loader: ConfargLoader) -> None:
         """A space-separated occurrence and a repeated one add up (vanilla, argparse, cyclopts)."""
         cfg = space_sep_loader.load(WithList, argv=["--tags", "x", "y", "--tags", "z"], env={})
@@ -8482,6 +8502,7 @@ class _RestatedTask:
     """A struct whose subclass the tag names."""
 
     retries: int = 0
+    tags: list[str] = dataclasses_field(default_factory=list)
 
 
 @dataclass
@@ -8580,6 +8601,27 @@ class TestARestatedOpenerStartsAfreshContract:
         argv += [f"--{first}.class", f"{__name__}._RestatedSubTask", f"--{first}.extra", "1"]
         argv += [f"--{again}.class", f"{__name__}._RestatedTask"]
         assert loader.load(_RestatedBelow, argv=argv, env={}) == expected
+
+    @pytest.mark.parametrize(
+        ("first", "again"),
+        [
+            pytest.param("items.-1", "items.-1", id="appended-item"),
+            pytest.param("colors.RED", "colors.r", id="enum-key"),
+            pytest.param("flags.true", "flags.True", id="bool-key"),
+        ],
+    )
+    def test_a_restated_tag_below_a_node_drops_its_runs(
+        self,
+        loader: ConfargLoader,
+        first: str,
+        again: str,
+    ) -> None:
+        """The tokens a list flag collected for the first class do not reach the one restated under another spelling."""
+        argv = ["--items+", "{}"] if first.startswith("items") else []
+        argv += [f"--{first}.class", f"{__name__}._RestatedSubTask", f"--{first}.tags", "a"]
+        argv += [f"--{again}.class", f"{__name__}._RestatedTask", f"--{first}.tags", "c"]
+        cfg = loader.load(_RestatedBelow, argv=argv, env={})
+        assert [*cfg.items, *cfg.colors.values(), *cfg.flags.values()] == [_RestatedTask(tags=["c"])]
 
     def test_a_first_tag_keeps_the_fields_before_it(self, loader: ConfargLoader) -> None:
         """A tag after fields restates nothing: the fields are the class's."""

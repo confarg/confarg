@@ -12,7 +12,7 @@ from __future__ import annotations
 import enum
 import json
 from collections import Counter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from confarg import _defaults
 from confarg._dictexpr._expressions import is_whole_expression
@@ -744,27 +744,42 @@ def _peek_nested(d: MergeDict, path: list[str], at: MergeAt | None = None) -> An
     descend through before it descends. *at* is where *d* stands, which reads each key's
     identity; the shape rule by default.
     """
-    return _peek(d, path, at or MergeAt())[0]
+    return _peek(d, path, at or MergeAt()).value
 
 
-def _peek(d: MergeDict, path: list[str], at: MergeAt) -> tuple[Any, MergeAt]:
-    """Return the value stored at *path* and where it stands, as :func:`_descend` reaches it.
+class _Peeked(NamedTuple):
+    """What :func:`_peek` finds at a path."""
 
-    The read-only twin of :func:`_descend`, which opens nothing: the value is ``None`` when
-    the path is not (fully) there. Keep the two in step.
+    #: The value stored there, ``None`` when the path is not (fully) there.
+    value: Any
+    #: Where the value stands; when the path is not there, where the last node reached stands.
+    at: MergeAt
+    #: The node the path reaches, the same tuple for every spelling that reaches it: each key
+    #: as the data holds it (:func:`_met_key`), an appended item as ``(ListOp.APPEND, position)``,
+    #: and the segments past the last node reached as spelled, as a write would create them.
+    place: tuple[Any, ...]
+
+
+def _peek(d: MergeDict, path: list[str], at: MergeAt) -> _Peeked:
+    """Return what is stored at *path*, where it stands and which node it is, as :func:`_descend` reaches it.
+
+    The read-only twin of :func:`_descend`, which opens nothing. Keep the two in step.
     """
     node: Any = d
-    for part in path:
+    place: list[Any] = []
+    for n, part in enumerate(path):
         if not isinstance(node, dict):
-            return None, at
+            return _Peeked(None, at, (*place, *path[n:]))
         if (target := _navigate_append_spec(node, part)) is not None:
+            place.append((ListOp.APPEND, len(node[ListOp.APPEND]) + cast("int", _spelled_position(part))))
             node, at = target, at.child(part, node, None)
             continue
         key = _met_key(node, part, at)
         if key not in node:
-            return None, at
+            return _Peeked(None, at, (*place, *path[n:]))
+        place.append(key)
         node, at = node[key], at.child(key, node, None)
-    return node, at
+    return _Peeked(node, at, tuple(place))
 
 
 def _set_nested(d: MergeDict, path: list[str], value: Any, at: MergeAt | None = None) -> None:
