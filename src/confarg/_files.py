@@ -41,6 +41,7 @@ from confarg._dictexpr._expressions import (
     prefix_references,
     relative_references,
 )
+from confarg._import import qualified_name
 from confarg._merge import (
     _SHAPE,
     APPEND_SUFFIX,
@@ -59,6 +60,7 @@ from confarg._merge import (
 )
 from confarg._serialize import _serialize_leaf
 from confarg._types import _StrToken
+from confarg._unwritten import unwritten_key_text, unwritten_text, warn_unwritten
 from confarg.exceptions import ConfargError, FieldPath, InvalidConfigFileError, _spell_field_path, _spelled_where
 
 INCLUDE_KEY = _defaults.INCLUDE_KEY
@@ -935,7 +937,8 @@ class _Format:
     (:func:`_holds`). The two things a format holds beyond them are stated here: *nullable*,
     whether it spells a null, and *also*, a predicate for a value of a type *natives* cannot
     name, such as TOML's local ``time`` (a ``time`` with an offset it does not hold). A key is
-    text in every format (:func:`_written_key`).
+    text in every format (:func:`_written_key`). *comments* says whether it spells a comment,
+    which an object dump's header is written as (:func:`_record_header`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-written-file-holds-what-its-reader-reads-back.md#a-written-file-holds-what-its-reader-reads-back
@@ -946,6 +949,7 @@ class _Format:
     render: Callable[[dict[str, Any]], str]
     nullable: bool = True
     also: Callable[[Any], bool] | None = None
+    comments: bool = True
 
 
 def _holds(value: Any, fmt: _Format) -> bool:
@@ -959,7 +963,7 @@ def _holds(value: Any, fmt: _Format) -> bool:
 
 _TOML = _Format("TOML", TOML_NATIVE_TYPES, _render_toml, nullable=False, also=_is_a_local_time)
 _YAML = _Format("YAML", YAML_NATIVE_TYPES, _render_yaml)
-_JSON = _Format("JSON", JSON_NATIVE_TYPES, _render_json)
+_JSON = _Format("JSON", JSON_NATIVE_TYPES, _render_json, comments=False)
 
 #: The format of each extension ``dump_file()`` writes.
 _FORMATS = {".toml": _TOML, ".yaml": _YAML, ".yml": _YAML, ".json": _JSON}
@@ -971,63 +975,118 @@ def _native_types_of(path: Path) -> tuple[type, ...]:
     return () if fmt is None else fmt.natives
 
 
-def _dump_file(data: dict[str, Any], path: Path) -> None:
+def _dump_file(data: dict[str, Any], path: Path, recorded: type | None = None) -> None:
     """Write the dict *data* to the config file *path*, its format chosen by the extension.
 
-    The whole text is rendered before the file is opened, so a refused dump leaves the file as
-    it was.
+    *recorded* is the class of the object *data* records, None for a configuration. A record is
+    headed by a comment saying what it is, where the format spells one (:func:`_record_header`),
+    and what its format does not hold is written as a placeholder (:func:`_writable`). The whole
+    text is rendered before the file is opened, so a refused dump leaves the file as it was.
 
     Raises:
         InvalidConfigFileError: If the file format is unsupported or the
             required library is not installed.
-        ConfargError: If *data* holds a value or a key the format does not hold
-            (:func:`_writable`).
+        ConfargError: If the configuration *data* holds a value or a key the format does not
+            hold (:func:`_writable`).
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/the-object-dump-writes-state.md#the-file-says-what-it-is
     """
     path = Path(path)
     fmt = _FORMATS.get(path.suffix.lower())
     if fmt is None:
         raise InvalidConfigFileError.unsupported_format(path.suffix.lower())
-    text = fmt.render(_writable(data, fmt, ()))
+    text = fmt.render(_writable(data, fmt, (), record=recorded is not None))
+    if recorded is not None and fmt.comments:
+        text = _record_header(recorded) + text
     with path.open("w", encoding="utf-8", newline="\n") as f:
         f.write(text)
 
 
-def _writable(value: Any, fmt: _Format, path: FieldPath) -> Any:
+def _record_header(recorded: type) -> str:
+    """Return the comment lines heading a file that records an instance of *recorded*.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/the-object-dump-writes-state.md#the-file-says-what-it-is
+    """
+    return (
+        f"# The state of a {qualified_name(recorded)} object, written by confarg.dump_file() for inspection.\n"
+        "# It may not load back, or may load back as other values, without warning.\n"
+        "# confarg.dump_file(confarg.merge(...)) saves a configuration that loads back.\n"
+    )
+
+
+def _writable(value: Any, fmt: _Format, path: FieldPath, *, record: bool = False) -> Any:
     """Return *value* as a file of format *fmt* writes it, a tuple as a list and each key as :func:`_written_key` does.
 
+    *record*, *value* records an object: what *fmt* does not hold is written as a placeholder,
+    with a :class:`ConfargWarning`, rather than refused.
+
     Raises:
-        ConfargError: If a value at or below *path* is one *fmt* does not hold, a key has no
-            text, or two keys of one dict are spelled alike.
+        ConfargError: If not *record*, and a value at or below *path* is one *fmt* does not
+            hold, a key has no text, or two keys of one dict are spelled alike.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-written-file-holds-what-its-reader-reads-back.md#a-written-file-holds-what-its-reader-reads-back
+        docs-dev/architecture/types/serialization.md#what-nothing-can-write-is-a-placeholder
     """
     if isinstance(value, list | tuple):
-        return [_writable(v, fmt, (*path, i)) for i, v in enumerate(value)]
+        return [_writable(v, fmt, (*path, i), record=record) for i, v in enumerate(value)]
     if not isinstance(value, dict):
         if _holds(value, fmt):
             return value
         where = _spelled_where(_spell_field_path(path))
         if value is None:
+            reason = f"{fmt.name} has no null"
             msg = f"Cannot write None at {where} to {fmt.name}, which has no null. A YAML or a JSON file holds it."
         else:
             name = type(value).__name__
-            msg = f"Cannot write the {name} at {where} to {fmt.name}: a {fmt.name} file holds no {name}."
-        raise ConfargError(msg)
+            reason = f"a {fmt.name} file holds no {name}"
+            msg = f"Cannot write the {name} at {where} to {fmt.name}: {reason}."
+        if not record:
+            raise ConfargError(msg)
+        placeholder = unwritten_text("None" if value is None else qualified_name(type(value)))
+        warn_unwritten(f"Value at {where}", placeholder, reason)
+        return placeholder
     written: dict[Any, Any] = {}
     spelled_by: dict[Any, Any] = {}
     for k, v in value.items():
-        key = _written_key(k)
-        where = _spell_field_path(path)
-        if key is None:
-            msg = f"Cannot write the key {k!r} at {_spelled_where(where)} to {fmt.name}:"
+        key = _writable_key(k, spelled_by, fmt, path, record=record)
+        spelled_by[key] = k
+        written[key] = _writable(v, fmt, (*path, str(k)), record=record)
+    return written
+
+
+def _writable_key(key: Any, spelled_by: dict[Any, Any], fmt: _Format, path: FieldPath, *, record: bool) -> str:
+    """Return the text *fmt* writes *key* of the dict at *path* as, *spelled_by* holding the keys written before it.
+
+    *record*, a key with no text, or written as one before it, is written as a placeholder key
+    carrying its ``repr``, with a :class:`ConfargWarning`.
+
+    Raises:
+        ConfargError: If not *record*, and *key* has no text, or one written before it is spelled alike.
+
+    Dev Notes:
+        docs-dev/architecture/types/serialization.md#a-key-written-as-another-is-a-placeholder-key
+    """
+    text = _written_key(key)
+    where = _spell_field_path(path)
+    if text is None:
+        if not record:
+            msg = f"Cannot write the key {key!r} at {_spelled_where(where)} to {fmt.name}:"
             msg += f" no {fmt.name} key reads back as it."
             raise ConfargError(msg)
-        if key in spelled_by:
-            raise ConfargError.keys_written_alike(spelled_by[key], k, key, where, fmt.name)
-        spelled_by[key] = k
-        written[key] = _writable(v, fmt, (*path, str(k)))
-    return written
+        reason = f"a {fmt.name} key is text, and it has none"
+    elif text in spelled_by:
+        first = spelled_by[text]
+        if not record:
+            raise ConfargError.keys_written_alike(first, key, text, where, fmt.name)
+        reason = f"the key {first!r} is written {text!r} too"
+    else:
+        return text
+    placeholder = unwritten_key_text(repr(key))
+    warn_unwritten(f"Key {key!r} at {_spelled_where(where)}", placeholder, reason)
+    return placeholder
 
 
 def _written_key(key: Any) -> str | None:

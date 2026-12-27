@@ -45,9 +45,10 @@ Round-trip fidelity comes from the seam, not from a reverse pass.
 The two dumps write two different things ([design decision](../design-decisions/the-object-dump-writes-state.md#the-object-dump-writes-state)).
 `merge()` keeps `${...}` and every callable spec verbatim and `dump_file(raw_dict, path)` writes them back, so a merged config can be saved as written: how its values are produced.
 `dump(instance)` serializes the constructed object, the values the program ran with: every expression resolved, and every `call:` replaced by what it produced.
+It records them and promises no read-back, so the saved merge, not the object dump, is what loads back ([the object dump is forensic](../design-decisions/the-object-dump-writes-state.md#the-object-dump-is-forensic)).
 No step un-resolves.
 
-Every dict the API returns is a configuration.
+Every dict the API returns is spelled as a configuration, though only `merge()` and `resolve()` promise to load back.
 `merge()`, `resolve()` and `dump()` spell text as resolution reads it, so text that spells `${...}` is written `$${...}`, and every reader reads it back as that text: `build()` and `load()` through resolution, `from_dict()` by reading each escape and refusing a `${...}` it would not resolve ([design decisions](../design-decisions/a-configuration-dict-is-spelled-for-resolution.md#a-configuration-dict-is-spelled-for-resolution)).
 
 The field defaults enter after `merge()`.
@@ -61,4 +62,4 @@ Such an object round-trips at `build()`, not as a dict.
 Re-reading the dump yields the plain scalar, because file values are never re-interpreted ([types](../types/token-model.md#token-model)): the dicts differ, while the built objects are equal.
 Re-coercing on read-back to close that gap was rejected ([design decisions](../design-decisions/dump-round-trips-at-the-built-object.md#dump-round-trips-at-the-built-object)).
 
-`dump()` accepts a dataclass or a plain-class instance, a plain class read by its constructor's parameters; one whose state does not mirror them is refused naming the merged dict, which keeps the arguments as given ([the object dump is forensic](../design-decisions/the-object-dump-writes-state.md#the-object-dump-is-forensic)).
+`dump()` accepts a dataclass or a plain-class instance, a plain class read by its constructor's parameters; a parameter one does not hold is written as a placeholder, and the merged dict keeps the arguments as given ([the object dump is forensic](../design-decisions/the-object-dump-writes-state.md#the-object-dump-is-forensic)).

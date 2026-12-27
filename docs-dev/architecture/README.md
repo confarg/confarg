@@ -165,7 +165,7 @@ confarg/
 | Entry points | `load`, `merge`, `build`, `check`, `resolve`, `from_dict` |
 | Beside the application's parser | `load_known`, `merge_known` |
 | Dump | `dump`, `dump_file`, `JSON_NATIVE_TYPES`, `TOML_NATIVE_TYPES`, `YAML_NATIVE_TYPES` |
-| Types | `KnownOptions`, `ListOp`, `MergeOptions`, `TagPolicy` |
+| Types | `KnownOptions`, `ListOp`, `MergeOptions` |
 | Extension | `register_leaf_type`, `register_scheme`, `unregister_scheme` |
 | Errors | `exceptions` |
 

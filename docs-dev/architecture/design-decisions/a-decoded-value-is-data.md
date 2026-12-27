@@ -36,7 +36,7 @@ JSON Merge Patch (RFC 7396) is the cautionary precedent for an op spelled in ban
   The CLI spells it `--xs+ 9`, and the environment `APP_XS+=9`.
 - A pin, `{"__cast__": "int", "__value__": "5"}`, does not resolve in a decoded value: it is refused with the other reserved keys.
   The scalar casts say the same on the path (`--x.int 5`), and JSON types its own scalars.
-- No file can hold a reserved key as data, so `dump()` refuses to write a configuration that holds one ([reserved keys](../config-files/reserved-keys.md#reserved-file-only-keys)).
+- No file can hold a reserved key as data: a file reads one as its own ([reserved keys](../config-files/reserved-keys.md#reserved-file-only-keys)).
 
 ## Rejected
 

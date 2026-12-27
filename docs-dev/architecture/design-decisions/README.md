@@ -87,7 +87,7 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 | [A call spec yields to data the annotation can hold](call-yields-to-the-data-a-type-holds.md) | `call:` fills any typed field, except where a dict type or a member named `call` holds the key as data |
 | [No constructor runs before every error is found](no-constructor-runs-before-every-error-is-found.md) | `build()` walks once dry, collecting every error and calling nothing, then builds; several errors raise as one `ConfargErrorGroup`, `check()` is the dry pass alone, and a constructor's `TypeError` is a refusal naming its path |
 | [A call's value is read by construction](a-calls-value-is-read-by-construction.md) | as `build()` data is, on a typed field, an `Any` and a Callable: containers rebuilt, a built instance of what a node names taken as it is, a tag or an opener read as configuration written in its place, `${…}` kept as text |
-| [An `Any` node reads every opener](an-any-node-reads-every-opener.md) | `class:`, `classfn:`, `bind:` and `call:` build on an `Any` field at any depth, a bare string stays text; `dump()` writes the spec back when it reads back, untyped with a warning otherwise |
+| [An `Any` node reads every opener](an-any-node-reads-every-opener.md) | `class:`, `classfn:`, `bind:` and `call:` build on an `Any` field at any depth, a bare string stays text; `dump()` writes the spec of what one holds, a placeholder where no spec spells it |
 | [Class names a subclass; call computes](class-names-a-subclass-call-computes.md) | `class:` on a typed field names a subclass of it, and an unrelated class is refused; `call:` computes a value the annotation accepts, so it is no way around the refusal |
 | [Bind yields a partial of its target](bind-yields-a-partial-of-its-target.md) | `bind:` is an opener whose `args` are its target's arguments; `fn` is an ordinary key, and a dict under `bind:` a target spec |
 | [A computation's arguments nest under args](a-computations-arguments-nest-under-args.md) | `bind:` and `call:` hold their arguments under `args`, `class:` and `classfn:` their fields beside them; no opener has an escaped form |
@@ -125,9 +125,8 @@ A decision lands here when a ticket closes and the answer turns out to be "we wi
 
 | Decision | In one line |
 |---|---|
-| [The object dump writes state](the-object-dump-writes-state.md) | the merged dict dumps as written, the built object as the state it holds, forensically: a dataclass its stored fields, a plain class its parameters as held |
+| [The object dump writes state](the-object-dump-writes-state.md) | the merged dict dumps as written, the built object as the state it holds, forensically and with no read-back promise: a dataclass its stored fields, a plain class its parameters as held, a placeholder for what nothing writes |
 | [Dump round-trips at the built object](dump-round-trips-at-the-built-object.md) | not at the merged dict: a file's values are never re-interpreted |
-| [A stolen leaf dumps with its cast](a-stolen-leaf-dumps-with-its-cast.md) | `{__cast__, __value__}` exactly where the bare scalar would be taken back |
 | [Registered leaf types dump through a registered serializer](registered-leaf-serializer.md) | registration is two directions; `str` is only the default for the second |
 | [Dumped files carry raw UTF-8](dumped-files-carry-raw-utf-8.md) | non-ASCII text is written as it stands, escaped in no format |
 | [A written file holds what its reader reads back](a-written-file-holds-what-its-reader-reads-back.md) | `dump_file` refuses, naming the path and before opening the file, a value its format does not hold; a key that is no string is written, in every format, as the text the merge meets it by |

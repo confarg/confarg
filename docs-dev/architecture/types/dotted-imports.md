@@ -74,8 +74,8 @@ A dotted string still imports the module its path names, which is what recognizi
 
 `dotted_name` spells a path; it does not promise one leads back.
 A class or a function defined in a function has `<locals>` in its qualified name, a lambda `<lambda>`, and a module may hold another object under the name.
-So a dump imports the path it is about to write, through `imports_back`, and refuses at `dump()` what would otherwise fail only on read-back: a class tag, a `type[X]` leaf or a `type[X]` key through `_serialize._class_path`, and a callable in `_serialize_callable`, which models auto-binding on top ([callables](../callables.md#a-path-is-written-only-when-it-reads-back)).
-The refusal names where the class was to be written, `at 't'` or `as a key of the dict at 'kind'`, as every other refusal of `dump()` names its position.
+A configuration a writer saves is read back, so `dump_file()` of a dict and the resolved dict `left_form` writes import a class's path before writing it, through `imports_back`, and refuse one that does not import back as the class (`_serialize._class_path`, checked), naming where it was to be written, `at 't'`.
+The object dump records which code a field holds and promises no read-back, so it writes the path unchecked: a class tag, a `type[X]` leaf or key, and a callable ([callables](../callables.md#a-path-is-written-as-the-code-it-names)).
 The comparison is `is`, or `==` for a class method, which is a new bound method on each access.
 Precedent: `pickle`'s `save_global` looks the qualified name up in its module and refuses an object it does not find there as itself ("not the same object as").
 

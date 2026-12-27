@@ -1962,10 +1962,10 @@ class TestABuiltInstanceIsTakenAsItIs:
 
     @pytest.mark.parametrize(("name", "value"), [("z", 2j), ("lock", threading.Lock())], ids=["complex", "lock"])
     def test_an_unsupported_leaf_takes_an_instance_of_its_class(self, name: str, value: Any) -> None:
-        """The one reading such a leaf has; the dump still refuses to write it."""
+        """The one reading such a leaf has; the dump writes a placeholder for it."""
         built = confarg.build(_Instances, {name: value})
         assert getattr(built, name) is value
-        with pytest.raises(confarg.exceptions.ConfargError, match=f"Cannot serialize .* at '{name}'"):
+        with pytest.warns(confarg.exceptions.ConfargWarning, match=f"Value at '{name}' is written as '<unwritten: "):
             confarg.dump(built)
 
     def test_an_unsupported_leaf_still_reads_no_other_value(self) -> None:
@@ -2159,8 +2159,8 @@ class TestAStructMatchReadsAValueAsItsFieldTypesUnion:
             _StructsToldApartByValue(shade_str=_XStr(x="foo")),
         ],
     )
-    def test_the_dump_writes_no_class_key_the_value_tells_apart(self, built: _StructsToldApartByValue) -> None:
-        """The dump asks the same match, so a variant the value picks is written bare and reads back."""
+    def test_the_dump_writes_the_class_key_and_reads_back(self, built: _StructsToldApartByValue) -> None:
+        """A union's struct variant is written with its class key, which reads back as the variant."""
         dumped = confarg.dump(built)
-        assert all("class" not in v for v in dumped.values() if isinstance(v, dict))
+        assert all("class" in v for v in dumped.values() if isinstance(v, dict))
         assert confarg.build(_StructsToldApartByValue, dumped) == built

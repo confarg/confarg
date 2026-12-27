@@ -23,7 +23,7 @@ import tomli_w
 import confarg
 from confarg import _parse_cli
 from confarg._depth import MAX_DEPTH, overflow
-from confarg.exceptions import ConfargError, InvalidConfigFileError
+from confarg.exceptions import ConfargError, ConfargWarning, InvalidConfigFileError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -366,13 +366,15 @@ class TestCycles:
             confarg.build(Config, {"items": {"call": f"{__name__}.list_holding_itself"}})
         assert "'items[0]' holds 'items'" in str(info.value)
 
-    def test_an_instance_that_holds_itself_is_not_dumped(self) -> None:
-        """The serializer tracks the instances it is serializing."""
+    def test_an_instance_that_holds_itself_is_cut(self) -> None:
+        """The serializer tracks the instances it is serializing, and writes a placeholder where one holds itself."""
         node = Node()
         node.child = node
-        with pytest.raises(ConfargError, match="contains itself") as info:
-            confarg.dump(Pair(left=node))
-        assert "'left.child' holds 'left'" in str(info.value)
+        with pytest.warns(ConfargWarning) as record:
+            dumped = confarg.dump(Pair(left=node))
+        assert dumped["left"]["child"] == f"<unwritten: {__name__}.Node>"
+        said = f"Value at 'left.child' is written as '<unwritten: {__name__}.Node>'"
+        assert [str(w.message) for w in record] == [f"{said}: it is 'left', a value that contains itself."]
 
     def test_a_dict_that_holds_itself_is_not_dumped(self, tmp_path: Path) -> None:
         """A dict ``dump_file()`` writes is counted whole."""
@@ -394,18 +396,17 @@ class TestDump:
         """A leaf 64 levels down is written."""
         assert confarg.dump(Config(d=chain(AT)))["d"] == chain(AT)
 
-    def test_an_instance_past_the_bound_is_not_dumped(self) -> None:
-        """An ``Any`` field's dict 65 levels down is refused naming the dump."""
-        with pytest.raises(ConfargError, match=TOO_DEEP) as info:
+    def test_an_instance_past_the_bound_is_cut(self) -> None:
+        """An ``Any`` field's dict 65 levels down is a placeholder."""
+        with pytest.warns(ConfargWarning, match=TOO_DEEP):
             confarg.dump(Config(d=chain(PAST)))
-        assert "Cannot dump Config" in str(info.value)
 
-    def test_a_typed_chain_past_the_bound_is_not_dumped(self) -> None:
+    def test_a_typed_chain_past_the_bound_is_cut(self) -> None:
         """A struct chain is counted by the serializer's own descent."""
         node = Node()
         for _ in range(MAX_DEPTH):
             node = Node(child=node)
-        with pytest.raises(ConfargError, match=TOO_DEEP):
+        with pytest.warns(ConfargWarning, match=TOO_DEEP):
             confarg.dump(node)
 
     def test_a_dict_past_the_bound_is_not_written(self, tmp_path: Path) -> None:

@@ -29,7 +29,7 @@ class C:
 | `--d 1` | the same refusal; `str` does not take the value instead |
 | `--d a` | the same refusal |
 
-The refusal is lazy, as an unsupported leaf's is: a field no value reaches keeps its default, and `dump()` refuses to write a value typed by it.
+The refusal is lazy, as an unsupported leaf's is: a field no value reaches keeps its default, and `dump()` writes a value typed by it as the value it is, or a placeholder where no file holds it.
 Registration offers the members confarg reads as the flag's choices, and none for a `Literal` construction refuses, so the framework hands the value to confarg rather than refusing it with members no value reads as.
 
 ## A forbidden member makes the annotation invalid

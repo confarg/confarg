@@ -22,7 +22,7 @@ from confarg._listops import ListOp
 from confarg._sources import register_scheme as _register_scheme
 from confarg._sources import unregister_scheme as _unregister_scheme
 from confarg._typedload._coerce import _LEAF_COERCIONS, _LEAF_SERIALIZERS, _registration_refusal
-from confarg._types import TagPolicy, _spell_type
+from confarg._types import _spell_type
 
 
 def register_leaf_type(
@@ -169,7 +169,6 @@ __all__ = [  # noqa: RUF022
     "KnownOptions",
     "ListOp",
     "MergeOptions",
-    "TagPolicy",
     # Leaf-type extension
     "register_leaf_type",
     # Config-source extension

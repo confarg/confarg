@@ -8,9 +8,8 @@ The refusal is what makes the keys mean the same thing wherever they reach the m
 Anything that must work in every channel (such as the locals namespace) therefore avoids the dunder form.
 A field named like a reserved key cannot be set, which [real field wins](../design-decisions/real-field-wins.md) does not rescue: a file reads the key as its own ([design decisions](../design-decisions/merge-ops-are-markers-no-channel-types.md#merge-ops-are-markers-no-channel-types)).
 
-`dump()` refuses a dict key named like one, at any depth, naming its path (`_serialize._data_key`), and so does `dump_file` of an instance, which goes through it: a file would read the key back as its own, the op or the include, rather than as data.
-A raw dict passed to `dump_file` is a document, so it is never refused: its `__append__` is the op and its `xs+` a key, as a file reads them.
-Precedent: `tomli_w` refuses a value TOML cannot represent rather than writing an approximation of it.
+`dump()` writes a dict key named like one as the dict holds it, at any depth, and so does `dump_file` of an instance: a file reads the key back as its own, the op or the include, which the forensic dump does not ask ([the object dump is forensic](../design-decisions/the-object-dump-writes-state.md#the-object-dump-is-forensic)).
+A raw dict passed to `dump_file` is a document: its `__append__` is the op and its `xs+` a key, as a file reads them.
 
 ## Why a root value sits under `__root__`
 

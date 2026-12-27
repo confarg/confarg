@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 from confarg import _defaults
 from confarg._conformance import call_conforms, class_satisfies
 from confarg._depth import MAX_DEPTH, Copies, refuse_overflow
-from confarg._import import _import_dotted, dotted_name, has_dotted_name, imports_back
+from confarg._import import _import_dotted, dotted_name, has_dotted_name, qualified_name
 from confarg._typedload._phase import (
     ConstructorFailed,
     Phase,
@@ -51,6 +51,7 @@ from confarg._types import (
     _src_type,
     _variadic_member_type,
 )
+from confarg._unwritten import spec_beside_fields, unwritten_key_text, warn_unwritten
 from confarg.exceptions import (
     ConfargError,
     FieldPath,
@@ -125,24 +126,6 @@ def _instance_method_owner(path_str: str) -> type | None:
         return None
     attr = inspect.getattr_static(owner, name, None)
     return owner if isinstance(attr, types.FunctionType) else None
-
-
-def _reads_back_from(path_str: str, value: Any) -> bool:
-    """Check that the dotted *path_str*, read as a callable spec, yields *value* again.
-
-    Imports the path rather than resolving it, so nothing is built: an instance method
-    (:func:`_instance_method_owner`) reads back bound to a new owner, so *value* must be that
-    method's function bound to an instance of exactly that owner. What the owner holds is not
-    checked: :func:`_serialize_callable` writes it beside the path. Anything else reads back as
-    what the path imports (:func:`imports_back`).
-
-    Dev Notes:
-        docs-dev/architecture/callables.md#a-path-is-written-only-when-it-reads-back
-    """
-    owner = _instance_method_owner(path_str)
-    if owner is None:
-        return imports_back(path_str, value)
-    return inspect.ismethod(value) and type(value.__self__) is owner and imports_back(path_str, value.__func__)
 
 
 def _target_signature(path_str: str) -> inspect.Signature:
@@ -577,28 +560,6 @@ OPENERS: Final = (_defaults.BIND_KEY, _defaults.CLASS_KEY, _defaults.CALL_KEY, _
 OBJECT_OPENERS: Final = (_defaults.CLASS_KEY, _defaults.CLASSFN_KEY)
 
 
-def refuse_a_field_spelling_an_object_opener(fields: Mapping[str, Any], cls: type, whose: str, opener: str) -> None:
-    """Refuse the *fields* of *cls* written beside the object *opener* when one is spelled like an object opener.
-
-    The class key and ``classfn`` each take every other key as a field, so a field spelled like
-    either reads back as a second opener, which no spec holds beside its own. *whose* says
-    whose class *cls* is, in the reason: a callable's, an owner's, or what an ``Any`` holds.
-
-    Raises:
-        ConfargError: If a field is spelled like an object opener.
-
-    Dev Notes:
-        docs-dev/architecture/callables.md#an-openers-word-is-never-an-argument
-    """
-    spelled = next((k for k in OBJECT_OPENERS if k in fields), None)
-    if spelled is not None:
-        reason = (
-            f"{whose} class, {cls.__qualname__}, has a field named {spelled!r},"
-            f" which a '{opener}:' spec cannot hold beside its opener"
-        )
-        raise ConfargError(reason)
-
-
 def names_an_opener(name: str) -> bool:
     """Return whether *name* is an opener key (:data:`OPENERS`).
 
@@ -1026,189 +987,152 @@ class _SpecWriter:
     """Return the fields an owner or an instance holds, written as a struct's are, at a position."""
     argument: Callable[[Any, Any, FieldPath], Any]
     """Return an argument written as a value of a type is, at a position."""
+    unwritten: Callable[[FieldPath, str, str], str]
+    """Return the placeholder naming what is held at a position, warning of the reason given."""
+    strict: bool = False
+    """Whether what nothing can write is refused rather than written as a placeholder."""
 
 
 def _serialize_callable(value: Any, path: FieldPath, writer: _SpecWriter) -> str | dict:
-    """Serialize a callable value at *path* back to its config representation.
+    """Serialize a callable value at *path* as the spec of what it holds.
 
     Partial with pre-bound arguments → {bind: <its target, serialized>, args: {k: v}}, its
     positional arguments named by the parameters they fill (:func:`_partial_arguments`), each
     written as the type construction reads it as (:func:`argument_types`).
     Bare partial (a class used factory-like, no arguments) → "module.qualname" string.
     Plain callable → its dotted path (:func:`dotted_name`), a C type's method's through its
-    class, when that path reads back as it (:func:`_reads_back_from`); a closure, a lambda or a
-    shadowed name is refused.
-    Instance method → that path, beside its owner's fields when the owner has any
-    (:func:`_bound_method_spec`).
-    Callable instance → a spec the class key opens beside the fields it holds (:func:`_object_spec`).
-    *writer* writes the fields of an owner or an instance, and the arguments.
+    class, whether it imports back or not: a closure is written by the path of the function that
+    made it. Method bound to an instance → that path, beside its owner's fields when the owner
+    has any (:func:`_bound_method_spec`). Callable instance → a spec the class key opens beside the
+    fields it holds (:func:`_object_spec`). A callable with no dotted path is a placeholder.
+    *writer* writes the fields of an owner or an instance, the arguments and the placeholders.
 
     Dev Notes:
-        docs-dev/architecture/callables.md#round-trip
+        docs-dev/architecture/callables.md#an-object-dumps-the-state-it-holds
     """
     if isinstance(value, functools.partial):
-        arguments = _partial_arguments(value)
-        if not arguments:
+        named, unnamed = _partial_arguments(value)
+        if not named and not unnamed:
             return _serialize_callable(value.func, path, writer)
         types = argument_types(value.func)
         args_path = (*path, _defaults.ARGS_KEY)
+        args: dict[str, Any] = {
+            name: writer.argument(types.get(name, Any), argument, (*args_path, name))
+            for name, argument in named.items()
+        }
+        if unnamed:
+            reason = "no parameter of its target names them, so 'args' cannot hold them by name"
+            key = _unwritten_arguments_key(args_path, reason, strict=writer.strict)
+            args[key] = [writer.argument(Any, argument, (*args_path, key, i)) for i, argument in enumerate(unnamed)]
         return {
             _defaults.BIND_KEY: _serialize_callable(value.func, (*path, _defaults.BIND_KEY), writer),
-            _defaults.ARGS_KEY: {
-                name: writer.argument(types.get(name, Any), argument, (*args_path, name))
-                for name, argument in arguments.items()
-            },
+            _defaults.ARGS_KEY: args,
         }
 
-    def owner_fields(owner: Any) -> dict[str, Any]:
-        return writer.fields(owner, path)
-
     if not getattr(value, "__qualname__", None):
-        return _instance_spec(value, owner_fields)
-
-    if has_dotted_name(value):
-        path_str = dotted_name(value)
-        if _reads_back_from(path_str, value):
-            if _instance_method_owner(path_str) is None:
-                return path_str
-            return _bound_method_spec(path_str, value, owner_fields)
-        reason = (
-            f"{path_str!r} does not read back as this callable, as for a closure, a lambda, or a function"
-            " its module no longer holds under that name"
-        )
-        raise ConfargError.callable_not_spelled(value, reason)
-
-    raise ConfargError.callable_not_spelled(value, "it has no dotted path")
+        return _object_spec(_defaults.CLASS_KEY, dotted_name(type(value)), value, value, path=path, writer=writer)
+    if not has_dotted_name(value):
+        return writer.unwritten(path, qualified_name(type(value)), "it has no dotted path")
+    path_str = dotted_name(value)
+    if inspect.ismethod(value) and not isinstance(value.__self__, type):
+        return _bound_method_spec(path_str, value, path, writer)
+    return path_str
 
 
-def _partial_arguments(value: functools.partial) -> dict[str, Any]:
-    """Return every argument the partial *value* holds, keyed by the member it fills.
-
-    The inverse of :func:`_split_arguments`, so the partial reads back: the positional
-    arguments are named by the parameters they fill, those past them gathered under ``*args``
-    (:func:`_named_partial_args`); a keyword a parameter takes is its own name, any other is
-    gathered under ``**kwargs``. A target whose signature cannot be read keeps its keywords as
-    they are.
+def _unwritten_arguments_key(path: FieldPath, reason: str, *, strict: bool) -> str:
+    """Return the placeholder key the positional arguments no parameter names are written under at *path*.
 
     Raises:
-        ConfargError: If :func:`_named_partial_args` refuses a positional argument, or a keyword
-            names no parameter of the target, which takes no ``**kwargs``: construction would
-            refuse it on read-back.
+        ConfargError: If *strict*.
+    """
+    where = _spelled_where(path)
+    if strict:
+        msg = f"Cannot write the positional arguments at {where}: {reason}."
+        raise ConfargError(msg)
+    key = unwritten_key_text("positional")
+    warn_unwritten(f"Positional arguments at {where}", key, reason, "are written under")
+    return key
+
+
+def _partial_arguments(value: functools.partial) -> tuple[dict[str, Any], list[Any]]:
+    """Return every argument the partial *value* holds: those keyed by the member they fill, and those no member names.
+
+    The inverse of :func:`_split_arguments`: the positional arguments are named by the
+    parameters they fill, those past them gathered under ``*args`` (:func:`_named_partial_args`);
+    a keyword a parameter takes is its own name, one gathered under ``**kwargs`` is kept there,
+    and any other keeps its own name. A positional argument is unnamed when the target's
+    signature cannot be read, or when it fills no parameter of a target that takes no ``*args``.
 
     Dev Notes:
-        docs-dev/architecture/callables.md#round-trip
+        docs-dev/architecture/callables.md#an-argument-no-parameter-names-is-written-under-a-placeholder-key
     """
     try:
         shape = _CallShape.of(inspect.signature(value.func).parameters.values())
     except (ValueError, TypeError):
-        return {**_named_partial_args(value, None), **value.keywords}
-    out = _named_partial_args(value, shape)
+        return dict(value.keywords), list(value.args)
+    named, unnamed = _named_partial_args(value, shape)
     extra = {k: v for k, v in value.keywords.items() if k not in shape.by_keyword}
-    if extra and shape.var.keyword is None:
-        target = getattr(value.func, "__qualname__", None) or type(value.func).__qualname__
-        reason = f"it binds {', '.join(map(repr, sorted(extra)))}, which {target} takes no parameter for"
-        raise ConfargError.callable_not_spelled(value, reason)
-    out.update((k, v) for k, v in value.keywords.items() if k in shape.by_keyword)
-    if extra:
-        out[str(shape.var.keyword)] = extra
-    return out
+    named.update((k, v) for k, v in value.keywords.items() if k in shape.by_keyword or shape.var.keyword is None)
+    if extra and shape.var.keyword is not None:
+        named[str(shape.var.keyword)] = extra
+    return named, unnamed
 
 
-def _named_partial_args(value: functools.partial, shape: _CallShape | None) -> dict[str, Any]:
-    """Return the positional arguments of the partial *value*, keyed by the members they fill.
+def _named_partial_args(value: functools.partial, shape: _CallShape) -> tuple[dict[str, Any], list[Any]]:
+    """Return the positional arguments of the partial *value*, keyed by the members they fill, and those none fills.
 
     ``args`` holds a target's arguments by name, and a ``bind:`` passes them back by position
-    (:func:`_split_arguments`), so naming them is what lets the partial read back. *shape* is
-    the target's, None when its signature cannot be read; those past its positional parameters
-    are its ``*args`` member, a list.
-
-    Raises:
-        ConfargError: If the target's signature cannot be read, or if an argument fills no
-            parameter, the target taking no ``*args``.
+    (:func:`_split_arguments`). Those past the target's positional parameters are its ``*args``
+    member, a list, or unnamed when it takes no ``*args``.
 
     Dev Notes:
         docs-dev/architecture/callables.md#round-trip
     """
-    if not value.args:
-        return {}
-    if shape is None:
-        reason = "it holds positional arguments, and the signature of its target, which would name them, cannot be read"
-        raise ConfargError.callable_not_spelled(value, reason)
     names = shape.positional.names
     out: dict[str, Any] = dict(zip(names, value.args, strict=False))
-    spilled = value.args[len(names) :]
+    spilled = list(value.args[len(names) :])
     if not spilled:
-        return out
+        return out, []
     if shape.var.positional is None:
-        reason = (
-            f"it holds {len(value.args)} positional arguments, and its target names {len(names)}"
-            " parameters to hold them and no *args: 'args' takes arguments by name"
-        )
-        raise ConfargError.callable_not_spelled(value, reason)
-    out[shape.var.positional] = list(spilled)
-    return out
+        return out, spilled
+    out[shape.var.positional] = spilled
+    return out, []
 
 
-def _instance_spec(instance: Any, owner_fields: Callable[[Any], dict[str, Any]]) -> dict:
-    """Return the spec the class key opens that builds a callable instance with the state it holds.
-
-    Raises:
-        ConfargError: If the instance's class does not import back from its dotted path, or if
-            :func:`_object_spec` refuses it.
-
-    Dev Notes:
-        docs-dev/architecture/callables.md#an-object-dumps-the-state-it-holds
-    """
-    cls = type(instance)
-    path_str = dotted_name(cls)
-    if not imports_back(path_str, cls):
-        reason = (
-            f"it has no dotted path of its own, and {path_str!r}, the path of its class, does not import back"
-            " as that class, as for a class defined in a function"
-        )
-        raise ConfargError.callable_not_spelled(instance, reason)
-    return _object_spec(_defaults.CLASS_KEY, path_str, instance, instance, owner_fields)
-
-
-def _bound_method_spec(path_str: str, method: Any, owner_fields: Callable[[Any], dict[str, Any]]) -> str | dict:
+def _bound_method_spec(path_str: str, method: Any, path: FieldPath, writer: _SpecWriter) -> str | dict:
     """Return the spec that builds the owner *method* is bound to with the state it holds, and binds *method* to it.
 
-    *path_str* names *method* as an instance method, and reads back bound to an owner built
-    with no arguments. An owner whose constructor takes none holds nothing that one lacks, so
-    the path is the spec. Any other owner dumps as a ``classfn:`` spec beside its fields
-    (:func:`_object_spec`).
+    *path_str* names *method* as an instance method. An owner whose constructor takes no
+    arguments holds nothing a no-argument build lacks, so the path is the spec. Any other owner
+    dumps as a ``classfn:`` spec beside its fields (:func:`_object_spec`).
 
     Dev Notes:
         docs-dev/architecture/callables.md#an-object-dumps-the-state-it-holds
     """
-    spec = _object_spec(_defaults.CLASSFN_KEY, path_str, method.__self__, method, owner_fields)
-    return path_str if spec.keys() == {_defaults.CLASSFN_KEY} else spec
+    spec = _object_spec(_defaults.CLASSFN_KEY, path_str, method.__self__, method, path=path, writer=writer)
+    return path_str if isinstance(spec, dict) and spec.keys() == {_defaults.CLASSFN_KEY} else spec
 
 
-def _object_spec(
+def _object_spec(  # noqa: PLR0913  # the opener, its path, what it builds, the callable, its position and the writer
     opener: str,
     path_str: str,
     obj: Any,
     value: Any,
-    owner_fields: Callable[[Any], dict[str, Any]],
-) -> dict:
-    """Return the *opener* spec naming *path_str* that builds *obj* with the state it holds.
+    *,
+    path: FieldPath,
+    writer: _SpecWriter,
+) -> str | dict:
+    """Return the *opener* spec naming *path_str* that builds *obj* with the state it holds, or a placeholder.
 
     *obj* is an instance the class key names or a ``classfn:`` owner, and *value* the callable
-    being dumped, which messages name. An object whose constructor takes no argument holds
-    nothing a no-argument build lacks, so the opener stands alone. Any other is a struct, read
-    through *owner_fields* as a struct field is.
-
-    Raises:
-        ConfargError: If the constructor takes arguments and the class is no struct, or if the
-            object has a field spelled like an object opener, the class key or ``classfn``,
-            which no object spec can hold beside its own.
+    being dumped. An object whose constructor takes no argument holds nothing a no-argument build
+    lacks, so the opener stands alone. Any other is a struct, read through *writer* as a struct
+    field is; one that is no struct has no fields to write, and is a placeholder.
 
     Dev Notes:
         docs-dev/architecture/callables.md#an-object-dumps-the-state-it-holds
     """
     cls = type(obj)
-    whose = "its" if obj is value else "its owner's"
     try:
         takes_arguments = bool(inspect.signature(cls).parameters)
     except (ValueError, TypeError):
@@ -1216,14 +1140,8 @@ def _object_spec(
     if not takes_arguments:
         return {opener: path_str}
     if not _is_struct(cls):
-        reason = (
-            f"{whose} class, {cls.__qualname__}, takes constructor arguments, and has no fields a"
-            f" '{opener}:' spec could set"
-        )
-        raise ConfargError.callable_not_spelled(value, reason)
-    fields = owner_fields(obj)
-    try:
-        refuse_a_field_spelling_an_object_opener(fields, cls, whose, opener)
-    except ConfargError as e:
-        raise ConfargError.callable_not_spelled(value, str(e)) from None
-    return {opener: path_str, **fields}
+        whose = "its" if obj is value else "its owner's"
+        reason = f"{whose} class, {cls.__qualname__}, takes constructor arguments"
+        reason += f", and has no fields a '{opener}:' spec could set"
+        return writer.unwritten(path, qualified_name(type(value)), reason)
+    return spec_beside_fields(opener, path_str, writer.fields(obj, path), path, strict=writer.strict)

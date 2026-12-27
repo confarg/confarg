@@ -820,7 +820,7 @@ def _is_coercible_leaf(tp: Any) -> bool:
     ``dump()`` refuses to write a value typed by one, since it would not read back.
 
     Dev Notes:
-        docs-dev/architecture/types/serialization.md#an-unsupported-leaf-is-refused-both-ways
+        docs-dev/architecture/types/serialization.md#what-nothing-can-write-is-a-placeholder
     """
     return (
         tp is Any

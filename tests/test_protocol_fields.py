@@ -319,10 +319,10 @@ class TestTypeReference:
             dumped = confarg.dump(_Cfg(t=_Structural))
         assert confarg.build(_Cfg, dumped).t is _Structural
 
-    def test_the_dump_of_a_class_that_does_not_conform_warns(self) -> None:
-        """A class the read-back would refuse is written as foreign, with its warning."""
-        with pytest.warns(ConfargWarning, match="will not read back"):
-            confarg.dump(_Cfg(t=_BadSig))  # ty: ignore[invalid-argument-type]  # the wrong class under test
+    def test_the_dump_of_a_class_that_does_not_conform_is_written_as_foreign(self) -> None:
+        """A class the read-back would refuse is written as an ``Any`` node holds it."""
+        dumped = confarg.dump(_Cfg(t=_BadSig))  # ty: ignore[invalid-argument-type]  # the wrong class under test
+        assert dumped["t"] == {"bind": f"{__name__}._BadSig"}
 
 
 class TestFactory:
@@ -352,15 +352,14 @@ class TestDump:
         assert dumped["g"] == {"class": f"{M}._Structural", "name": "x"}
         assert confarg.build(_Cfg, dumped).g == cfg.g
 
-    def test_a_value_that_does_not_implement_it_warns(self) -> None:
-        """A value of a class that does not conform is written as foreign, with its warning."""
-        with pytest.warns(ConfargWarning, match="will not read back"):
-            confarg.dump(_Cfg(g=_BadSig()))  # ty: ignore[invalid-argument-type]  # the dump of an ill-typed value is the case
+    def test_a_value_that_does_not_implement_it_is_written_as_foreign(self) -> None:
+        """A value of a class that does not conform is written as an ``Any`` node holds it."""
+        dumped = confarg.dump(_Cfg(g=_BadSig()))  # ty: ignore[invalid-argument-type]  # the dump of an ill-typed value is the case
+        assert dumped["g"] == {"class": f"{__name__}._BadSig"}
 
-    def test_a_conforming_value_that_is_no_struct_warns(self) -> None:
-        """A str implementing _HasUpper dumps as an Any node writes it, warning that it will not read back."""
-        with pytest.warns(ConfargWarning, match="will not read back"):
-            confarg.dump(_Cfg(up="text"))
+    def test_a_conforming_value_that_is_no_struct_is_written_as_an_any_node_holds_it(self) -> None:
+        """A str implementing _HasUpper is written as the text it is."""
+        assert confarg.dump(_Cfg(up="text"))["up"] == "text"
 
 
 class TestNonStructImplementer:

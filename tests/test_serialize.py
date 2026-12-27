@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import _thread  # noqa: TC003  # get_type_hints reads _StateLock's annotation at runtime
 import array
+import dataclasses
 import datetime
 import enum
 import json
@@ -29,10 +30,11 @@ from uuid import UUID
 import pytest
 
 import confarg
+from confarg._import import qualified_name
 from confarg._serialize import _serialize_leaf, _serialize_untyped
 from confarg._typedload._construct import construct
-from confarg._types import TagPolicy, _StrToken, _UnionSeqToken
-from confarg.exceptions import ConfargError, ConfargWarning
+from confarg._types import _StrToken, _UnionSeqToken
+from confarg.exceptions import ConfargWarning
 from tests._generics import Box
 from tests.conftest import (
     AppConfig,
@@ -293,142 +295,86 @@ class TestDumpOptional:
 
 
 # ---------------------------------------------------------------------------
-# Union tag_policy="always"
+# Union struct variants carry their class key
 # ---------------------------------------------------------------------------
 
 
-class TestDumpUnionTagAlways:
-    """Union serialization with tag_policy='always'."""
+class TestDumpUnionTag:
+    """A struct variant of a union with another variant than None carries its class key (FEAT-77)."""
 
-    def test_tag_always_present_on_dc_union(self) -> None:
-        """Dataclass union values always get a class tag."""
-        obj = WithUnionAmbiguous(shape=CircleShape(x=1, y=2, radius=5))
-        result = confarg.dump(obj, tag_policy="always")
-        assert result["shape"]["class"] == "tests.conftest.CircleShape"
+    @pytest.mark.parametrize(
+        ("target", "value", "cls"),
+        [
+            pytest.param(WithUnionAmbiguous, CircleShape(x=1, y=2, radius=5), "CircleShape", id="ambiguous"),
+            pytest.param(WithUnionAmbiguous, SquareShape(x=0, y=0, radius=3), "SquareShape", id="ambiguous-other"),
+            pytest.param(
+                WithUnionDisjointDefaults,
+                PgConfig(host="h", port=5432, sslmode="require"),
+                "PgConfig",
+                id="disjoint",
+            ),
+            pytest.param(
+                WithUnionDisjointDefaults,
+                RedisConfig(host="h", port=6379, db=1),
+                "RedisConfig",
+                id="disjoint-other",
+            ),
+            pytest.param(WithUnionOverlap, ServerTcp(host="h", port=5432), "ServerTcp", id="overlap"),
+            pytest.param(
+                WithUnionAmbiguousThree,
+                RectangleShape(x=0, y=0, width=10, height=20),
+                "RectangleShape",
+                id="three-way-unique",
+            ),
+        ],
+    )
+    def test_every_struct_variant_is_tagged(self, target: Any, value: Any, cls: str) -> None:
+        """The class key names the variant, whether or not its fields alone tell it apart."""
+        (field_name,) = (f.name for f in dataclasses.fields(target))
+        assert confarg.dump(target(**{field_name: value}))[field_name]["class"] == f"tests.conftest.{cls}"
 
-    def test_tag_always_square(self) -> None:
-        """A SquareShape value always gets a class tag."""
-        obj = WithUnionAmbiguous(shape=SquareShape(x=0, y=0, radius=3))
-        result = confarg.dump(obj, tag_policy="always")
-        assert result["shape"]["class"] == "tests.conftest.SquareShape"
+    def test_a_struct_beside_a_variant_that_demands_its_tag_is_tagged(self) -> None:
+        """An empty variant beside a base with subclasses is tagged as any struct variant is."""
+        WithBaseOrEmpty = make_target("item", Union[_SubBase, Empty], default_factory=Empty)
+        assert confarg.dump(WithBaseOrEmpty(item=Empty())) == {"item": {"class": "tests.conftest.Empty"}}
 
-    def test_tag_always_not_on_leaf_union(self) -> None:
+    def test_a_struct_alone_beside_none_is_written_as_its_field_is(self) -> None:
+        """``X | None`` writes an ``X`` as a field typed ``X`` writes it: no class key its type already names."""
+        WithOptional = make_target("shape", Optional[CircleShape], default=None)
+        assert confarg.dump(WithOptional(shape=CircleShape(x=1, y=2, radius=5))) == {
+            "shape": {"x": 1, "y": 2, "radius": 5},
+        }
+
+    def test_a_leaf_union_holds_no_tag(self) -> None:
         """Leaf union values do not get a class tag."""
         WithUnionThree = make_target("value", Union[int, float, str], default=0)
-        obj = WithUnionThree(value=42)
-        result = confarg.dump(obj, tag_policy="always")
-        assert result["value"] == 42
-        assert not isinstance(result["value"], dict)
+        assert confarg.dump(WithUnionThree(value=42)) == {"value": 42}
 
 
 # ---------------------------------------------------------------------------
-# Union tag_policy="auto"
+# Union leaf variants are written bare
 # ---------------------------------------------------------------------------
 
 
-class TestDumpUnionTagAuto:
-    """Union serialization with tag_policy='auto' (default)."""
+class TestDumpUnionLeafVariant:
+    """A union's leaf variant is written bare, even where a reload reads the text as another variant (FEAT-77)."""
 
-    def test_ambiguous_gets_tag(self) -> None:
-        """CircleShape/SquareShape are structurally identical -> tag needed."""
-        obj = WithUnionAmbiguous(shape=CircleShape(x=1, y=2, radius=5))
-        result = confarg.dump(obj)
-        assert result["shape"]["class"] == "tests.conftest.CircleShape"
-
-    def test_ambiguous_square_gets_tag(self) -> None:
-        """An ambiguous SquareShape gets a class tag under auto policy."""
-        obj = WithUnionAmbiguous(shape=SquareShape(x=0, y=0, radius=3))
-        result = confarg.dump(obj)
-        assert result["shape"]["class"] == "tests.conftest.SquareShape"
-
-    def test_unambiguous_no_tag(self) -> None:
-        """PgConfig/RedisConfig have disjoint fields -> no tag needed."""
-        obj = WithUnionDisjointDefaults(backend=PgConfig(host="h", port=5432, sslmode="require"))
-        result = confarg.dump(obj)
-        assert "class" not in result["backend"]
-        assert result["backend"]["sslmode"] == "require"
-
-    def test_unambiguous_redis_no_tag(self) -> None:
-        """An unambiguous RedisConfig value gets no class tag."""
-        obj = WithUnionDisjointDefaults(backend=RedisConfig(host="h", port=6379, db=1))
-        result = confarg.dump(obj)
-        assert "class" not in result["backend"]
-        assert result["backend"]["db"] == 1
-
-    def test_overlapping_native_int_no_tag(self) -> None:
-        """ServerTcp has int port -> native int disambiguates, no tag needed."""
-        obj = WithUnionOverlap(server=ServerTcp(host="h", port=5432))
-        result = confarg.dump(obj)
-        assert "class" not in result["server"]
-
-    def test_leaf_union_no_tag(self) -> None:
-        """Leaf unions never get a tag."""
-        WithUnionIntFloat = make_target("value", Union[int, float], default=0)
-        obj = WithUnionIntFloat(value=math.pi)
-        result = confarg.dump(obj)
-        assert result["value"] == math.pi
-
-    def test_three_way_rectangle_no_tag(self) -> None:
-        """RectangleShape is structurally unique in the three-way union -> no tag."""
-        obj = WithUnionAmbiguousThree(shape=RectangleShape(x=0, y=0, width=10, height=20))
-        result = confarg.dump(obj)
-        assert "class" not in result["shape"]
-
-    def test_three_way_circle_gets_tag(self) -> None:
-        """CircleShape is ambiguous with SquareShape in three-way -> tag needed."""
-        obj = WithUnionAmbiguousThree(shape=CircleShape(x=1, y=2, radius=5))
-        result = confarg.dump(obj)
-        assert result["shape"]["class"] == "tests.conftest.CircleShape"
-
-    def test_a_variant_that_demands_its_tag_leaves_the_other_untagged(self) -> None:
-        """``{}`` is no value of a base with subclasses, so the empty variant beside it needs no tag (BUG-295)."""
-        WithBaseOrEmpty = make_target("item", Union[_SubBase, Empty], default_factory=Empty)
-        obj = WithBaseOrEmpty(item=Empty())
-        result = confarg.dump(obj)
-        assert result == {"item": {}}
-        assert confarg.from_dict(WithBaseOrEmpty, result) == obj
-
-
-# ---------------------------------------------------------------------------
-# Leaf variants a sibling would steal back
-# ---------------------------------------------------------------------------
-
-
-class TestDumpStolenLeaf:
-    """A leaf value another union variant would steal back dumps with its ``__cast__``."""
-
-    def test_enum_variant_would_steal_the_string(self) -> None:
-        """A str beside an Enum that accepts it dumps cast, so it reads back as a str."""
-        WithColorOrStr = make_target("value", Union[Color, str], default="red")
-        obj = WithColorOrStr(value="red")
-        result = confarg.dump(obj)
-        assert result["value"] == {"__cast__": "str", "__value__": "red"}
-        assert confarg.build(WithColorOrStr, result) == obj
-
-    def test_registered_leaf_variant_would_steal_the_string(self) -> None:
-        """A str beside a Path variant dumps cast: Path would take the bare scalar."""
-        WithPathOrStr = make_target("value", Union[Path, str], default="")
-        obj = WithPathOrStr(value="subdir")
-        result = confarg.dump(obj)
-        assert result["value"] == {"__cast__": "str", "__value__": "subdir"}
-        assert confarg.build(WithPathOrStr, result) == obj
-
-    def test_enum_variant_would_steal_the_int(self) -> None:
-        """An int beside an IntEnum that accepts it dumps cast."""
-        WithIntColorOrInt = make_target("value", Union[IntColor, int], default=0)
-        obj = WithIntColorOrInt(value=1)
-        result = confarg.dump(obj)
-        assert result["value"] == {"__cast__": "int", "__value__": 1}
-        built = confarg.build(WithIntColorOrInt, result)
-        assert type(built.value) is int
-
-    def test_value_that_reads_back_stays_bare(self) -> None:
-        """The Enum member itself is not stolen from, so it keeps the bare form."""
-        WithColorOrStr = make_target("value", Union[Color, str], default="red")
-        obj = WithColorOrStr(value=Color.RED)
-        result = confarg.dump(obj)
-        assert result["value"] == "red"
-        assert confarg.build(WithColorOrStr, result) == obj
+    @pytest.mark.parametrize(
+        ("tp", "value", "written"),
+        [
+            pytest.param(Union[Color, str], "red", "red", id="str-an-enum-takes"),
+            pytest.param(Union[Path, str], "subdir", "subdir", id="str-a-path-takes"),
+            pytest.param(Union[IntColor, int], 1, 1, id="int-an-int-enum-takes"),
+            pytest.param(Union[str, Color], "red", "red", id="str-before-an-enum"),
+            pytest.param(Union[Color, _Paint], _Paint.RED, "red", id="enum-another-enum-takes"),
+            pytest.param(Union[str, type], "builtins.int", "builtins.int", id="str-naming-a-class"),
+            pytest.param(Union[Color, str], Color.RED, "red", id="the-enum-itself"),
+        ],
+    )
+    def test_it_is_written_as_its_form(self, tp: Any, value: Any, written: Any) -> None:
+        """No ``__cast__`` is written: the field and the value show the leaf's type."""
+        Target = make_target("value", tp, default=None)
+        assert confarg.dump(Target(value=value)) == {"value": written}
 
     def test_unstealable_leaf_union_stays_bare(self) -> None:
         """A union no variant can steal from dumps bare scalars as before."""
@@ -443,49 +389,9 @@ class TestDumpStolenLeaf:
         WithIntOrFloat = make_target("value", tp, default=0)
         for value in (1, 1.0):
             path = tmp_path / f"out{suffix}"
-            with warnings.catch_warnings():
-                warnings.simplefilter("error")
-                assert confarg.dump(WithIntOrFloat(value=value)) == {"value": value}
-                confarg.dump_file(WithIntOrFloat(value=value), path)
+            assert confarg.dump(WithIntOrFloat(value=value)) == {"value": value}
+            confarg.dump_file(WithIntOrFloat(value=value), path)
             assert repr(confarg.load(WithIntOrFloat, argv=[], env={}, files=[path]).value) == repr(value)
-
-    def test_inexpressible_cast_warns_and_dumps_bare(self) -> None:
-        """No __cast__ can name an unregistered Enum another Enum of its rank takes, so dump warns."""
-        WithColorOrPaint = make_target("value", Union[Color, _Paint], default=Color.RED)
-        obj = WithColorOrPaint(value=_Paint.RED)
-        with pytest.warns(ConfargWarning, match="value"):
-            result = confarg.dump(obj)
-        assert result["value"] == "red"
-
-    def test_an_enum_before_str_reads_back_whatever_the_declaration_order(self) -> None:
-        """`str | Color` reads a file's member value back as the member, as a token (BUG-230)."""
-        WithStrOrColor = make_target("value", Union[str, Color], default="plain")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            assert confarg.dump(WithStrOrColor(value=Color.RED)) == {"value": "red"}
-            assert confarg.dump(WithStrOrColor(value="red")) == {"value": {"__cast__": "str", "__value__": "red"}}
-
-    def test_a_str_naming_a_class_dumps_with_its_cast(self, tmp_path: Path) -> None:
-        """`str | type` holding a path as text keeps it text through a file (BUG-230)."""
-        WithStrOrType = make_target("value", Union[str, type], default="plain")
-        for value in (int, "builtins.int"):
-            path = tmp_path / "out.yaml"
-            confarg.dump_file(WithStrOrType(value=value), path)
-            assert confarg.load(WithStrOrType, argv=[], env={}, files=[path]).value == value
-
-    def test_tag_policy_always_does_not_cast_an_unstolen_leaf(self) -> None:
-        """'always' is a class-tag policy: a leaf that reads back stays bare under it too."""
-        WithColorOrStr = make_target("value", Union[Color, str], default="red")
-        result = confarg.dump(WithColorOrStr(value=Color.RED), tag_policy="always")
-        assert result["value"] == "red"
-
-    def test_stolen_leaf_round_trips_through_a_file(self, tmp_path: Path) -> None:
-        """dump_file writes the cast form and load reads the same object back."""
-        WithColorOrStr = make_target("value", Union[Color, str], default="red")
-        obj = WithColorOrStr(value="red")
-        path = tmp_path / "out.yaml"
-        confarg.dump_file(obj, path)
-        assert confarg.load(WithColorOrStr, argv=[], env={}, files=[path]) == obj
 
 
 # ---------------------------------------------------------------------------
@@ -518,26 +424,22 @@ class TestDumpUnionWithAny:
 
     @pytest.mark.parametrize("tp", [Union[_AnyPeer, Any], Union[Any, _AnyPeer]])
     def test_a_struct_dumps_as_its_variant(self, tp: Any) -> None:
-        """A struct held beside Any dumps its fields, whichever side Any is written on."""
+        """A struct held beside Any dumps its fields and its class key, whichever side Any is written on."""
         Target = make_target("x", tp, default=None)
         obj = Target(x=_AnyPeer(a=1))
-        assert confarg.dump(obj) == {"x": {"a": 1}}
+        assert confarg.dump(obj) == {"x": {"a": 1, "class": f"{_MOD}._AnyPeer"}}
         assert confarg.build(Target, confarg.dump(obj)) == obj
 
     @pytest.mark.parametrize("tp", [Union[Path, Any], Union[Any, Path]])
-    def test_a_str_the_typed_variant_would_steal_dumps_cast(self, tp: Any) -> None:
-        """A str that Path would take back dumps with its cast, and reads back as the str."""
+    def test_a_str_the_typed_variant_would_take_dumps_bare(self, tp: Any) -> None:
+        """A str that Path would take back is written bare, as every union leaf variant is."""
         Target = make_target("x", tp, default=None)
-        obj = Target(x="a")
-        assert confarg.dump(obj) == {"x": {"__cast__": "str", "__value__": "a"}}
-        assert confarg.build(Target, confarg.dump(obj)) == obj
+        assert confarg.dump(Target(x="a")) == {"x": "a"}
 
-    def test_a_dict_a_struct_variant_would_take_warns(self) -> None:
-        """No __cast__ names a dict, so a dict the struct would take back is written bare, with a warning."""
+    def test_a_dict_a_struct_variant_would_take_dumps_as_it_is(self) -> None:
+        """A dict the struct would take back is written as the dict it is."""
         Target = make_target("x", Union[_AnyPeer, Any], default=None)
-        with pytest.warns(ConfargWarning, match="'x'"):
-            result = confarg.dump(Target(x={"a": 1}))
-        assert result == {"x": {"a": 1}}
+        assert confarg.dump(Target(x={"a": 1})) == {"x": {"a": 1}}
 
 
 @_dc
@@ -591,11 +493,10 @@ class TestDumpAny:
         assert confarg.dump(Target()) == {"y": {"class": f"{_MOD}._AnyHeld", "a": 1}}
         assert confarg.build(Target, confarg.dump(Target())) == Target()
 
-    def test_a_value_that_reads_back_as_another_type_warns(self) -> None:
-        """A Path reads back as a str under Any, so it is written as its text, with a warning naming the field."""
+    def test_a_registered_leaf_is_written_as_its_form(self) -> None:
+        """A Path is written as its text, though an Any node reads it back as a str."""
         Target = make_target("x", Any, default_factory=lambda: [Path("p")])
-        with pytest.warns(ConfargWarning, match=r"'x\[0\]'"):
-            assert confarg.dump(Target()) == {"x": ["p"]}
+        assert confarg.dump(Target()) == {"x": ["p"]}
 
     def test_a_plain_value_dumps_without_a_warning(self, recwarn: pytest.WarningsRecorder) -> None:
         """An int, a str, a list and a dict of them read back as themselves."""
@@ -634,39 +535,34 @@ class TestDumpAny:
         assert dumped == {"x": {"class": f"{_MOD}._AnyScaler", "factor": 3}}
         assert confarg.build(Target, dumped).x(2) == 6
 
-    def test_an_object_no_spec_rebuilds_is_written_untyped_with_a_warning(self) -> None:
-        """An object whose state cannot be read is written as it is, with a warning saying why."""
+    def test_an_object_that_does_not_hold_its_parameter_writes_a_placeholder_there(self) -> None:
+        """The class and the parameters the object holds are recorded; the one it does not is a placeholder."""
         Target = make_target("x", Any, default=None)
-        held = _AnyHidden(3)
-        with pytest.warns(ConfargWarning, match="'x'"):
-            assert confarg.dump(Target(x=held)) == {"x": held}
+        with pytest.warns(ConfargWarning, match=r"Value at 'x\.factor' is written as '<unwritten: not held>'"):
+            dumped = confarg.dump(Target(x=_AnyHidden(3)))
+        assert dumped == {"x": {"class": f"{_MOD}._AnyHidden", "factor": "<unwritten: not held>"}}
 
-    def test_a_failed_spec_warns_once(self) -> None:
-        """A UUID is no spec: one warning names the value, none its would-be fields."""
+    def test_a_registered_leaf_that_is_a_struct_is_written_as_its_form(self) -> None:
+        """A UUID is a registered leaf of its own class, so its form is written, not the spec of its parameters."""
         Target = make_target("x", Any, default=None)
-        with pytest.warns(ConfargWarning) as record:
-            confarg.dump(Target(x=UUID(int=1)))
-        assert [str(w.message).split("'")[1] for w in record] == ["x"]
+        assert confarg.dump(Target(x=UUID(int=1))) == {"x": "00000000-0000-0000-0000-000000000001"}
 
-    def test_a_kept_spec_still_says_what_its_fields_warn(self) -> None:
-        """A struct whose Any field holds a Path is kept, and the Path still warns."""
+    def test_a_spec_writes_its_fields_as_any_nodes(self) -> None:
+        """A struct whose Any field holds a Path writes the Path as its text."""
         Target = make_target("x", Any, default=None)
-        with pytest.warns(ConfargWarning, match=r"'x\.p'"):
-            dumped = confarg.dump(Target(x=_AnyHeldAny(p=Path("q"))))
-        assert dumped == {"x": {"class": f"{_MOD}._AnyHeldAny", "p": "q"}}
+        assert confarg.dump(Target(x=_AnyHeldAny(p=Path("q")))) == {"x": {"class": f"{_MOD}._AnyHeldAny", "p": "q"}}
 
-    def test_a_struct_with_a_field_spelled_like_an_opener_warns_naming_it(self) -> None:
-        """No spec holds a field spelled like an object opener beside its own, so the warning names the field."""
+    def test_a_struct_with_a_field_spelled_like_an_opener_writes_it_under_a_placeholder_key(self) -> None:
+        """A field spelled like the other object opener would read as a second opener, so it is moved aside."""
         Target = make_target("x", Any, default=None)
-        reason = r"has a field named 'classfn', which a 'class:' spec cannot hold beside its opener"
-        with pytest.warns(ConfargWarning, match=reason):
-            confarg.dump(Target(x=_AnyHeldClassfn()))
+        with pytest.warns(ConfargWarning, match="as an object opener beside 'class'"):
+            dumped = confarg.dump(Target(x=_AnyHeldClassfn()))
+        assert dumped == {"x": {"class": f"{_MOD}._AnyHeldClassfn", "<unwritten key: 'classfn'>": 1, "a": 2}}
 
-    def test_a_dict_holding_an_opener_warns(self) -> None:
-        """A dict holding a class key reads back as a spec, not as the dict, so it warns."""
+    def test_a_dict_holding_an_opener_is_written_as_it_is(self) -> None:
+        """A dict holding a class key is written as the dict, though a reload reads it as a spec."""
         Target = make_target("x", Any, default=None)
-        with pytest.warns(ConfargWarning, match="'x'"):
-            assert confarg.dump(Target(x={"class": "not.a.Class"})) == {"x": {"class": "not.a.Class"}}
+        assert confarg.dump(Target(x={"class": "not.a.Class"})) == {"x": {"class": "not.a.Class"}}
 
     @pytest.mark.parametrize("tp", [Union[int, Any], Union[_AnyPeer, Any]])
     def test_an_object_beside_a_typed_variant_dumps_as_its_spec(self, tp: Any) -> None:
@@ -681,11 +577,12 @@ class TestDumpAny:
         [object(), threading.RLock(), threading.Lock(), 1j, b"ab", bytearray(b"ab"), array.array("i", [1])],
         ids=["object", "rlock", "lock", "complex", "bytes", "bytearray", "array"],
     )
-    def test_a_value_no_leaf_reads_is_written_untyped_with_a_warning(self, held: Any) -> None:
-        """A value of a type construction does not build is written as is, warning as its field refuses it (BUG-268)."""
+    def test_a_value_no_leaf_reads_is_a_placeholder(self, held: Any) -> None:
+        """A value no configuration file holds is written as a placeholder naming its class, with a warning."""
         Target = make_target("x", Any, default=None)
-        with pytest.warns(ConfargWarning, match=r"Value at 'x' will not read back .*register_leaf_type"):
-            assert confarg.dump(Target(x=held))["x"] is held
+        placeholder = f"<unwritten: {qualified_name(type(held))}>"
+        with pytest.warns(ConfargWarning, match=r"Value at 'x' is written as .*register_leaf_type"):
+            assert confarg.dump(Target(x=held)) == {"x": placeholder}
 
     def test_a_list_of_any_dumps_each_element_as_its_spec(self) -> None:
         """list[Any] elements are Any nodes."""
@@ -793,24 +690,23 @@ class TestDumpSubscriptedUnionVariant:
             pytest.param(Union[Literal[1.0], str], "a", id="union"),  # ty: ignore[invalid-type-form]  # on purpose
         ],
     )
-    def test_a_forbidden_literal_member_is_refused(self, tp: object, value: object) -> None:
-        """The annotation is invalid whatever the value, so no dump is written that could not load back."""
+    def test_a_forbidden_literal_member_is_written_as_its_value(self, tp: object, value: object) -> None:
+        """The annotation is invalid, but the value is one a file holds, so the dump records it."""
         Target = make_target("x", tp, default=value)
-        with pytest.raises(ConfargError, match=re.escape("member 1.0 is of type float")):
-            confarg.dump(Target(x=value))
+        assert confarg.dump(Target(x=value)) == {"x": value}
 
-    def test_a_bytes_literal_member_is_refused(self) -> None:
-        """A bytes member's value is refused as a bytes field's is; a readable member still dumps."""
+    def test_a_bytes_literal_member_is_a_placeholder(self) -> None:
+        """A bytes member's value is no value a file holds, as a bytes field's is not; a readable member still dumps."""
         WithBytesMember = make_target("x", Literal[b"ab", "cd"], default="cd")
-        with pytest.raises(ConfargError, match=re.escape("Cannot serialize b'ab' at 'x'")):
-            confarg.dump(WithBytesMember(x=b"ab"))
+        with pytest.warns(ConfargWarning, match=r"Value at 'x' is written as '<unwritten: bytes>'"):
+            assert confarg.dump(WithBytesMember(x=b"ab")) == {"x": "<unwritten: bytes>"}
         assert confarg.dump(WithBytesMember(x="cd")) == {"x": "cd"}
 
     def test_list_variant_beside_a_struct_variant(self) -> None:
-        """A struct variant still wins its own instances when a generic sits beside it."""
+        """A struct variant still wins its own instances when a generic sits beside it, and carries its class key."""
         WithListOrCfg = make_target("item", Union[list[str], CacheConfig], default_factory=list)
         obj = WithListOrCfg(item=CacheConfig())
-        assert confarg.dump(obj)["item"] == confarg.dump(CacheConfig())
+        assert confarg.dump(obj)["item"] == {**confarg.dump(CacheConfig()), "class": "tests.conftest.CacheConfig"}
 
 
 # ---------------------------------------------------------------------------
@@ -857,8 +753,8 @@ class TestDumpSubclass:
         assert isinstance(loaded.item, _SubOuter.Nested)
         assert loaded.item.value == pytest.approx(2.5)
 
-    def test_a_class_tag_naming_a_class_defined_in_a_function_cannot_be_dumped(self) -> None:
-        """A tag whose path holds ``<locals>`` is refused at dump(), not on read-back (BUG-193).
+    def test_a_class_tag_naming_a_class_defined_in_a_function_is_its_qualified_path(self) -> None:
+        """A tag whose path holds ``<locals>`` is written as it is, though it does not import back.
 
         Both writers of a tag: the subclass a struct field holds, and the variant of a union.
         """
@@ -875,10 +771,11 @@ class TestDumpSubclass:
         class Right:
             x: int
 
-        with pytest.raises(ConfargError, match=r"does not import back as it"):
-            confarg.dump(_SubWrapper(item=Local(value=1.0)))
-        with pytest.raises(ConfargError, match=r"does not import back as it"):
-            confarg.dump(make_target("v", Left | Right)(v=Right(x=1)))
+        assert "<locals>" in Local.__qualname__
+        assert confarg.dump(_SubWrapper(item=Local(value=1.0)))["item"]["class"] == f"{_MOD}.{Local.__qualname__}"
+        assert (
+            confarg.dump(make_target("v", Left | Right)(v=Right(x=1)))["v"]["class"] == f"{_MOD}.{Right.__qualname__}"
+        )
 
     def test_subclass_fields_and_tag_emitted(self) -> None:
         """When a field typed Foo holds a Bar(Foo) instance, Bar's fields and a type tag are serialized."""
@@ -896,11 +793,10 @@ class TestDumpSubclass:
         assert isinstance(loaded.item, _SubChild)
         assert loaded.item.value == pytest.approx(2.5)
 
-    @pytest.mark.parametrize("tag_policy", ["auto", "always"])
-    def test_a_union_tags_a_subclass_instance_with_its_own_class(self, tag_policy: TagPolicy) -> None:
+    def test_a_union_tags_a_subclass_instance_with_its_own_class(self) -> None:
         """A union's tag names the class its struct variant's instance is written as, not the variant's (BUG-301)."""
         Holder = make_target("item", _SubBase | _Foreign)
-        result = confarg.dump(Holder(item=_SubChild(value=1.0)), tag_policy=tag_policy)
+        result = confarg.dump(Holder(item=_SubChild(value=1.0)))
         assert result["item"] == {"value": 1.0, "class": "tests.test_serialize._SubChild"}
         assert confarg.from_dict(Holder, result).item == _SubChild(value=1.0)
 
@@ -958,32 +854,18 @@ class TestDumpForeignValue:
             pytest.param(tuple[int, int], (1, 2, 3), [1, 2, 3], id="fixed-tuple-overrun"),
         ],
     )
-    def test_it_is_written_by_its_runtime_type_and_warns(self, field_type: Any, held: Any, written: Any) -> None:
-        """The warning names the field and the declared type; the value is written as an ``Any`` node writes it."""
+    def test_it_is_written_by_its_runtime_type(self, field_type: Any, held: Any, written: Any) -> None:
+        """The value is written as an ``Any`` node writes it, with no warning."""
         Target = make_target("x", field_type, default=None)
-        with pytest.warns(ConfargWarning, match=r"Value at 'x' will not read back: .* is no value of"):
-            assert confarg.dump(Target(x=held)) == {"x": written}
+        assert confarg.dump(Target(x=held)) == {"x": written}
 
-    @pytest.mark.parametrize(
-        ("field_type", "spelled"),
-        [
-            pytest.param(_SubBase, "_SubBase", id="class"),
-            pytest.param(Optional[_SubBase], "_SubBase | None", id="optional"),
-            pytest.param(int | _SubBase, "int | _SubBase", id="union"),
-        ],
-    )
-    def test_the_warning_spells_the_declared_type(self, field_type: Any, spelled: str) -> None:
-        """A class by its name, a union by its variants, the same on every Python (REF-97)."""
-        Target = make_target("x", field_type, default=None)
-        with pytest.warns(ConfargWarning, match=re.escape(f"is no value of {spelled}, the type it is declared as")):
-            confarg.dump(Target(x=_Foreign(b=1)))
-
-    def test_a_value_no_spec_spells_is_written_untyped(self) -> None:
-        """An object an ``Any`` node could not rebuild is still written, with the warning."""
+    def test_a_parameter_it_does_not_hold_is_a_placeholder(self) -> None:
+        """An object that keeps its argument under another name records its class, the parameter as a placeholder."""
         Target = make_target("x", _SubBase, default=None)
-        with pytest.warns(ConfargWarning, match=r"Value at 'x' will not read back"):
-            dumped = confarg.dump(Target(x=_Opaque(2)))
-        assert isinstance(dumped["x"], _Opaque)
+        with pytest.warns(ConfargWarning, match=r"Value at 'x\.a' is written as '<unwritten: not held>'"):
+            assert confarg.dump(Target(x=_Opaque(2))) == {
+                "x": {"class": f"{_MOD}._Opaque", "a": "<unwritten: not held>"},
+            }
 
     @pytest.mark.parametrize(
         ("field_type", "held", "written"),
@@ -1586,16 +1468,6 @@ class TestDumpRegisteredLeafTypes:
         WithVersion = make_target("v", _Version, default=_Version(0, 0))
         assert confarg.dump(WithVersion(v=_Version(1, 2))) == {"v": "<Version 1.2>"}
 
-    def test_struct_union_is_not_tagged(self) -> None:
-        """A registered leaf is not a second struct variant, so no tag is emitted.
-
-        ``UUID`` is a struct by introspection and its ``__init__`` takes a
-        ``version``, so ``_needs_tag`` must not see two candidates for a
-        ``Release | UUID`` field and tag a union with only one struct in it.
-        """
-        WithRelease = make_target("v", Union[Release, UUID], default_factory=Release)
-        assert confarg.dump(WithRelease(v=Release(version=2))) == {"v": {"version": 2}}
-
     def test_struct_union_round_trips_untagged(self) -> None:
         """Both variants survive dump() -> build() with no tag in between."""
         WithRelease = make_target("v", Union[Release, UUID], default_factory=Release)
@@ -1603,11 +1475,12 @@ class TestDumpRegisteredLeafTypes:
             instance = WithRelease(v=value)
             assert confarg.build(WithRelease, confarg.dump(instance)) == instance
 
-    def test_struct_union_still_tagged_when_policy_is_always(self) -> None:
-        """tag_policy="always" is unaffected: the one struct variant is still tagged."""
+    def test_the_struct_variant_beside_a_registered_leaf_is_tagged(self) -> None:
+        """A registered leaf is a second variant, so the struct variant carries its class key."""
         WithRelease = make_target("v", Union[Release, UUID], default_factory=Release)
-        dumped = confarg.dump(WithRelease(v=Release(version=2)), tag_policy="always")
-        assert dumped == {"v": {"version": 2, "class": "tests.conftest.Release"}}
+        assert confarg.dump(WithRelease(v=Release(version=2))) == {
+            "v": {"version": 2, "class": "tests.conftest.Release"},
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -1679,14 +1552,13 @@ class _WithReservedKeys:
     anything: Any = None
 
 
-class TestDumpRefusesAReservedDataKey:
-    """A data key named like a reserved key would be read back as the file's own, so ``dump()`` refuses it (BUG-241)."""
+class TestDumpWritesAReservedDataKey:
+    """A data key named like a reserved key is written as the dict holds it, though a file reads it as its own."""
 
     @pytest.mark.parametrize("key", sorted(confarg._defaults.RESERVED_KEYS))
     def test_a_dict_fields_key(self, key: str) -> None:
-        """The refusal names the key's path, as argv and the environment refuse the key on theirs."""
-        with pytest.raises(ConfargError, match=re.escape(f"Cannot dump the key {key!r} at 'd.{key}'")):
-            confarg.dump(_WithReservedKeys(d={key: 1}))
+        """The dump records the key the dict holds, though a file reads it as its own."""
+        assert confarg.dump(_WithReservedKeys(d={key: 1}))["d"] == {key: 1}
 
     @pytest.mark.parametrize(
         ("cfg", "path"),
@@ -1697,14 +1569,15 @@ class TestDumpRefusesAReservedDataKey:
         ],
     )
     def test_at_any_depth(self, cfg: _WithReservedKeys, path: str) -> None:
-        """Below a dict, inside an ``Any``, in a list: wherever a file would read the key."""
-        with pytest.raises(ConfargError, match=re.escape(f"at '{path}'")):
-            confarg.dump(cfg)
+        """Below a dict, inside an ``Any``, in a list: the key is written wherever it is held."""
+        del path  # where a file would read the key
+        confarg.dump(cfg)
 
-    def test_dump_file_of_an_instance_refuses_it(self, tmp_path: Path) -> None:
-        """``dump_file`` writes an instance as ``dump()`` serializes it."""
-        with pytest.raises(ConfargError, match="Cannot dump the key '__append__'"):
-            confarg.dump_file(_WithReservedKeys(d={"__append__": 1}), tmp_path / "out.yaml")
+    def test_dump_file_of_an_instance_writes_it(self, tmp_path: Path) -> None:
+        """``dump_file`` writes an instance as ``dump()`` records it."""
+        out = tmp_path / "out.yaml"
+        confarg.dump_file(_WithReservedKeys(d={"__append__": 1}), out)
+        assert "__append__: 1" in out.read_text(encoding="utf-8")
 
     def test_dump_file_of_a_raw_dict_writes_the_key_as_the_op(self, tmp_path: Path) -> None:
         """A raw dict is a document: its ``__append__`` is the op, as a file reads it."""
@@ -1839,10 +1712,10 @@ class TestDumpWritesWhatTheObjectHolds:
         """A computed field is state the object holds, so it is written though no channel sets it."""
         assert confarg.dump(_StateDerived(n=2)) == {"n": 2, "derived": 20}
 
-    def test_an_init_false_field_never_set_is_refused(self) -> None:
-        """A field the instance does not hold cannot be written, and the refusal says so."""
-        with pytest.raises(ConfargError, match=r"field 'late' of _StateNeverSet is not set on the instance"):
-            confarg.dump(_StateNeverSet())
+    def test_an_init_false_field_never_set_is_a_placeholder(self) -> None:
+        """A field the instance does not hold is written as a placeholder, and the warning says why."""
+        with pytest.warns(ConfargWarning, match=r"field 'late' of _StateNeverSet is not set on the instance"):
+            assert confarg.dump(_StateNeverSet())["late"] == "<unwritten: not held>"
 
     @pytest.mark.parametrize(
         ("resting", "last"),
@@ -1874,9 +1747,10 @@ class TestDumpWritesWhatTheObjectHolds:
         assert confarg.dump(_StatePlain("a", 2)) == {"host": "a", "port": 2}
 
     def test_a_class_attribute_is_not_held(self) -> None:
-        """A parameter that only the class attribute spells is refused, not written as the class's value."""
-        with pytest.raises(ConfargError, match=r"only the class attribute _StateShadowed\.seed is set"):
-            confarg.dump(_StateHolder(shadowed=_StateShadowed(seed=5)))
+        """A parameter that only the class attribute spells is a placeholder, not written as the class's value."""
+        with pytest.warns(ConfargWarning, match=r"only the class attribute _StateShadowed\.seed is set"):
+            dumped = confarg.dump(_StateHolder(shadowed=_StateShadowed(seed=5)))
+        assert dumped["shadowed"]["seed"] == "<unwritten: not held>"
 
     @pytest.mark.parametrize(
         ("holder", "expected"),
@@ -1909,33 +1783,30 @@ class _StatePattern:
     pattern: re.Pattern[str] = field(default_factory=lambda: re.compile("a"))
 
 
-class TestDumpRefusesAnUnsupportedLeaf:
-    """``dump()`` refuses a value typed by a leaf construction does not build, as construction refuses it."""
+class TestDumpWritesAnUnsupportedLeafAsAPlaceholder:
+    """A value of a leaf no file holds is written as a placeholder naming its class (FEAT-77)."""
 
-    def test_a_complex_field_is_refused(self) -> None:
-        """``complex`` is no leaf type confarg reads, so it is refused, naming the remedy (BUG-280)."""
-        with pytest.raises(ConfargError) as exc_info:
-            confarg.dump(_StateComplex())
-        assert str(exc_info.value) == (
-            "Cannot serialize complex at 'z': complex is no leaf type confarg reads, so the value would not"
-            " load back. confarg.register_leaf_type(complex, ...) makes it one."
+    def test_a_complex_field_is_a_placeholder(self) -> None:
+        """``complex`` is no leaf type a file holds, so it is a placeholder, and the warning names the remedy."""
+        with pytest.warns(ConfargWarning) as record:
+            assert confarg.dump(_StateComplex()) == {"z": "<unwritten: complex>"}
+        said = (
+            "Value at 'z' is written as '<unwritten: complex>': complex is no leaf type confarg writes;"
+            " confarg.register_leaf_type(complex, ...) makes it one."
         )
+        assert [str(w.message) for w in record] == [said]
 
-    def test_a_lock_field_is_refused(self) -> None:
-        """A lock holds state no attribute reaches, so it is refused, not written as a fresh lock's ``{}`` (BUG-268)."""
+    def test_a_lock_field_is_a_placeholder(self) -> None:
+        """A lock holds state no attribute reaches, so it is a placeholder, not a fresh lock's ``{}`` (BUG-268)."""
         held = _StateLock()
         held.lock.acquire()
-        with pytest.raises(ConfargError, match=r"Cannot serialize lock at 'lock'.*register_leaf_type"):
-            confarg.dump(held)
+        with pytest.warns(ConfargWarning, match=r"register_leaf_type"):
+            assert confarg.dump(held) == {"lock": "<unwritten: _thread.lock>"}
 
-    def test_a_pattern_field_is_refused(self) -> None:
-        """A compiled pattern takes nothing and holds C storage, so it is refused as a lock is (BUG-268).
-
-        The remedy registers the class, whose registration reads every parameterization of it.
-        """
-        match = r"Cannot serialize Pattern\[str\] at 'pattern'.*register_leaf_type\(Pattern, \.\.\.\)"
-        with pytest.raises(ConfargError, match=match):
-            confarg.dump(_StatePattern())
+    def test_a_pattern_field_is_a_placeholder(self) -> None:
+        """A compiled pattern takes nothing and holds C storage, so it is a placeholder as a lock is (BUG-268)."""
+        with pytest.warns(ConfargWarning, match=r"register_leaf_type\(Pattern, \.\.\.\)"):
+            assert confarg.dump(_StatePattern()) == {"pattern": "<unwritten: re.Pattern>"}
 
     def test_construction_refuses_the_same_type(self) -> None:
         """The refusal is construction's: no value reads as a complex, only an instance is taken (BUG-293)."""
@@ -1988,8 +1859,7 @@ class TestDateAndTimeDump:
     def test_a_datetime_is_written_by_its_own_type(self) -> None:
         """A datetime held where a date is declared keeps its time: it is a datetime, not the date it subclasses."""
         held = _Schedule(when=datetime.datetime(2021, 2, 3, 10))
-        with pytest.warns(ConfargWarning, match="will not read back as datetime: date refuses it"):
-            assert confarg.dump(held)["when"] == "2021-02-03T10:00:00"
+        assert confarg.dump(held)["when"] == "2021-02-03T10:00:00"
 
 
 class TestNativeTypes:
@@ -2007,9 +1877,7 @@ class TestNativeTypes:
     def test_a_value_matches_by_its_own_type(self) -> None:
         """``(date,)`` keeps a date and still writes a datetime as text."""
         held = _Schedule(when=datetime.datetime(2021, 2, 3, 10))
-        with pytest.warns(ConfargWarning, match="will not read back as datetime: date refuses it"):
-            dumped = confarg.dump(held, native_types=(datetime.date,))
-        assert dumped["when"] == "2021-02-03T10:00:00"
+        assert confarg.dump(held, native_types=(datetime.date,))["when"] == "2021-02-03T10:00:00"
         assert confarg.dump(_Schedule(), native_types=(datetime.date,))["when"] == datetime.date(2021, 2, 3)
 
     @pytest.mark.parametrize("tp", [int, _Schedule, Optional[datetime.date]], ids=["int", "struct", "optional"])
@@ -2113,8 +1981,8 @@ class _UnreadKeys:
     maybe: dict[int | tuple[int, int], int] = field(default_factory=dict)
 
 
-class TestDumpRefusesAKeyTypeConstructionRefuses:
-    """``dump()`` refuses a dict whose key type construction refuses, as it refuses such a value."""
+class TestDumpWritesAKeyTypeConstructionRefuses:
+    """A dict whose key type construction refuses is written as it holds its keys (FEAT-77)."""
 
     @pytest.mark.parametrize(
         ("name", "key", "spelled"),
@@ -2123,10 +1991,10 @@ class TestDumpRefusesAKeyTypeConstructionRefuses:
             pytest.param("maybe", 1, r"int \| tuple\[int, int\]", id="union-with-a-variant-no-key-is"),
         ],
     )
-    def test_refused_naming_the_key_type(self, name: str, key: Any, spelled: str) -> None:
-        """Each key type ``_coerce_leaf`` refuses is refused, naming the dict's path."""
-        with pytest.raises(ConfargError, match=rf"Cannot serialize {spelled} keys at '{name}'"):
-            confarg.dump(_UnreadKeys(**{name: {key: 5}}))
+    def test_written_as_it_holds_it(self, name: str, key: Any, spelled: str) -> None:
+        """The dump records each key as its form, though construction reads no key of its type."""
+        del spelled  # the key type construction refuses
+        assert confarg.dump(_UnreadKeys(**{name: {key: 5}}))[name] == {key: 5}
 
     @pytest.mark.parametrize("name", ["pair", "maybe"])
     def test_construction_refuses_the_same_key_type(self, name: str) -> None:
@@ -2164,15 +2032,15 @@ class TestAClassKeyDumps:
             confarg.dump_file(held, path)
         assert confarg.load(_ClassKeyed, files=[path], argv=[], env={}) == held
 
-    def test_a_key_that_does_not_import_back_is_refused_as_a_key(self) -> None:
-        """A class defined in a function has no path: the refusal names the dict it keys."""
-        with pytest.raises(ConfargError, match=r"Cannot serialize class .*Inner'> as a key of the dict at 'kind': "):
-            confarg.dump(_ClassKeyed(kind={_local_class(): 1}))
+    def test_a_key_that_does_not_import_back_is_written_by_its_path(self) -> None:
+        """A class defined in a function is written by its qualified path, which does not import back."""
+        inner = _local_class()
+        assert confarg.dump(_ClassKeyed(kind={inner: 1}))["kind"] == {f"{_MOD}.{inner.__qualname__}": 1}
 
-    def test_a_value_that_does_not_import_back_is_refused_at_its_field(self) -> None:
-        """A ``type[X]`` value's refusal names its field, as every other refusal of ``dump()`` does."""
-        with pytest.raises(ConfargError, match=r"Cannot serialize class .*Inner'> at 't': "):
-            confarg.dump(_ClassKeyed(t=_local_class()))
+    def test_a_value_that_does_not_import_back_is_written_by_its_path(self) -> None:
+        """A ``type[X]`` value is written by its qualified path, as a key is."""
+        inner = _local_class()
+        assert confarg.dump(_ClassKeyed(t=inner))["t"] == f"{_MOD}.{inner.__qualname__}"
 
 
 @_dc
@@ -2194,13 +2062,9 @@ class TestAUnionKeyDumps:
             confarg.dump_file(held, path)
         assert confarg.load(_UnionKeyedState, files=[path], argv=[], env={}) == held
 
-    def test_a_key_another_variant_takes_warns(self) -> None:
-        """The text ``'1'`` reads back as the int: the dump writes it, and warns, as for a value no cast pins."""
-        with pytest.warns(ConfargWarning) as record:
-            assert confarg.dump(_UnionKeyedState(u={"1": 5})) == {"u": {"1": 5}, "n": {}}
-        assert [str(w.message) for w in record] == [
-            "Key '1' at 'u' will not read back as str: int | str reads its text as 1.",
-        ]
+    def test_a_key_another_variant_takes_is_written_as_it_is(self) -> None:
+        """The text ``'1'`` reads back as the int, and the dump writes it as the text it is."""
+        assert confarg.dump(_UnionKeyedState(u={"1": 5})) == {"u": {"1": 5}, "n": {}}
 
 
 class _KeyStr(str):
@@ -2222,46 +2086,36 @@ def _dumped(tp: Any, value: Any) -> tuple[dict[str, Any], list[str]]:
 _DATE = datetime.date(2020, 1, 1)
 
 
-class TestADictKeyThatDoesNotReadBackWarns:
-    """Each key is asked whether its key type holds it and reads its text back as an equal value (BUG-314)."""
+class TestADictKeyIsWrittenAsItsForm:
+    """A key is written as its form, whatever its key type reads that text back as (FEAT-77)."""
 
     @pytest.mark.parametrize(
-        ("key_type", "key", "reason"),
+        ("field_type", "key", "written"),
         [
-            pytest.param(int, "1", "as str: int reads its text as 1.", id="digits-of-an-int"),
-            pytest.param(int, "x", "as str: int refuses its text.", id="refused"),
-            pytest.param(str, 1, "as int: str reads its text as '1'.", id="int-in-str"),
-            pytest.param(float, "1.5", "as str: float reads its text as 1.5.", id="digits-of-a-float"),
-            pytest.param(bool, "true", "as str: bool reads its text as True.", id="word-of-a-bool"),
-            pytest.param(bool, 1, "as int: bool reads its text as True.", id="equal-but-not-held"),
-            pytest.param(IntColor, 1, "as int: IntColor reads its text as IntColor.RED.", id="value-of-an-int-enum"),
-            pytest.param(Color, "red", "as str: Color reads its text as Color.RED.", id="value-of-an-enum"),
-            pytest.param(Literal["a"], "c", "as str: Literal['a'] refuses its text.", id="outside-a-literal"),
-            pytest.param(int | str, "1", "as str: int | str reads its text as 1.", id="union"),
+            pytest.param(dict[int, str], "1", "1", id="digits-under-an-int-key"),
+            pytest.param(dict[int, str], "x", "x", id="text-an-int-key-refuses"),
+            pytest.param(dict[str, str], 1, 1, id="int-under-a-str-key"),
+            pytest.param(dict[bool, str], 1, 1, id="int-under-a-bool-key"),
+            pytest.param(dict[IntColor, str], 1, 1, id="value-of-an-int-enum"),
+            pytest.param(dict[Literal["a"], str], "c", "c", id="outside-a-literal"),
+            pytest.param(dict[int, str], True, True, id="bool-under-an-int-key"),
+            pytest.param(
+                dict[datetime.date, str],
+                datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC),
+                "2020-01-01T00:00:00+00:00",
+                id="datetime-under-a-date-key",
+            ),
+            pytest.param(dict, 1, 1, id="int-in-a-bare-dict"),
+            pytest.param(dict, None, None, id="none-in-a-bare-dict"),
+            pytest.param(Any, True, True, id="bool-in-an-any-field"),
+            pytest.param(dict, Color.RED, "red", id="enum-in-a-bare-dict"),
+            pytest.param(dict[tuple[int, int], str], (0, 1), (0, 1), id="tuple-no-key-reads"),
+            pytest.param(int, 1, 1, id="a-dict-foreign-to-its-field"),
         ],
     )
-    def test_warns(self, key_type: Any, key: Any, reason: str) -> None:
-        """The key is written as it stands, and the warning says what it reads back as."""
-        spelled = key if isinstance(key, str) else json.dumps(key)
-        assert _dumped(dict[key_type, str], {key: "v"}) == (
-            {"f": {key: "v"}},
-            [f"Key {spelled!r} at 'f' will not read back {reason}"],
-        )
-
-    def test_a_held_key_its_key_type_refuses_warns(self) -> None:
-        """A bool is an int to a type checker, but no key of a ``dict[int, V]`` reads as one."""
-        assert _dumped(dict[int, str], {True: "v"}) == (
-            {"f": {True: "v"}},
-            ["Key 'true' at 'f' will not read back as bool: int refuses its text."],
-        )
-
-    def test_a_datetime_its_date_key_type_refuses_warns(self) -> None:
-        """A datetime is a date to a type checker, but its text reads as no date."""
-        key = datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC)
-        _, said = _dumped(dict[datetime.date, str], {key: "v"})
-        assert said == [
-            f"Key {key.isoformat()!r} at 'f' will not read back as datetime: date refuses its text.",
-        ]
+    def test_it_is_written_with_no_warning(self, field_type: Any, key: Any, written: Any) -> None:
+        """The dump records the key; whether a reload reads it back is no question it asks."""
+        assert _dumped(field_type, {key: "v"}) == ({"f": {written: "v"}}, [])
 
     @pytest.mark.parametrize(
         ("key_type", "key"),
@@ -2287,32 +2141,9 @@ class TestADictKeyThatDoesNotReadBackWarns:
         ],
     )
     def test_a_key_that_reads_back_is_silent(self, key_type: Any, key: Any) -> None:
-        """A subclass and a widened int are held and read back equal, as the same values in a field are."""
+        """A subclass and a widened int are written as the same values in a field are."""
         _, said = _dumped(dict[key_type, str], {key: "v"})
         assert said == []
-
-    @pytest.mark.parametrize(
-        ("field_type", "key", "reason"),
-        [
-            pytest.param(dict, 1, "as int: Any reads its text as '1'.", id="int-in-a-bare-dict"),
-            pytest.param(dict, None, "as None: Any reads its text as 'null'.", id="none-in-a-bare-dict"),
-            pytest.param(dict[Any, str], 1, "as int: Any reads its text as '1'.", id="int-under-an-any-key"),
-            pytest.param(Any, 1, "as int: Any reads its text as '1'.", id="int-in-an-any-field"),
-            pytest.param(Any, True, "as bool: Any reads its text as 'true'.", id="bool-in-an-any-field"),
-            pytest.param(dict, Color.RED, "as Color: Any reads its text as 'red'.", id="enum-in-a-bare-dict"),
-        ],
-    )
-    def test_a_key_with_no_key_type_warns_too(self, field_type: Any, key: Any, reason: str) -> None:
-        """A file writes every key as its text, so an ``Any`` key that is no text does not come back."""
-        text = "red" if isinstance(key, Color) else json.dumps(key)
-        _, said = _dumped(field_type, {key: "v"})
-        assert said == [f"Key {text!r} at 'f' will not read back {reason}"]
-
-    def test_a_dict_foreign_to_its_field_warns_once(self) -> None:
-        """The foreign warning already says the dict will not read back: its keys add nothing."""
-        _, said = _dumped(int, {1: "v"})
-        assert len(said) == 1
-        assert said[0].startswith("Value at 'f' will not read back: its dict is no value of int")
 
     def test_a_native_date_key_is_silent_in_a_file(self, tmp_path) -> None:
         """A date a YAML writer holds natively reads back as the date."""
@@ -2324,8 +2155,8 @@ class TestADictKeyThatDoesNotReadBackWarns:
         assert confarg.load(target, files=[path], argv=[], env={}).f == {_DATE: "v"}
 
 
-class TestTwoKeysWrittenAsOneAreRefused:
-    """Two keys of one dict written alike are refused: the written dict cannot hold both (BUG-314)."""
+class TestAKeyWrittenAsAnotherIsAPlaceholderKey:
+    """A key written as one before it keeps its value under a placeholder key carrying its repr (FEAT-77)."""
 
     @pytest.mark.parametrize(
         ("field_type", "keys"),
@@ -2334,31 +2165,23 @@ class TestTwoKeysWrittenAsOneAreRefused:
             pytest.param(dict[Color, int], (Color.RED, "red"), id="enum-and-text"),
             pytest.param(dict, (Color.RED, "red"), id="bare-dict"),
             pytest.param(Any, (Path("a"), "a"), id="any-field"),
+            pytest.param(int, (Path("a"), "a"), id="a-dict-foreign-to-its-field"),
         ],
     )
-    def test_refused_naming_both(self, field_type: Any, keys: tuple[Any, Any]) -> None:
-        """The refusal names both keys, in the dict's order, and what they are written as."""
+    def test_the_second_is_a_placeholder_key(self, field_type: Any, keys: tuple[Any, Any]) -> None:
+        """The first key is written; the second keeps its value, and the warning names both."""
         first, second = keys
         written = "a" if isinstance(first, Path) else "red"
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", ConfargWarning)
-            with pytest.raises(ConfargError) as refused:
-                confarg.dump(make_target("f", field_type)(f={first: 1, second: 2}))
-        assert (
-            str(refused.value)
-            == f"Cannot serialize the keys {first!r} and {second!r} at 'f': both are written {written!r}."
+        placeholder = f"<unwritten key: {second!r}>"
+        assert _dumped(field_type, {first: 1, second: 2}) == (
+            {"f": {written: 1, placeholder: 2}},
+            [f"Key {second!r} at 'f' is written as {placeholder!r}: the key {first!r} is written {written!r} too."],
         )
 
     def test_keys_a_python_dict_tells_apart_are_kept(self) -> None:
-        """``1`` and ``'1'`` are two written keys: ``dump()`` holds both, and only a file refuses them."""
+        """``1`` and ``'1'`` are two written keys: ``dump()`` holds both, and only a file spells them alike."""
         dumped, _ = _dumped(dict[int, str], {1: "a", "1": "b"})
         assert dumped == {"f": {1: "a", "1": "b"}}
-
-    def test_a_dict_foreign_to_its_field_is_written_as_it_is(self) -> None:
-        """A dict no type holds is written untyped when no spec spells it, so its keys stay apart."""
-        dumped, said = _dumped(int, {Path("a"): 1, "a": 2})
-        assert dumped == {"f": {Path("a"): 1, "a": 2}}
-        assert len(said) == 1
 
 
 class TestAUnionPicksTheVariantHoldingTheWholeValue:
@@ -2407,11 +2230,9 @@ class TestAUnionPicksTheVariantHoldingTheWholeValue:
         """``list[float]`` holds ``[1]`` whole, and is first."""
         assert _dumped(list[float] | list[int], [1]) == ({"f": [1.0]}, [])
 
-    def test_a_value_no_variant_holds_is_written_by_the_first_and_warns(self) -> None:
-        """Nothing holds the mixed list whole, so the first variant writes it, naming the item."""
-        dumped, said = _dumped(list[int] | list[str], [1, "a"])
-        assert dumped == {"f": [1, "a"]}
-        assert said[0].startswith("Value at 'f[1]' will not read back: its str is no value of int")
+    def test_a_value_no_variant_holds_is_written_by_the_first(self) -> None:
+        """Nothing holds the mixed list whole, so the first variant writes it, each item as it is."""
+        assert _dumped(list[int] | list[str], [1, "a"]) == ({"f": [1, "a"]}, [])
 
     def test_an_empty_collection_is_the_first_variants(self) -> None:
         """Every variant holds an empty list."""
@@ -2421,25 +2242,22 @@ class TestAUnionPicksTheVariantHoldingTheWholeValue:
         """A generator is walked only to be written, so every item reaches the dump."""
         assert _dumped(Iterable[int] | Iterable[str], (i for i in [1, 2])) == ({"f": [1, 2]}, [])
 
-    def test_a_value_containing_itself_is_refused_as_such(self) -> None:
-        """The walk stops at a value it is inside, and the dump refuses the cycle."""
+    def test_a_value_containing_itself_is_cut_as_such(self) -> None:
+        """The walk stops at a value it is inside, and the dump writes a placeholder there."""
         cyclic: list[Any] = []
         cyclic.append(cyclic)
-        with pytest.raises(ConfargError, match="a value that contains itself"):
-            confarg.dump(make_target("f", _Lists)(f=cyclic))
+        dumped, said = _dumped(_Lists, cyclic)
+        assert dumped == {"f": ["<unwritten: list>"]}
+        assert said == ["Value at 'f[0]' is written as '<unwritten: list>': it is 'f', a value that contains itself."]
 
-    def test_a_value_past_the_depth_bound_is_refused_as_such(self) -> None:
-        """The walk stops at the bound, so the dump's own refusal is what a deep value meets."""
+    def test_a_value_past_the_depth_bound_is_cut_as_such(self) -> None:
+        """The walk stops at the bound, so the dump's own placeholder is what a deep value meets."""
         deep: list[Any] = []
         for _ in range(1000):
             deep = [deep]
-        with pytest.raises(ConfargError, match="nest"):
-            confarg.dump(make_target("f", _Lists)(f=deep))
-
-    def test_a_plain_field_still_names_the_item(self) -> None:
-        """Outside a union the check stays by class, so the warning stays at the item."""
-        _, said = _dumped(list[int], ["a"])
-        assert said[0].startswith("Value at 'f[0]' will not read back")
+        _, said = _dumped(_Lists, deep)
+        assert len(said) == 1
+        assert said[0].endswith("is written as '<unwritten: list>': it nests deeper than 64 levels.")
 
     @pytest.mark.parametrize(
         ("union", "value"),
@@ -2626,7 +2444,7 @@ _BIG = 10**400
 
 @pytest.mark.usefixtures("_marks")
 class TestARegisteredLeafsSubclassDumpsItsTag:
-    """An unregistered subclass of a registered leaf is written by its tag when the tag reads back (BUG-309)."""
+    """An unregistered subclass of a registered leaf that is a struct is written by its tag (BUG-309)."""
 
     @pytest.mark.parametrize(
         "tp",
@@ -2664,54 +2482,60 @@ class TestARegisteredLeafsSubclassDumpsItsTag:
         confarg.dump_file(target(f=_SubMark(3, 4)), path)
         assert confarg.load(target, files=[path], argv=[], env={}).f == _SubMark(3, 4)
 
-    def test_one_no_tag_spells_is_written_as_its_parent_with_a_warning(self) -> None:
-        """No tag reads back, so the parent's form is what is left, and it loses the class."""
-        assert _dumped(_Mark, _OpaqueMark(3)) == (
-            {"f": "3"},
-            ["Value at 'f' will not read back as _OpaqueMark: _Mark reads it as _Mark(x=3)."],
-        )
+    def test_one_with_its_own_constructor_writes_the_fields_it_stores(self) -> None:
+        """A dataclass's subclass is written as the fields it stores, whatever its own ``__init__`` takes."""
+        assert _dumped(_Mark, _OpaqueMark(3)) == ({"f": _class_tag(_OpaqueMark, x=3)}, [])
 
-    def test_a_class_with_no_dotted_path_is_written_as_its_parent_with_a_warning(self) -> None:
-        """A class defined in a function has no path a tag could name."""
+    def test_a_class_with_no_dotted_path_is_tagged_with_its_qualified_name(self) -> None:
+        """A class defined in a function is named by its qualified path, which does not import back."""
 
         @_dc
         class Local(_Mark):
             y: int = 0
 
-        assert _dumped(_Mark, Local(3, 4)) == (
-            {"f": "3"},
-            ["Value at 'f' will not read back as Local: _Mark reads it as _Mark(x=3)."],
-        )
+        assert _dumped(_Mark, Local(3, 4)) == ({"f": _class_tag(Local, x=3, y=4)}, [])
 
     @pytest.mark.parametrize(
         ("tp", "value", "written"),
         [
             pytest.param(datetime.date, _SubDay(2020, 1, 1), "2020-01-01", id="date"),
             pytest.param(Path, _SubPath("a"), "a", id="path"),
-            pytest.param(_PickyMark, _SubPickyMark("a"), "a", id="tag-refused"),
-            pytest.param(_PickyMark | None, _SubPickyMark("a"), "a", id="optional-tag-refused"),
         ],
     )
-    def test_one_that_reads_back_equal_as_its_parent_is_silent(self, tp: Any, value: Any, written: Any) -> None:
-        """No tag spells it, and nothing the program compares is lost; the tag tried leaves no warning of its own."""
+    def test_one_that_is_no_struct_is_written_as_its_parents_form(self, tp: Any, value: Any, written: Any) -> None:
+        """A date or a path subclass has no fields to write beside a class key, so its form is written."""
         assert _dumped(tp, value) == ({"f": written}, [])
-
-
-@pytest.mark.usefixtures("_marks")
-class TestARegisteredValueIsTaggedWhenItsFormDoesNotReadBack:
-    """A registered struct whose written form does not read back is written by the tag that does."""
 
     @pytest.mark.parametrize(
         "tp",
-        [pytest.param(_Mark, id="leaf"), pytest.param(_Mark | int, id="union"), pytest.param(Any, id="any")],
+        [pytest.param(_PickyMark, id="leaf"), pytest.param(_PickyMark | None, id="optional")],
+    )
+    def test_a_struct_subclass_writes_what_it_holds(self, tp: Any) -> None:
+        """Its parameters are written beside its class key; the bytes one is no value a file holds."""
+        dumped, said = _dumped(tp, _SubPickyMark("a"))
+        assert dumped == {"f": _class_tag(_SubPickyMark, a="a", b="<unwritten: bytes>")}
+        assert len(said) == 1
+
+
+@pytest.mark.usefixtures("_marks")
+class TestARegisteredValueIsWrittenAsItsForm:
+    """A registered leaf of its own class is written as its form; a struct of another class as its tag (FEAT-77)."""
+
+    @pytest.mark.parametrize(
+        "tp",
+        [pytest.param(_Mark, id="leaf"), pytest.param(_Mark | int, id="union")],
     )
     def test_a_registered_subclass_in_its_parents_position(self, tp: Any) -> None:
-        """The parent refuses the subclass's own form."""
+        """A struct of another class than its field's is written as its class key beside its fields."""
         assert _dumped(tp, _RegisteredSubMark(3, 4)) == ({"f": _class_tag(_RegisteredSubMark, x=3, y=4)}, [])
 
+    def test_a_registered_subclass_an_any_node_holds(self) -> None:
+        """A registered leaf of its own registered class is written as its form, in an ``Any`` node too."""
+        assert _dumped(Any, _RegisteredSubMark(3, 4)) == ({"f": "3:4"}, [])
+
     def test_a_registered_leaf_an_any_node_holds(self) -> None:
-        """An ``Any`` node reads its form as text."""
-        assert _dumped(Any, _Mark(3)) == ({"f": _class_tag(_Mark, x=3)}, [])
+        """An ``Any`` node writes a registered leaf's form, though it reads that form back as text."""
+        assert _dumped(Any, _Mark(3)) == ({"f": "3"}, [])
 
     def test_a_form_that_reads_back_is_kept(self) -> None:
         """The tag is only for what the form cannot carry."""
@@ -2719,20 +2543,17 @@ class TestARegisteredValueIsTaggedWhenItsFormDoesNotReadBack:
         assert _dumped(_RegisteredSubMark, _RegisteredSubMark(3, 4)) == ({"f": "3:4"}, [])
 
     def test_a_serializer_that_loses_state(self) -> None:
-        """Its form reads back as another value, and its tag holds the state."""
-        assert _dumped(_LossyMark, _LossyMark(2.6)) == ({"f": _class_tag(_LossyMark, v=2.6)}, [])
+        """The form the author registered is written, even where it drops what the value holds."""
+        assert _dumped(_LossyMark, _LossyMark(2.6)) == ({"f": 3}, [])
 
     def test_a_value_foreign_to_its_field_is_written_as_an_any_node_holds_it(self) -> None:
-        """A foreign value still says it does not read back."""
-        dumped, said = _dumped(int, _Mark(3))
-        assert dumped == {"f": _class_tag(_Mark, x=3)}
-        assert len(said) == 1
-        assert said[0].startswith("Value at 'f' will not read back: its _Mark is no value of int")
+        """A foreign registered leaf is written as its form, as an ``Any`` node writes it."""
+        assert _dumped(int, _Mark(3)) == ({"f": "3"}, [])
 
 
 @pytest.mark.usefixtures("_marks")
-class TestALeafThatDoesNotReadBackWarns:
-    """Every leaf is asked whether it reads back, as a key is (BUG-317)."""
+class TestALeafIsWrittenAsItsForm:
+    """Every leaf is written as its form, whatever its field reads that form back as (FEAT-77)."""
 
     @pytest.mark.parametrize(
         ("tp", "value", "written", "reason"),
@@ -2758,43 +2579,21 @@ class TestALeafThatDoesNotReadBackWarns:
             pytest.param(float | str, _BIG, _BIG, "as int: float reads it as inf.", id="too-large-in-a-union"),
         ],
     )
-    def test_warns(self, tp: Any, value: Any, written: Any, reason: str) -> None:
-        """The value is written as it stands, and the warning says what comes back."""
-        assert _dumped(tp, value) == ({"f": written}, [f"Value at 'f' will not read back {reason}"])
+    def test_it_is_written_as_its_form(self, tp: Any, value: Any, written: Any, reason: str) -> None:
+        """The value is written as it stands, with no warning of what a reload would read."""
+        del reason  # what the read-back said, before the dump stopped asking
+        assert _dumped(tp, value) == ({"f": written}, [])
 
-    def test_a_datetime_in_a_date_field_warns(self) -> None:
-        """A type checker reads a datetime as a date; construction refuses its text."""
+    def test_a_datetime_in_a_date_field_is_written_as_its_own_form(self) -> None:
+        """A type checker reads a datetime as a date; the dump writes the datetime's text."""
         value = datetime.datetime(2020, 1, 1, 5, tzinfo=datetime.UTC)
-        assert _dumped(datetime.date, value) == (
-            {"f": value.isoformat()},
-            ["Value at 'f' will not read back as datetime: date refuses it."],
-        )
+        assert _dumped(datetime.date, value) == ({"f": value.isoformat()}, [])
 
-    def test_a_native_datetime_in_a_date_field_warns(self) -> None:
-        """The object a writer holds is what construction is asked to read."""
+    def test_a_native_datetime_in_a_date_field_is_kept(self) -> None:
+        """The object a writer holds is written as it is."""
         value = datetime.datetime(2020, 1, 1, 5, tzinfo=datetime.UTC)
         target = make_target("f", datetime.date)
-        with pytest.warns(ConfargWarning, match="will not read back as datetime: date refuses it"):
-            assert confarg.dump(target(f=value), native_types=(datetime.datetime,)) == {"f": value}
-
-    @pytest.mark.parametrize(
-        ("tp", "value", "where"),
-        [
-            pytest.param(list[int], [True], "f[0]", id="list-item"),
-            pytest.param(tuple[int, int], (1, True), "f[1]", id="tuple-position"),
-        ],
-    )
-    def test_the_warning_names_where_the_leaf_is(self, tp: Any, value: Any, where: str) -> None:
-        """A leaf is asked at its own position."""
-        _, said = _dumped(tp, value)
-        assert said == [f"Value at '{where}' will not read back as bool: int refuses it."]
-
-    def test_a_dict_value_is_asked_too(self) -> None:
-        """A value of a dict is a leaf like any other."""
-        dumped, said = _dumped(dict[str, int], {"a": True})
-        assert dumped == {"f": {"a": True}}
-        assert len(said) == 1
-        assert "will not read back as bool: int refuses it." in said[0]
+        assert confarg.dump(target(f=value), native_types=(datetime.datetime,)) == {"f": value}
 
     @pytest.mark.parametrize(
         ("tp", "value"),
@@ -2836,30 +2635,20 @@ class TestALeafThatDoesNotReadBackWarns:
 
 
 @pytest.mark.usefixtures("_marks")
-class TestAFailingReadBackLeavesTheDumpWhole:
-    """A reader or an ``__eq__`` may raise anything: the dump finishes, and reports what it could not read."""
+class TestTheDumpRunsNoReader:
+    """No registered reader runs during a dump, so one that raises leaves it whole (FEAT-77)."""
 
-    def test_a_reader_that_raises_warns_with_its_cause(self) -> None:
-        """A value is written, and the exception named."""
-        assert _dumped(_Boom, _Boom()) == (
-            {"f": "x"},
-            ["Value at 'f' will not read back as _Boom: _Boom refuses it (RuntimeError: boom)."],
-        )
+    def test_a_reader_that_raises_is_never_run(self) -> None:
+        """The value is written as its form: no reader runs during a dump."""
+        assert _dumped(_Boom, _Boom()) == ({"f": "x"}, [])
 
-    def test_a_reader_that_raises_in_a_union_warns_once(self) -> None:
-        """Only the leaf says so: no other variant took the value."""
-        assert _dumped(_Boom | int, _Boom()) == (
-            {"f": "x"},
-            ["Value at 'f' will not read back as _Boom: _Boom refuses it (RuntimeError: boom)."],
-        )
+    def test_a_reader_that_raises_in_a_union_is_never_run(self) -> None:
+        """A union's leaf variant is written bare, and no reader runs."""
+        assert _dumped(_Boom | int, _Boom()) == ({"f": "x"}, [])
 
-    def test_a_reader_that_raises_on_a_key_warns_with_its_cause(self) -> None:
-        """A key is asked by the same rule."""
-        key = _Boom()
-        assert _dumped(dict[_Boom, int], {key: 1}) == (
-            {"f": {"x": 1}},
-            ["Key 'x' at 'f' will not read back as _Boom: _Boom refuses its text (RuntimeError: boom)."],
-        )
+    def test_a_reader_that_raises_on_a_key_is_never_run(self) -> None:
+        """A key is written as its form, by the same rule."""
+        assert _dumped(dict[_Boom, int], {_Boom(): 1}) == ({"f": {"x": 1}}, [])
 
     def test_an_eq_that_raises_decides_nothing(self) -> None:
         """The same class dumping back as the same form is the same value."""
@@ -2871,8 +2660,8 @@ class TestAFailingReadBackLeavesTheDumpWhole:
 
 
 @pytest.mark.usefixtures("_marks")
-class TestAUnionVariantReadsBackByEqualValue:
-    """A union asks that the value comes back equal and that its variant holds it, not that the class matches."""
+class TestAUnionLeafVariantIsWrittenAsItsForm:
+    """A union writes its leaf variant's form, whatever another variant reads back (FEAT-77)."""
 
     @pytest.mark.parametrize(
         ("tp", "value", "written"),
@@ -2887,24 +2676,18 @@ class TestAUnionVariantReadsBackByEqualValue:
         """No other variant takes it, so nothing is cast or warned of."""
         assert _dumped(tp, value) == ({"f": written}, [])
 
-    def test_a_bool_its_int_variant_refuses_warns_once(self) -> None:
-        """The refusal is the leaf's own: no other variant took it."""
-        said = ["Value at 'f' will not read back as bool: int refuses it."]
-        assert _dumped(int | str, value=True) == ({"f": True}, said)
+    def test_a_bool_in_an_int_variant_is_written_bare(self) -> None:
+        """The bool is written as it is, whatever the int variant reads back."""
+        assert _dumped(int | str, value=True) == ({"f": True}, [])
 
-    def test_a_datetime_its_date_variant_refuses_warns_once(self) -> None:
-        """The refusal is the leaf's own: no other variant took it."""
+    def test_a_datetime_in_a_date_variant_is_written_as_its_own_form(self) -> None:
+        """The datetime's text is written, whatever the date variant reads back."""
         value = datetime.datetime(2020, 1, 1, 5, tzinfo=datetime.UTC)
-        assert _dumped(datetime.date | int, value) == (
-            {"f": value.isoformat()},
-            ["Value at 'f' will not read back as datetime: date refuses it."],
-        )
+        assert _dumped(datetime.date | int, value) == ({"f": value.isoformat()}, [])
 
-    def test_another_variants_equal_value_is_still_cast(self) -> None:
-        """``Decimal`` steals the float and compares equal to it, but what comes back is no float."""
-        dumped, said = _dumped(Decimal | float, 1.5)
-        assert dumped == {"f": {"__cast__": "float", "__value__": 1.5}}
-        assert said == []
+    def test_a_float_another_variant_takes_is_written_bare(self) -> None:
+        """``Decimal`` takes the float back, but the dump writes a leaf variant bare."""
+        assert _dumped(Decimal | float, 1.5) == ({"f": 1.5}, [])
 
 
 class _DumpLimits(TypedDict):
@@ -2956,14 +2739,232 @@ class TestATypedDictDumpsTheKeysItHolds:
         [{"cpu": 1, "gpu": 2}, {"mem": "x"}, {"cpu": "1"}],
         ids=["extra", "missing", "type"],
     )
-    def test_a_dict_that_is_no_value_of_it_warns(self, limits: dict[str, object]) -> None:
-        """A dict holding an undeclared key, lacking a required one or holding a wrong type would not read back."""
-        with pytest.warns(ConfargWarning, match="will not read back"):
-            confarg.dump(_WithDumpTypedDicts(limits=limits))  # ty: ignore[invalid-argument-type]  # no _DumpLimits
+    def test_a_dict_that_is_no_value_of_it_is_written_as_it_is(self, limits: dict[str, object]) -> None:
+        """A dict holding an undeclared key, lacking a required one or holding a wrong type is written as it holds."""
+        assert confarg.dump(_WithDumpTypedDicts(limits=limits))["limits"] == limits  # ty: ignore[invalid-argument-type]  # no _DumpLimits
 
     def test_a_dict_holding_itself_ends_the_walk(self) -> None:
-        """A self-containing dict under a recursive TypedDict is refused, not recursed into without end."""
+        """A self-containing dict under a recursive TypedDict is cut by a placeholder, not recursed into without end."""
         loop: dict[str, object] = {}
         loop["child"] = loop
-        with pytest.raises(ConfargError):
-            confarg.dump(_WithDumpTypedDicts(tree=loop))  # ty: ignore[invalid-argument-type]  # no _DumpTree
+        with pytest.warns(ConfargWarning, match="a value that contains itself"):
+            dumped = confarg.dump(_WithDumpTypedDicts(tree=loop))  # ty: ignore[invalid-argument-type]  # no _DumpTree
+        assert dumped["tree"] == {"child": "<unwritten: dict>"}
+
+
+_BUILT: list[str] = []
+
+
+@_dc
+class _Counted:
+    """Records each construction, so a test sees whether the dump built one."""
+
+    x: int = 0
+
+    def __post_init__(self) -> None:
+        _BUILT.append("struct")
+
+
+class _CountedLeaf:
+    """A registered leaf whose reader records each read."""
+
+    def __init__(self, v: str) -> None:
+        self.v = v
+
+
+def _read_counted_leaf(value: object) -> _CountedLeaf:
+    _BUILT.append("leaf")
+    return _CountedLeaf(str(value))
+
+
+@pytest.fixture
+def _counted(leaf_registry: None) -> Iterable[None]:
+    confarg.register_leaf_type(_CountedLeaf, _read_counted_leaf, serialize=lambda c: c.v)
+    _BUILT.clear()
+    yield
+    _BUILT.clear()
+
+
+@pytest.mark.usefixtures("_counted")
+class TestTheDumpBuildsNothing:
+    """``dump()`` records the object's state and runs no construction to check it (FEAT-77)."""
+
+    @pytest.mark.parametrize(
+        ("tp", "value"),
+        [
+            pytest.param(Any, _Counted(1), id="struct-in-any"),
+            pytest.param(_Counted | int, _Counted(1), id="struct-in-a-union"),
+            pytest.param(_Counted, _Counted(1), id="struct"),
+            pytest.param(Any, _CountedLeaf("a"), id="leaf-in-any"),
+            pytest.param(_CountedLeaf | int, _CountedLeaf("a"), id="leaf-in-a-union"),
+            pytest.param(dict[_CountedLeaf, int], {_CountedLeaf("a"): 1}, id="leaf-key"),
+            pytest.param(int, _Counted(1), id="struct-foreign-to-its-field"),
+        ],
+    )
+    def test_no_constructor_or_reader_runs(self, tp: Any, value: Any) -> None:
+        """Neither a struct's constructor nor a registered reader runs during the dump."""
+        target = make_target("f", tp)(f=value)
+        _BUILT.clear()
+        confarg.dump(target)
+        assert _BUILT == []
+
+
+def _make_closure(offset: int) -> Any:
+    def shifted(x: int) -> int:
+        return x + offset
+
+    return shifted
+
+
+@_dc
+class _WithClosure:
+    name: str = "job"
+    hook: Any = None
+    retries: int = 3
+
+
+class TestAClosureIsWrittenByItsPath:
+    """A closure or a lambda is written by its qualified path, and every other field beside it (FEAT-77)."""
+
+    def test_every_other_field_is_written(self) -> None:
+        """The closure's path does not import back, and the dump records it with no warning."""
+        held = _WithClosure(hook=_make_closure(1))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ConfargWarning)
+            dumped = confarg.dump(held)
+        assert dumped == {"name": "job", "hook": {"bind": f"{__name__}._make_closure.<locals>.shifted"}, "retries": 3}
+
+
+class TestTheFileSaysWhatItIs:
+    """``dump_file()`` of an object heads a YAML or TOML file with a comment saying it is a record (FEAT-77)."""
+
+    _HEADER = (
+        f"# The state of a {__name__}._WithClosure object, written by confarg.dump_file() for inspection.\n"
+        "# It may not load back, or may load back as other values, without warning.\n"
+        "# confarg.dump_file(confarg.merge(...)) saves a configuration that loads back.\n"
+    )
+
+    @pytest.mark.parametrize("suffix", [".yaml", ".toml"])
+    def test_an_object_dump_has_the_header(self, tmp_path: Path, suffix: str) -> None:
+        """The header names the object's class, and the file still loads as data."""
+        out = tmp_path / f"c{suffix}"
+        confarg.dump_file(_WithClosure(hook="h"), out)
+        assert out.read_text(encoding="utf-8").startswith(self._HEADER)
+        assert confarg.load(_WithClosure, files=[out], argv=[], env={}) == _WithClosure(hook="h")
+
+    def test_json_has_no_header(self, tmp_path: Path) -> None:
+        """JSON holds no comment, so the file is the data alone."""
+        out = tmp_path / "c.json"
+        confarg.dump_file(_WithClosure(), out)
+        assert json.loads(out.read_text(encoding="utf-8")) == {"name": "job", "hook": None, "retries": 3}
+
+    @pytest.mark.parametrize("suffix", [".yaml", ".toml"])
+    def test_a_dict_dump_has_no_header(self, tmp_path: Path, suffix: str) -> None:
+        """A dict, such as ``merge()``'s, is a configuration that loads back: it is written as it is."""
+        out = tmp_path / f"c{suffix}"
+        confarg.dump_file({"name": "job", "retries": 3}, out)
+        assert not out.read_text(encoding="utf-8").startswith("#")
+
+    def test_a_merge_dump_loads_back(self, tmp_path: Path) -> None:
+        """``dump_file(merge(...))`` saves the configuration, which loads back as the object."""
+        out = tmp_path / "c.yaml"
+        confarg.dump_file(confarg.merge(_WithClosure, argv=["--retries", "5"], env={}), out)
+        assert confarg.load(_WithClosure, files=[out], argv=[], env={}) == _WithClosure(retries=5)
+
+
+def _local_bound_method() -> Any:
+    class Local:
+        def __init__(self, n: int) -> None:
+            self.n = n
+
+        def meth(self) -> int:
+            return self.n
+
+    return Local(3).meth
+
+
+class _ClassfnField:
+    """A callable instance holding a field spelled like the other object opener."""
+
+    def __init__(self, classfn: str, n: int) -> None:
+        self.classfn = classfn
+        self.n = n
+
+    def __call__(self) -> int:
+        return self.n
+
+
+class TestTheDumpKeepsWhatAPathCannotSay:
+    """Review findings on FEAT-77: an owner's state, an opener field, a module spelled with '<', the warning's place."""
+
+    def test_a_bound_method_of_a_local_class_keeps_its_owners_state(self) -> None:
+        """The owner's class does not import, and its fields are still written beside the method's path."""
+        method = _local_bound_method()
+        assert _dumped(Any, method) == ({"f": {"classfn": f"{__name__}.{method.__qualname__}", "n": 3}}, [])
+
+    def test_a_field_spelled_like_the_other_object_opener_goes_under_a_placeholder_key(self) -> None:
+        """A ``classfn`` field beside ``class`` would read as a second opener."""
+        dumped, said = _dumped(Any, _ClassfnField("x", 1))
+        assert dumped == {"f": {"class": f"{__name__}._ClassfnField", "<unwritten key: 'classfn'>": "x", "n": 1}}
+        warning = (
+            "Field 'classfn' at 'f' is written as \"<unwritten key: 'classfn'>\":"
+            " a spec reads 'classfn' as an object opener beside 'class'."
+        )
+        assert said == [warning]
+
+    def test_a_path_whose_module_starts_with_a_bracket_is_still_a_spec(self) -> None:
+        """Only a placeholder's own spelling keeps a string bare in an ``Any`` node."""
+
+        def f() -> None:
+            pass
+
+        f.__module__ = "<run_path>"
+        f.__qualname__ = "f"
+        assert _dumped(Any, f) == ({"f": {"bind": "<run_path>.f"}}, [])
+
+    def test_a_placeholder_warning_names_the_callers_line(self) -> None:
+        """The warning points at the ``dump()`` call, however deep the walk met the value."""
+        target = make_target("f", list[list[Any]])(f=[[1j]])
+        with pytest.warns(ConfargWarning) as record:
+            confarg.dump(target)
+        assert record[0].filename == __file__
+
+
+class _RaisingProperty:
+    def __init__(self, x: int) -> None:
+        self._x = x
+
+    @property
+    def x(self) -> int:
+        msg = "boom"
+        raise ValueError(msg)
+
+
+@dataclasses.dataclass
+class _TagBase:
+    a: int
+
+
+@dataclasses.dataclass
+class _TagSub(_TagBase):
+    classfn: str
+
+
+class TestTheDumpRecordsWhatAMemberCannotGive:
+    """A member whose reading raises, and a member the tag would overwrite, are recorded under placeholders."""
+
+    def test_a_property_that_raises_is_a_placeholder(self) -> None:
+        """The exception does not abort the dump: the warning names it."""
+        dumped, said = _dumped(Any, _RaisingProperty(1))
+        assert dumped == {"f": {"class": f"{__name__}._RaisingProperty", "x": "<unwritten: not held>"}}
+        assert said == ["Value at 'f.x' is written as '<unwritten: not held>': reading it raised ValueError: boom."]
+
+    def test_a_member_named_like_an_opener_keeps_its_value_beside_the_tag(self) -> None:
+        """A subclass's ``classfn`` field goes under a placeholder key, and the tag names the subclass."""
+        dumped, said = _dumped(_TagBase, _TagSub(a=1, classfn="kept"))
+        assert dumped == {"f": {"a": 1, "<unwritten key: 'classfn'>": "kept", "class": f"{__name__}._TagSub"}}
+        warning = (
+            "Field 'classfn' at 'f' is written as \"<unwritten key: 'classfn'>\": "
+            "a spec reads 'classfn' as an object opener beside 'class'."
+        )
+        assert said == [warning]

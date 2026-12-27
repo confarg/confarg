@@ -1285,23 +1285,27 @@ class TestAFileWritesAKeyAsItsFormatHoldsIt:
         assert (tmp_path / "out.toml").read_text() == "[d]\n1 = 5\n\n[a]\n2020-01-01 = 6\n"
 
     @pytest.mark.parametrize("suffix", _FORMATS)
-    def test_two_keys_spelled_alike_are_refused(self, tmp_path: Path, suffix: str) -> None:
-        """``1`` and ``'1'`` would both be written ``"1"``: refused, naming both keys and the path."""
+    def test_two_keys_spelled_alike_keep_both_values(self, tmp_path: Path, suffix: str) -> None:
+        """``1`` and ``'1'`` would both be written ``"1"``: the second is written under a placeholder key."""
+        out = tmp_path / f"c{suffix}"
+        with pytest.warns(ConfargWarning, match=r"Key '1' at 'a' is written as \"<unwritten key: '1'>\""):
+            confarg.dump_file(_AnyHolder({1: 5, "1": 6}), out)
+        assert confarg.load(_AnyHolder, argv=[], env={}, files=[out]).a == {"1": 5, "<unwritten key: '1'>": 6}
+
+    @pytest.mark.parametrize("suffix", _FORMATS)
+    def test_two_keys_spelled_alike_in_a_dict_are_refused(self, tmp_path: Path, suffix: str) -> None:
+        """A dict is a document to write as it is: ``1`` and ``'1'`` are refused, naming both keys and the path."""
         out = tmp_path / f"c{suffix}"
         fmt = _FORMAT_NAMES[suffix]
-        with (
-            pytest.warns(ConfargWarning, match="Key '1' at 'a' will not read back as int"),
-            pytest.raises(ConfargError, match=rf"keys 1 and '1' at 'a' to {fmt}"),
-        ):
-            confarg.dump_file(_AnyHolder({1: 5, "1": 6}), out)
+        with pytest.raises(ConfargError, match=rf"keys 1 and '1' at 'a' to {fmt}"):
+            confarg.dump_file({"a": {1: 5, "1": 6}}, out)
         assert not out.exists()
 
     def test_a_yaml_key_is_written_quoted(self, tmp_path: Path) -> None:
         """PyYAML quotes text another YAML reader would type, so every reader reads the key confarg does."""
         out = tmp_path / "c.yaml"
-        with pytest.warns(ConfargWarning, match="will not read back"):
-            confarg.dump_file(_AnyHolder({1: 6, None: 7}), out)
-        assert out.read_text() == "a:\n  '1': 6\n  'null': 7\n"
+        confarg.dump_file(_AnyHolder({1: 6, None: 7}), out)
+        assert out.read_text().splitlines()[3:] == ["a:", "  '1': 6", "  'null': 7"]
 
     @pytest.mark.parametrize("suffix", _FORMATS)
     def test_a_key_no_reader_reads_back_is_refused(self, tmp_path: Path, suffix: str) -> None:
@@ -1314,21 +1318,26 @@ class TestAFileRefusesAValueItsFormatDoesNotHold:
     """``dump_file()`` refuses a value its format does not hold, naming its path, leaving the file alone (BUG-251)."""
 
     @pytest.mark.parametrize("suffix", _FORMATS)
-    def test_an_object_no_configuration_spells_is_refused(self, tmp_path: Path, suffix: str) -> None:
-        """A lock in an ``Any`` field is no value a file holds: refused naming ``lock``, after ``dump()``'s warning."""
-        with (
-            pytest.warns(ConfargWarning, match="lock"),
-            pytest.raises(ConfargError, match=r"Cannot write .*lock.* at 'lock'"),
-        ):
-            confarg.dump_file(_LockHolder(), tmp_path / f"c{suffix}")
+    def test_an_object_no_configuration_spells_is_a_placeholder(self, tmp_path: Path, suffix: str) -> None:
+        """A lock in an ``Any`` field is no value a file holds: the file holds a placeholder naming its class."""
+        out = tmp_path / f"c{suffix}"
+        with pytest.warns(ConfargWarning, match="lock"):
+            confarg.dump_file(_LockHolder(), out)
+        assert confarg.load(_LockHolder, argv=[], env={}, files=[out]).lock == "<unwritten: _thread.lock>"
+
+    @pytest.mark.parametrize("suffix", _FORMATS)
+    def test_an_object_in_a_dict_is_refused(self, tmp_path: Path, suffix: str) -> None:
+        """A dict is written as it is, so a lock in it is refused, naming ``lock``."""
+        with pytest.raises(ConfargError, match=r"Cannot write .*lock.* at 'lock'"):
+            confarg.dump_file({"lock": threading.Lock()}, tmp_path / f"c{suffix}")
 
     @pytest.mark.parametrize("suffix", _FORMATS)
     def test_a_refused_dump_leaves_the_file_as_it_was(self, tmp_path: Path, suffix: str) -> None:
         """Nothing is written before the whole file is known to be writable."""
         out = tmp_path / f"c{suffix}"
         out.write_text("# hand-written\n")
-        with pytest.warns(ConfargWarning), pytest.raises(ConfargError):
-            confarg.dump_file(_LockHolder(), out)
+        with pytest.raises(ConfargError):
+            confarg.dump_file({"lock": threading.Lock()}, out)
         assert out.read_text() == "# hand-written\n"
 
     def test_a_raw_object_is_refused(self, tmp_path: Path) -> None:
@@ -1336,15 +1345,25 @@ class TestAFileRefusesAValueItsFormatDoesNotHold:
         with pytest.raises(ConfargError, match=r"Cannot write .*object.* at 'a\[1\]' to JSON"):
             confarg.dump_file({"a": [1, object()]}, tmp_path / "c.json")
 
+    def test_toml_refuses_none(self, tmp_path: Path) -> None:
+        """TOML has no null: a None in a dict is refused, naming its path and the formats that hold it."""
+        with pytest.raises(ConfargError, match=r"Cannot write None at 'timeout' to TOML.*YAML.*JSON"):
+            confarg.dump_file({"timeout": None}, tmp_path / "c.toml")
+
     @pytest.mark.parametrize(
-        "value",
-        [_Optional(), {"timeout": None}, _AnyHolder([1, None])],
-        ids=["typed", "raw", "any-list"],
+        ("value", "where"),
+        [(_Optional(), "timeout"), (_AnyHolder([1, None]), "a[1]")],
+        ids=["typed", "any-list"],
     )
-    def test_toml_refuses_none(self, tmp_path: Path, value: Any) -> None:
-        """TOML has no null: a None is refused, naming its path and the formats that hold it."""
-        with pytest.raises(ConfargError, match=r"Cannot write None at '(timeout|a\[1\])' to TOML.*YAML.*JSON"):
-            confarg.dump_file(value, tmp_path / "c.toml")
+    def test_toml_writes_an_objects_none_as_a_placeholder(self, tmp_path: Path, value: Any, where: str) -> None:
+        """TOML has no null: an object's None is written as a placeholder, and the warning says so."""
+        out = tmp_path / "c.toml"
+        with pytest.warns(ConfargWarning) as record:
+            confarg.dump_file(value, out)
+        assert [str(w.message) for w in record] == [
+            f"Value at {where!r} is written as '<unwritten: None>': TOML has no null.",
+        ]
+        assert '"<unwritten: None>"' in out.read_text()
 
     @pytest.mark.parametrize("suffix", [".json", ".yaml"])
     def test_json_and_yaml_hold_none(self, tmp_path: Path, suffix: str) -> None:

@@ -72,7 +72,7 @@ class LAB:
 
 A key the candidates tell apart by refusal still decides first: under `TaggedBool | TaggedStr`, a `Literal[1]` and a `Literal[2]` `id` beside a `bool` and a `str` `value`, `{id: 2, value: true}` builds `TaggedStr`, though `bool` ranks above `str` for `true`, because `TaggedBool` refuses the `2`.
 
-The dump's `_needs_tag` asks the same match, so a variant its value picks is written without the class key, and reads back.
+The dump asks no match: a union's struct variant is written with its class key ([serialization](../types/serialization.md#a-union-writes-its-struct-variant-with-its-class-key)).
 
 ## Why
 

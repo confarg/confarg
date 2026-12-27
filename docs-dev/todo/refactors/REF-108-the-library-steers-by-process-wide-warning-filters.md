@@ -30,11 +30,10 @@ Ten `with warnings.catch_warnings():` blocks sit in library paths, most of them 
 2. `ConfargWarning` silenced around a whole run, four blocks (the registration dry run is silenced on purpose: [a float reads an int as its digits](../../architecture/design-decisions/a-float-reads-an-int-as-its-digits.md#a-float-reads-an-int-as-its-digits), "each overflow warns once"):
    - `_pipeline.py::below_argv` and `cli/_build.py::_collect_loop_typed_specs`, the registration of the adapters;
    - `_typed_read.py::_read_tagged_leaf`, a whole `construct`;
-   - `_serialize.py::_read_quietly` and `_same_value`, the read-backs of a dump.
-3. `_serialize.py::_serialize_held_object` and `_reading_tag` record with `catch_warnings(record=True)` and replay what was kept with `warn_explicit`, original filename and line included.
+   - `_serialize.py::_read_quietly` and `_same_value`, the read-backs of `left_form`, the resolved dict's writer.
 
 Only `ConfargWarning` is silenced by 2, not everything.
-[FEAT-77](../features/FEAT-77-the-object-dump-is-forensic-with-no-read-back-promise.md) removes the dump's read-backs, and with them `_read_quietly`, `_same_value`'s block and the whole of group 3.
+The object dump runs no read-back; `left_form` keeps `_read_quietly` and `_same_value`.
 
 ## What closing it changes for a user
 
@@ -71,15 +70,15 @@ Under `error` and under `always`, and in the location each warning reports, the 
 
 ## The choice
 
-- (a) Accept Python's once-per-location under `default`, for all three groups or none.
+- (a) Accept Python's once-per-location under `default`, for both groups or none.
   A user who filters with `default` sees one overflow warning per line instead of one per load, on every front-end alike.
-  Costs: the sinks of group 2 (through `_parse_cli`, `_parse_env`, whose four `warnings.warn` sites count `stacklevel=4` from where they are, and the whole of `construct`) and, for group 3, a reimplementation of `warn_explicit`'s location capture; either puts the reported location, which a `default` filter keys on, at risk.
+  Costs: the sinks of group 2 (through `_parse_cli`, `_parse_env`, whose four `warnings.warn` sites count `stacklevel=4` from where they are, and the whole of `construct`); it puts the reported location, which a `default` filter keys on, at risk.
 - (b) Keep the per-occurrence behavior with the swaps gone, which needs the private `warnings._filters_mutated()` or an explicit reset of the registries, on purpose, after each load.
   Nothing a user sees changes; the library depends on a private function.
 - (c) Leave the filters as they are.
   Nothing changes, and the inferred race stays.
 
-Only (a) with all three groups, or (c), leaves every front-end alike.
+Only (a) with both groups, or (c), leaves every front-end alike.
 
 ## Design of group 1, which was built and reverted
 

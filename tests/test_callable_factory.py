@@ -20,6 +20,7 @@ import pytest
 
 import confarg
 from confarg._callable import _serialize_callable, _SpecWriter
+from confarg._unwritten import unwritten_text
 from confarg.exceptions import FieldPath, TypeCoercionError
 
 # ---------------------------------------------------------------------------
@@ -40,7 +41,11 @@ def _no_owner(owner: Any, at: FieldPath) -> dict[str, Any]:
 
 
 # Writes no owner, and each argument as the partial holds it.
-_ARGUMENTS_AS_HELD = _SpecWriter(fields=_no_owner, argument=lambda _tp, value, _at: value)
+_ARGUMENTS_AS_HELD = _SpecWriter(
+    fields=_no_owner,
+    argument=lambda _tp, value, _at: value,
+    unwritten=lambda _at, held, _reason: unwritten_text(held),
+)
 
 
 class _Optimizer:

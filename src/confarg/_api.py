@@ -47,7 +47,7 @@ from confarg._typedload._coerce import _type_kind, _TypeKind
 from confarg._typedload._construct import build_from_nothing
 from confarg._typedload._construct import construct as _tc
 from confarg._typedload._phase import decorating, two_phase
-from confarg._types import _MISSING, TagPolicy, _computed_text, _resolve_type, _root_kind, _spell_type
+from confarg._types import _MISSING, _computed_text, _resolve_type, _root_kind, _spell_type
 from confarg.exceptions import ConfargErrorGroup, MissingFieldError, MissingReferenceError, TypeCoercionError
 
 
@@ -600,51 +600,43 @@ def load[T](target: type[T] | TypeAliasType | UnionType, **opts: Unpack[MergeOpt
     return _build_for_cli(target, merged, _cli_prefix(options), reads.copies)
 
 
-def dump(
-    value: Any,
-    *,
-    tag_policy: TagPolicy = "auto",
-    native_types: Iterable[type] = (),
-) -> dict[str, Any]:
-    """Serialize a dataclass or plain-class instance to a config-compatible plain dict.
+def dump(value: Any, *, native_types: Iterable[type] = ()) -> dict[str, Any]:
+    """Serialize a dataclass or plain-class instance to a plain dict recording the state it holds.
 
-    The dump records the state the instance holds, not how it was produced:
-    ``${...}`` expressions are written as their resolved values, and a value a ``call:``
-    spec computed is written as that value, not as the call. A dataclass is written as the
-    fields it stores, a field computed in ``__post_init__`` (``field(init=False)``)
-    included and an ``InitVar`` left out, so such a dump records what the program ran with
-    but does not load back as it stands. A plain class is written as its ``__init__``
-    parameters, each read from the same-named attribute, property or slot the instance
-    holds. To save a configuration as written, with its expressions and its ``call:``
-    specs, pass the dict returned by ``merge()`` to ``dump_file()`` instead.
+    The dump is a record for inspection, written best effort: it may not load back, or may load
+    back as other values, without warning. To save a configuration that loads back, pass the dict
+    returned by ``merge()`` to ``dump_file()`` instead, which keeps its ``${...}`` expressions
+    and its ``call:`` specs.
 
-    The dict is a configuration, which ``build()`` and ``load()`` resolve: text the instance
-    holds that spells ``${...}`` is written escaped, ``"${x}"`` as ``"$${x}"``, so it reads
-    back as that text rather than as an expression, through ``from_dict()`` too. A dict key
+    A value is written as the object holds it, not as it was produced: an expression as its
+    resolved value, a ``call:`` spec as the value it computed. A dataclass is written as the
+    fields it stores, a field computed in ``__post_init__`` (``field(init=False)``) included and
+    an ``InitVar`` left out. A plain class is written as its ``__init__`` parameters, each read
+    from the same-named attribute, property or slot the instance holds. A struct is written with
+    its ``class`` key where its field's type does not name its class: an instance of a subclass,
+    and a struct variant of a union with another variant than ``None``. A union's leaf variant is
+    written bare. A value its field's type does not hold is written as an ``Any`` field holds it.
+
+    What nothing can write is written as the text ``"<unwritten: <class>>"``, with a
+    ``ConfargWarning`` naming its position: a value of a type no configuration file holds, such
+    as a ``complex`` or a lock, a parameter the instance does not hold (``"<unwritten: not
+    held>"``), a value that contains itself or nests deeper than 64 levels. A dict key written
+    as another one before it is written as ``"<unwritten key: <repr>>"``, its value kept.
+
+    Text the instance holds that spells ``${...}`` is written escaped, ``"${x}"`` as ``"$${x}"``,
+    so ``build()`` and ``load()`` read it as that text rather than as an expression. A dict key
     is written as it stands, since resolution reads no key.
 
-    A value its field's type does not hold — ``None`` in a field that is not optional, an
-    instance of an unrelated class — is written as an ``Any`` field holds it, with a
-    ``ConfargWarning``, since it will not load back.
-
     A value of a registered leaf type — a ``Path``, a ``Decimal``, a ``date`` — is written as
-    the text its type reads back, so the dict is ready for any writer, JSON's included.
-    *native_types* keeps the values of the types it names as the objects they are, for a
-    writer that holds them: ``confarg.dump(cfg, native_types=confarg.YAML_NATIVE_TYPES)``
-    leaves each ``date`` and ``datetime`` a date. A value matches by its own type, so
-    ``(date,)`` keeps a ``date`` and still writes a ``datetime`` as text; a datetime whose UTC
-    offset has seconds, which no writer reads back, is always written as text.
-
-    Each leaf is read back as its field's type reads it, which runs each registered coercion.
-    A subclass of a registered leaf that is not registered itself, and a registered dataclass
-    or plain class whose text does not read back, is written as its ``class`` key beside its
-    fields when that reads back as it. A leaf that still does not read back as an equal value,
-    such as ``True`` in an ``int`` field, is written with a ``ConfargWarning`` saying what comes
-    back.
+    its text, so the dict is ready for any writer, JSON's included. *native_types* keeps the
+    values of the types it names as the objects they are, for a writer that holds them:
+    ``confarg.dump(cfg, native_types=confarg.YAML_NATIVE_TYPES)`` leaves each ``date`` and
+    ``datetime`` a date. A value matches by its own type, so ``(date,)`` keeps a ``date`` and
+    still writes a ``datetime`` as text; a datetime whose UTC offset has seconds, which no
+    writer reads back, is always written as text.
 
     Args:
         value: A dataclass or plain-class instance.
-        tag_policy: ``"auto"`` (tag only when needed) or ``"always"`` (tag every union member).
         native_types: Registered leaf types written as the objects they are, not as text.
 
     Returns:
@@ -653,8 +645,6 @@ def dump(
     Raises:
         TypeError: If value is not a dataclass or plain-class instance, or *native_types*
             names a type that is no registered leaf type.
-        ConfargError: If the instance does not hold a field or a parameter it is dumped from,
-            nests deeper than 64 levels, or holds itself.
     """
     if isinstance(value, dict):
         msg = (
@@ -665,25 +655,20 @@ def dump(
     if isinstance(value, type) or _type_kind(type(value)) is not _TypeKind.STRUCT:
         msg = f"Expected a dataclass or plain-class instance, got {type(value).__name__}"
         raise TypeError(msg)
-    options = _DumpOptions(tag_policy, _check_native_types(native_types), f"dump {type(value).__name__}")
-    # Escaped once the whole dump is written: what it reads back while writing is the text itself.
+    options = _DumpOptions(_check_native_types(native_types), f"dump {type(value).__name__}")
     return escape_data(_serialize(type(value), value, (), options))
 
 
-def dump_file(
-    value: Any,
-    path: str | Path,
-    *,
-    tag_policy: TagPolicy = "auto",
-    native_types: Iterable[type] | None = None,
-) -> None:
+def dump_file(value: Any, path: str | Path, *, native_types: Iterable[type] | None = None) -> None:
     """Serialize and write to a config file.
 
     Accepts a dataclass or plain-class instance or a raw config dict (e.g. from ``merge()``
-    or ``resolve()``). A dict is written as it stands, so the dict ``merge()``
+    or ``resolve()``). A dict is a configuration, written as it stands, so the dict ``merge()``
     returns keeps its ``${...}`` expressions and ``call:`` specs, and the one ``resolve()``
-    returns its escaped text; an instance is written as ``dump()`` serializes it, as the
-    values it holds. The file extension picks the format (.toml, .yaml, .yml, .json).
+    returns its escaped text. An instance is written as ``dump()`` records it: a file for
+    inspection, which may not load back, or may load back as other values, without warning. A
+    YAML or a TOML file says so in a comment at its head; JSON has no comments. The file
+    extension picks the format (.toml, .yaml, .yml, .json).
 
     A value of a registered leaf type is written as its text, except for the types the
     format holds natively: a YAML or a TOML file writes a ``date`` and a ``datetime`` as its
@@ -691,15 +676,15 @@ def dump_file(
     none. *native_types* replaces that set, as :func:`dump`'s does.
 
     A TOML or a JSON file writes a dict key that is no string as its text, ``1`` as ``"1"`` and
-    a date as its ISO text, which a typed dict reads back as the key it was. What the format
-    does not hold is refused before the file is opened, which is then left as it was: an
-    object no configuration spells, a ``None`` in TOML, which has no null, a key with no text,
-    such as a tuple, or two keys of one dict written as the same text, ``1`` and ``"1"``.
+    a date as its ISO text. What the format does not hold — a ``None`` in TOML, which has no
+    null, a key with no text, such as a tuple, or two keys of one dict written as the same text,
+    ``1`` and ``"1"`` — is refused for a dict, before the file is opened, which is then left as it
+    was. For an instance, such a value is written as ``"<unwritten: <class>>"`` and such a key
+    as ``"<unwritten key: <repr>>"``, each with a ``ConfargWarning``.
 
     Args:
         value: A dataclass or plain-class instance, or a raw config dict.
         path: Path to the output file.
-        tag_policy: ``"auto"`` or ``"always"``.
         native_types: Registered leaf types written as the objects they are; None for the
             set the format holds natively.
 
@@ -707,12 +692,12 @@ def dump_file(
         TypeError: If value is not a dataclass or plain-class instance, or a dict, or
             *native_types* names a type that is no registered leaf type.
         InvalidConfigFileError: If the format is unsupported or the required library is not installed.
-        ConfargError: If *value* holds a value or a key the format does not hold, nests deeper
-            than 64 levels or holds itself, or :func:`dump` refuses it.
+        ConfargError: If the dict *value* holds a value or a key the format does not hold, or
+            nests deeper than 64 levels or holds itself.
     """
     native = _native_types_of(Path(path)) if native_types is None else _check_native_types(native_types)
     if isinstance(value, dict):
         refuse_overflow(value, f"write {path}")
         _dump_file(_serialize_untyped(value, native), Path(path))
     else:
-        _dump_file(dump(value, tag_policy=tag_policy, native_types=native), Path(path))
+        _dump_file(dump(value, native_types=native), Path(path), recorded=type(value))

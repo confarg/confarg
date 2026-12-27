@@ -157,9 +157,9 @@ class TestAGenericParameterizedApiece:
 
     @pytest.mark.parametrize("item", [3, "x"])
     def test_it_dumps_and_reads_back(self, item: Any) -> None:
-        """The dump picks the variant by what the instance holds, not by its class alone."""
+        """The dump writes the class key, and the read picks the binding by what the value holds."""
         dumped = confarg.dump(_Same(u=_g.Box(item=item)))
-        assert dumped == {"u": {"item": item}}
+        assert dumped == {"u": {"item": item, "class": f"{_MOD}.Box"}}
         assert confarg.from_dict(_Same, dumped).u == _g.Box(item=item)
 
     def test_two_classes_a_tag_subclasses_stay_ambiguous(self) -> None:

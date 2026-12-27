@@ -232,7 +232,7 @@ class PartSpec:
 
 The conversion is the descriptor's, inside `__init__`, after resolution: a reference reads the value as confarg constructs it under the input type, `${locate}` the text `'foo*'`, as it reads a value a `__post_init__` normalizes ([limitations](../limitations.md#expressions)).
 A held value the input type does not take (a handle-only `__set__(value: str)` holding the `Transform` it looked up) dumps as that state and does not read back, as an `init=False` field does ([limitations](../limitations.md#callables-and-serialization)).
-A descriptor with no `__get__` leaves the attribute reading back the descriptor itself: `dump()` refuses the field, naming the missing `__get__` ([limitations](../limitations.md#callables-and-serialization)).
+A descriptor with no `__get__` leaves the attribute reading back the descriptor itself: `dump()` writes the field as `'<unwritten: not held>'`, its warning naming the missing `__get__` ([limitations](../limitations.md#callables-and-serialization)).
 
 ## A descriptor returning itself on class access is no default
 
