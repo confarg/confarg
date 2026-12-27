@@ -56,6 +56,7 @@ from confarg._merge import (
     MergeDict,
     _accumulate_list_delete,
     _open_for_ops,
+    _peek,
     _peek_nested,
     _set_nested,
 )
@@ -2152,10 +2153,7 @@ def _restart_restated_node(data: MergeDict, path: list[str], target: Any) -> boo
 
     if not path:
         return False
-    at, node = merge_root(target), data
-    for part in path[:-1]:
-        at = at.child(part, node, None)
-        node = node.get(part) if isinstance(node, dict) else None
+    node, at = _peek(data, path[:-1], merge_root(target))
     # A key naming a target ("" stands for whatever is written) restates a node naming one.
     key = path[-1]
     if not isinstance(node, dict) or not at.replaces({key: ""}) or not at.replaces(node):
