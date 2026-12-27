@@ -467,7 +467,7 @@ class _Numbers:
     us_list: list[int | str] = dataclasses.field(default_factory=list)
     d: dict[str, float] = dataclasses.field(default_factory=dict)
     t: tuple[int, float] = (0, 0.0)
-    inner: _NumInner = dataclasses.field(default_factory=_NumInner)
+    inner: _NumInner | None = None
     colour: _NumColour = _NumColour.RED
     path: Path = Path()
     anything: Any = None
@@ -1286,16 +1286,45 @@ class TestAKeyDeleteThatMeetsNothingDeletesNothing:
         with pytest.raises(confarg.exceptions.MissingReferenceError):
             confarg.load(_Deleted, argv=["--data.x-", "--s", "${data.x}"], env={})
 
-    def test_resolve_holds_no_delete(self) -> None:
-        """``resolve()`` hands ``from_dict()`` what ``build()`` constructs from."""
+    def test_resolve_holds_only_the_delete_a_default_met(self) -> None:
+        """``resolve()`` hands ``from_dict()`` what ``build()`` constructs from: ``sub``'s instance holds ``p``."""
         raw = confarg.merge(_Deleted, argv=["--sub.p-", "--data.x-", "--data.y", "1"], env={})
-        assert confarg.resolve(_Deleted, raw) == {"data": {"y": 1}}
+        assert confarg.resolve(_Deleted, raw) == {"sub": {"p": DICT_DELETE}, "data": {"y": 1}}
         assert confarg.from_dict(_Deleted, raw) == confarg.build(_Deleted, raw) == _Deleted(data={"y": 1})
 
     def test_an_index_delete_with_no_base_list_is_still_refused(self) -> None:
         """An index names a position, which nothing below gives it."""
         with pytest.raises(confarg.exceptions.TypeCoercionError, match="requires a base list"):
             confarg.load(_Deleted, argv=["--xs.0-"], env={})
+
+
+@dataclasses.dataclass
+class _PortPair:
+    a: int = 1
+    p: int = 2
+
+
+@dataclasses.dataclass
+class _InstanceRoundTrip:
+    """An instance default a source refines and deletes in (FEAT-39)."""
+
+    sub: _PortPair = dataclasses.field(default_factory=lambda: _PortPair(a=10, p=5))
+
+
+class TestAnInstanceDefaultRoundTrips:
+    """``from_dict(T, resolve(T, raw))`` builds what ``build(T, raw)`` builds over an instance default (FEAT-39)."""
+
+    def test_resolve_writes_the_refined_instance_and_its_met_delete(self) -> None:
+        """The instance's ``a`` is kept, its ``p`` deleted, so read back it falls to ``_PortPair``'s own."""
+        raw = confarg.merge(_InstanceRoundTrip, argv=["--sub.p-"], env={})
+        resolved = confarg.resolve(_InstanceRoundTrip, raw)
+        assert resolved == {"sub": {"a": 10, "p": DICT_DELETE}}
+        built = confarg.build(_InstanceRoundTrip, raw)
+        assert confarg.from_dict(_InstanceRoundTrip, resolved) == built == _InstanceRoundTrip(_PortPair(10, 2))
+
+    def test_from_dict_refines_it(self) -> None:
+        """A caller's partial dict is a patch over the instance, as for a dict default."""
+        assert confarg.from_dict(_InstanceRoundTrip, {"sub": {"p": 7}}).sub == _PortPair(a=10, p=7)
 
 
 @dataclasses.dataclass
@@ -1755,12 +1784,18 @@ class TestAMadeDefaultIsMadeOnce:
         assert confarg.load(_MadeDict, argv=["--d.q-"], env={}).d == {"z": 1}
         assert _FACTORY_CALLS == ["d"]
 
-    def test_a_union_of_structs_runs_no_factory_before_the_dry_pass(self) -> None:
-        """``Db | None`` takes no value the layer lays, so ``field(default_factory=Db)`` waits for the real pass."""
+    @pytest.mark.parametrize("target", [_App, _MaybeDb])
+    def test_a_struct_factory_runs_once_before_the_dry_pass(self, target: type[_App] | type[_MaybeDb]) -> None:
+        """Its instance is laid, so ``field(default_factory=Db)`` runs before every error is found, once (FEAT-39)."""
         _BUILT_DBS.clear()
         with pytest.raises(ConfargError):
-            confarg.load(_MaybeDb, argv=["--port", "x"], env={})
-        assert _BUILT_DBS == []
+            confarg.load(target, argv=["--port", "x"], env={})
+        assert _BUILT_DBS == ["h"]
+        _BUILT_DBS.clear()
+        db = confarg.load(target, argv=[], env={}).db
+        assert db is not None
+        assert db.host == "h"
+        assert _BUILT_DBS == ["h"]
 
     def test_a_reference_reads_the_object_the_field_holds(self) -> None:
         """A factory giving a new value on each call is read and built as one value."""
@@ -1779,15 +1814,6 @@ class TestAMadeDefaultIsMadeOnce:
         """Below a field built from ``{}``, a made default is taken whole too."""
         run = confarg.load(_MadeOuter, argv=["--log", "id-${inner.run_id}"], env={})
         assert run.log == f"id-{run.inner.run_id}"
-
-    def test_the_dry_pass_runs_no_factory(self) -> None:
-        """``field(default_factory=Db)`` builds no ``Db`` before every error is found."""
-        _BUILT_DBS.clear()
-        with pytest.raises(ConfargError):
-            confarg.load(_App, argv=["--port", "x"], env={})
-        assert _BUILT_DBS == []
-        assert confarg.load(_App, argv=[], env={}).db.host == "h"
-        assert _BUILT_DBS == ["h"]
 
 
 @dataclasses.dataclass

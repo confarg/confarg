@@ -162,16 +162,19 @@ class _Keeps(enum.Enum):
 
 
 def _keeps(tp: Any, *, fixed: bool) -> _Keeps:
-    """Return which key deletes a node of type *tp* keeps: all at a fixed-length node or a dict, none at a struct.
+    """Return which key deletes a node of type *tp* keeps: all at a fixed-length node or a dict, else its data keys'.
 
-    A union of several variants keeps those of the keys it reads as data where one variant is a
-    dict or a struct is among them, so its struct match reads the keys the sources wrote.
+    A struct, and a union where a dict or a struct is among the variants, keeps those of the
+    keys it reads as data: an instance default below holds the field too, and a union's struct
+    match reads the keys the sources wrote. Its class key's delete is spent.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-dicts-deleted-key-stays-gone
     """
-    branches = _union_branches(tp)
-    kinds = {_type_kind(b) for b in branches}
+    kinds = {_type_kind(b) for b in _union_branches(tp)}
     if fixed or kinds == {_TypeKind.DICT}:
         return _Keeps.ALL
-    if len(branches) > 1 and kinds & {_TypeKind.DICT, _TypeKind.STRUCT}:
+    if kinds & {_TypeKind.DICT, _TypeKind.STRUCT}:
         return _Keeps.DATA_KEYS
     return _Keeps.NONE
 

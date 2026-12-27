@@ -19,7 +19,7 @@ A fixed-length sequence has no length to shrink, so the only meaning a delete ca
 ## The delete removes the position from the default too
 
 The default layer lays a field's default below every source ([a field default is the base layer](a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer)), and the delete reaches it: `pt: Pt = Pt(5, 6)` with `--pt.x-` builds `Pt(1, 6)`, and over a file's `[7, 8]` `Pt(1, 8)`.
-What is left is the type's own answer, the class default, exactly as a struct's instance default would leave the class's once it is laid.
+What is left is the type's own answer, the class default, as a struct's instance default leaves the class's.
 A fixed tuple has no answer of its own, so its position is `None` or missing; reading the field default per position instead, `(1, 8)`, was rejected: a delete would then mean one thing over a file and another over nothing, and the tuple's default would act as per-position defaults it never declared.
 
 ## How each stage carries it

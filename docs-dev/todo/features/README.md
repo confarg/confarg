@@ -20,7 +20,6 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 | [FEAT-16 — Let `__cast__` name a leaf type by dotted path](FEAT-16-dotted-cast-names.md) | minor |  | M | medium | behavior |
 | [FEAT-17 — An end-of-options separator (`--`)](FEAT-17-end-of-options-separator.md) | minor |  | M | medium | behavior |
 | [FEAT-24 — Writing a configuration back to a URL](FEAT-24-writing-a-configuration-to-a-url.md) | minor |  | M | low | behavior |
-| [FEAT-39 — A struct instance default is no base layer](FEAT-39-a-struct-instance-default-is-no-base.md) | minor |  | M | medium | none |
 | [FEAT-41 — A tyro adapter](FEAT-41-a-tyro-adapter.md) | minor |  | M | medium | behavior |
 | [FEAT-48 — A resolved dictionary that replays a run](FEAT-48-a-resolved-dictionary-that-replays-a-run.md) | minor |  | M | medium | behavior |
 | [FEAT-49 — Registering how a class dumps](FEAT-49-registering-how-a-class-dumps.md) | minor |  | M | medium | behavior |

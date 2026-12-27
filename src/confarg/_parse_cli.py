@@ -45,6 +45,7 @@ from confarg._cast import (
     resolve_forced_value,
     root_cast_folds,
 )
+from confarg._conformance import is_protocol
 from confarg._depth import refuse_long_path
 from confarg._dictexpr._expressions import _list_index, is_whole_expression
 from confarg._merge import (
@@ -75,6 +76,7 @@ from confarg._naming import (
 from confarg._typedload._coerce import _try_coerce, _type_kind, _TypeKind
 from confarg._typedload._construct import _is_typed_call, _reads_specs, _selects_none, _takes_typed_call, opener_reader
 from confarg._types import (
+    _class_of,
     _dict_kv,
     _elem_type,
     _fixed_seq_types,
@@ -435,11 +437,24 @@ def _step(  # noqa: C901  # one answer per kind of step
             # The tag is the fallback, so it resolves only at a position no member of its
             # exact spelling reaches; its value is a class path, below which nothing lies.
             yield stone, _WalkState(str, str_subtree=False, in_spec=below_spec)
+        elif _is_protocol_node(node):
+            # Its implementer is known only once a class key, or a default's, names it: as below
+            # an Any, the key is an Any node, and construction reads it by that class.
+            yield stone, _WalkState(Any, str_subtree=False, in_spec=below_spec)
         elif takes_untyped_argument(node, part):
             # Construction reads an argument no annotation types as Any (_callable.argument_types).
             yield stone, _WalkState(Any, str_subtree=False, in_spec=True)
         else:
             yield stone, None
+
+
+def _is_protocol_node(node: Any) -> bool:
+    """Return whether *node* is a Protocol: its members are those of a class only a naming knows.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-node-types-its-keys-by-the-class-it-names.md#no-naming-known
+    """
+    return _type_kind(node) is _TypeKind.STRUCT and is_protocol(_class_of(_resolve_type(node)))
 
 
 def _naming_read_at(naming: Any, depth: int) -> MergeDict | None:
@@ -577,6 +592,7 @@ def _is_collection_patch_path(target: Any, parts: list[str], named: NamingView |
 
     Such paths (e.g. ``users.0``, ``dbs.1.port``, ``foo.bar``) are open-ended, so no
     static walk can list them: the adapters register their flags when argv types them.
+    A key below a Protocol is one too, its implementer's members known to no static walk.
     Pure struct-field, namedtuple, and callable paths return False; a collection or a
     namespace below a namedtuple's field is a patch, as one below a struct's is.
 
@@ -584,7 +600,9 @@ def _is_collection_patch_path(target: Any, parts: list[str], named: NamingView |
         docs-dev/architecture/cli-adapters/collection-patch-parity.md#collection-patch-parity
     """
     return any(
-        _type_kind(e.stone.node) in _COLLECTION_KINDS or parts[k] in _locals_keys_nested(e.stone.reached)
+        _type_kind(e.stone.node) in _COLLECTION_KINDS
+        or _is_protocol_node(e.stone.node)
+        or parts[k] in _locals_keys_nested(e.stone.reached)
         for k, e in _walk_path(target, parts, named=named).edges()
     )
 

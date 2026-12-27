@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 import enum
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -174,8 +174,8 @@ class _Job:
 class _HoldsStructUnions:
     """Unions of structs no class key names."""
 
-    db: _Sqlite | _Postgres = field(default_factory=_Sqlite)
-    v: _IntX | _StrX = field(default_factory=_IntX)
+    db: _Sqlite | _Postgres | None = None
+    v: _IntX | _StrX | None = None
     job: _Job | dict[str, str] = field(default_factory=dict)
 
 
@@ -207,10 +207,10 @@ class _HoldsList:
 class _Deletes:
     """A field of each kind a key delete can stand below, none with a laid default."""
 
+    inner: _NeedsHost
     d: dict[str, int] = field(default_factory=dict)
     dd: dict[str, dict[str, int]] = field(default_factory=dict)
     a: Any = None
-    inner: _Inner = field(default_factory=_Inner)
     opt: _Inner | None = None
     either: _Inner | _Other | None = None
     ld: list[dict[str, int]] = field(default_factory=list)
@@ -263,14 +263,98 @@ class TestWhatIsLaid:
 
         assert _lay(_Factory, {}) == ({}, set())
 
-    def test_a_tuple_of_instances_is_not_laid(self) -> None:
-        """A struct instance is not laid, inside a tuple too."""
+    def test_a_tuple_of_instances_is_laid_as_their_members(self) -> None:
+        """Each instance is laid as the members it holds, inside a tuple too (FEAT-39)."""
 
         @dataclass
         class _HoldsInstances:
-            pair: tuple[_Inner, _Inner] = (_Inner(), _Inner())
+            pair: tuple[_Inner, _Inner] = (_Inner(), _Inner(port=1))
 
-        assert _lay(_HoldsInstances, {}) == ({}, set())
+        assert _lay(_HoldsInstances, {}) == ({"pair": [{"port": 80}, {"port": 1}]}, {("pair",)})
+
+
+@dataclass
+class _Seeded:
+    """A dataclass whose instance does not hold its ``InitVar``."""
+
+    n: int = 1
+    seed: InitVar[int] = 0
+
+    def __post_init__(self, seed: int) -> None:
+        self.n += seed
+
+
+class _KeepsAnother:
+    """A plain class that does not hold its parameter ``b`` as itself."""
+
+    def __init__(self, a: int = 1, b: int = 2) -> None:
+        self.a = a
+        self._b = b
+
+
+@dataclass
+class _HoldsItself:
+    """An instance holding itself."""
+
+    me: Any = None
+
+
+def _holding_itself() -> _HoldsItself:
+    held = _HoldsItself()
+    held.me = held
+    return held
+
+
+@dataclass(frozen=True)
+class _Frozen:
+    """A struct whose instance a dataclass takes as a plain default."""
+
+    port: int = 80
+
+
+@dataclass
+class _Instances:
+    """Struct instance defaults, laid or not (FEAT-39)."""
+
+    inner: _Inner = field(default_factory=lambda: _Inner(port=1))
+    frozen: _Frozen = _Frozen(9)
+    items: list[_Inner] = field(default_factory=lambda: [_Inner(port=2)])
+    anything: Any = field(default_factory=lambda: _Inner(port=3))
+    seeded: _Seeded = field(default_factory=lambda: _Seeded(seed=5))
+    keeps: _KeepsAnother = field(default_factory=_KeepsAnother)
+    itself: _HoldsItself = field(default_factory=_holding_itself)
+    optional: list[_Inner] | None = field(default_factory=lambda: [_Inner(port=4)])
+    optional_dict: dict[str, _Inner] | None = field(default_factory=lambda: {"k": _Inner(port=5)})
+
+
+class TestAnInstanceIsLaidAsItsMembers:
+    """An instance default is laid as the constructor's members it holds, or not at all (FEAT-39)."""
+
+    def test_an_instance_is_laid_as_its_members(self) -> None:
+        """Declared or made, alone, in a list or under ``Any``, where ``Any`` takes its class key."""
+        data, untouched = _lay(_Instances, {})
+        assert data["inner"] == {"port": 1}
+        assert data["frozen"] == {"port": 9}
+        assert data["items"] == [{"port": 2}]
+        assert data["anything"] == {"port": 3, _TAG: f"{__name__}._Inner"}
+        assert {("inner",), ("frozen",), ("items",), ("anything",)} <= untouched
+
+    def test_an_optional_containers_elements_are_typed_by_the_variant_holding_it(self) -> None:
+        """Below ``list[_Inner] | None``, an element is an ``_Inner``, laid with no class key, as the dump writes it."""
+        data, _ = _lay(_Instances, {})
+        assert (data["optional"], data["optional_dict"]) == ([{"port": 4}], {"k": {"port": 5}})
+
+    @pytest.mark.parametrize("name", ["seeded", "keeps", "itself"])
+    def test_an_instance_not_holding_its_members_is_not_laid(self, name: str) -> None:
+        """An ``InitVar`` the instance does not hold, a parameter kept under another name, an instance in itself."""
+        data, _ = _lay(_Instances, {})
+        assert name not in data
+
+    def test_a_source_refines_it(self) -> None:
+        """The source's key over the instance's members, as over a lower file holding them."""
+        data, _ = _lay(_Instances, {"inner": {"port": 7}, "items": {ListOp.APPEND: [{"port": 8}]}})
+        assert data["inner"] == {"port": 7}
+        assert data["items"] == [{"port": 2}, {"port": 8}]
 
 
 class TestWhereItIsLaid:
@@ -279,8 +363,8 @@ class TestWhereItIsLaid:
     def test_a_required_all_default_struct_is_laid_whole(self) -> None:
         """Construction builds it from ``{}``, so its class's defaults are what it holds."""
         data, untouched = _lay(_Outer, {})
-        assert data == {"inner": {"port": 80}}
-        assert untouched == {("inner",)}
+        assert data == {"inner": {"port": 80}, "made": {"port": 1}}
+        assert untouched == {("inner",), ("made",)}
 
     def test_a_struct_built_from_nothing_through_its_own_required_field_is_laid_whole(self) -> None:
         """Construction builds ``_NeedsInner`` from ``{}`` by building its own field, at any depth (BUG-304)."""
@@ -293,10 +377,10 @@ class TestWhereItIsLaid:
         assert _lay(_NeedsBase, {}) == ({}, set())
 
     def test_a_present_node_gets_its_classs_defaults(self) -> None:
-        """Below a node the data holds, every absent field with a default is laid."""
+        """Below a node the data holds, every absent field with a default is laid, the instance default's first."""
         data, untouched = _lay(_Outer, {"needy": {"host": "h"}, "made": {}})
         assert data["needy"] == {"host": "h", "port": 80}
-        assert data["made"] == {"port": 80}
+        assert data["made"] == {"port": 1}
         assert ("needy", "port") in untouched
 
     def test_a_tag_lays_the_tagged_classs_defaults(self) -> None:

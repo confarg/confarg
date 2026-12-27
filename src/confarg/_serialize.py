@@ -10,6 +10,7 @@ Dev Notes:
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import enum
 import inspect
 import math
@@ -374,11 +375,49 @@ def _serialize_declared_struct(tp: Any, instance: Any, path: FieldPath, opts: _D
     """
     if _untaggable_implementer(tp, instance):
         return _serialize_any(instance, path, opts)
-    written = _written_struct(tp, instance)
+    written, tagged = _declared_struct_written_as(tp, instance)
     out = _serialize_struct(written, instance, path, opts)
-    if written is not tp or _demands_tag(tp):
-        return _with_tag(written, out, path, opts)
-    return out
+    return _with_tag(written, out, path, opts) if tagged else out
+
+
+def _declared_struct_written_as(tp: Any, instance: Any) -> tuple[Any, bool]:
+    """Return the struct *instance* is written as where the struct *tp* is declared, and whether its class key is.
+
+    The class key is written where the type alone does not name the class: for an instance of a
+    subclass, and for any instance of a struct that demands it (:func:`_demands_tag`).
+    """
+    written = _written_struct(tp, instance)
+    return written, written is not tp or _demands_tag(tp)
+
+
+def struct_written_as(tp: Any, instance: Any) -> tuple[Any, bool] | None:
+    """Return the struct *instance* is written as where *tp* is declared, and whether its class key is.
+
+    As the dump writes it: a declared struct by :func:`_declared_struct_written_as`; a union's
+    struct variant with its class key when another variant than None stands beside it, else as
+    that variant declared; and, under ``Any`` or a union no variant of which holds it, any struct
+    with its class key. None for a value written as no struct: one no struct holds, a Protocol's
+    implementer that is no struct, or one at a type of another kind.
+
+    Dev Notes:
+        docs-dev/architecture/types/serialization.md#a-union-writes-its-struct-variant-with-its-class-key
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
+    """
+    tp = _resolve_type(tp)
+    kind = _type_kind(tp)
+    if kind is _TypeKind.UNION:
+        variant = _find_variant_type(tp, instance)
+        if variant is not None and _is_struct_variant(variant) and not _untaggable_implementer(variant, instance):
+            if len(_union_args_no_none(tp)) == 1:
+                return _declared_struct_written_as(variant, instance)
+            return _written_struct(variant, instance), True
+        kind = _TypeKind.ANY if variant is None or variant is Any else None
+    elif kind is _TypeKind.STRUCT and _holds(tp, instance) and not _untaggable_implementer(tp, instance):
+        return _declared_struct_written_as(tp, instance)
+    cls = type(instance)
+    if kind is _TypeKind.ANY and _is_struct(cls) and _registered_leaf_of(instance) is None and not callable(instance):
+        return cls, True
+    return None
 
 
 def _serialize_struct(
@@ -496,11 +535,15 @@ def _reads_as_field(instance: Any, name: str, attribute: Any) -> bool:
 
     A dataclass field reads a class attribute as the instance's value, its declared default or a
     subclass's override; a descriptor with a ``__set__`` is no value, it is what the field is set through.
+    An ``InitVar`` or a ``ClassVar`` is no field: its class attribute is the class's default, which
+    the instance does not hold.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/the-object-dump-writes-state.md#a-dataclass-dumps-the-fields-it-stores
     """
-    return name in getattr(type(instance), "__dataclass_fields__", {}) and not hasattr(type(attribute), "__set__")
+    cls = type(instance)
+    is_field = dataclasses.is_dataclass(cls) and any(f.name == name for f in dataclasses.fields(cls))
+    return is_field and not hasattr(type(attribute), "__set__")
 
 
 def _unheld_member_reason(tp: Any, instance: Any, name: str, *, class_attribute: bool) -> str:
