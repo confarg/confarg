@@ -49,6 +49,7 @@ from confarg._typedload._coerce import _registered_leaf_of, _type_kind, _TypeKin
 from confarg._typedload._construct import _UNSET as _UNSET_POSITION
 from confarg._typedload._construct import (
     MadeDefault,
+    MadeMembers,
     TagReading,
     _is_typed_call,
     builds_from_nothing,
@@ -134,7 +135,7 @@ class LaidDefaults(NamedTuple):
 
     data: MergeDict
     untouched: tuple[DataPath, ...]
-    made: dict[DataPath, Any]
+    made: dict[DataPath, MadeDefault]
     met_deletes: tuple[DataPath, ...]
     undecided: list[Undecided]
     counted_deletes: list[DataPath]
@@ -150,7 +151,7 @@ class _Walk:
 
     for_resolution: bool
     untouched: list[DataPath] = dataclasses.field(default_factory=list)
-    made: dict[DataPath, Any] = dataclasses.field(default_factory=dict)
+    made: dict[DataPath, MadeDefault] = dataclasses.field(default_factory=dict)
     met_deletes: list[DataPath] = dataclasses.field(default_factory=list)
     undecided: list[Undecided] = dataclasses.field(default_factory=list)
     counted_deletes: list[DataPath] = dataclasses.field(default_factory=list)
@@ -332,18 +333,18 @@ def drop_untouched(data: MergeDict, laid: LaidDefaults, *, for_construction: boo
     met a laid default is put back where it stood, so the dict reads back as the same build.
     Either way, each delete a union's struct match counted is put back met, which the layer
     took out so that resolution never reads it: construction's match counts it again. Where
-    a made default stands in its place for construction, the default is left: its key holds
-    the field the delete would count, and the factory is not run again.
+    a made default stands in its place for construction, the default is left, marked as
+    standing at a delete, so the match counts its key and the factory is not run again.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#untouched-defaults-are-taken-out-again
         docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#how-each-stage-carries-it
     """
+    made = laid.made if for_construction else {}
     for path in laid.untouched:
-        data = _at(data, path, laid.made[path] if for_construction and path in laid.made else _REMOVED)
+        data = _at(data, path, made.get(path, _REMOVED))
     for path in laid.counted_deletes:
-        if not (for_construction and path in laid.made):
-            data = _at(data, path, _MET_DELETE)
+        data = _at(data, path, made[path].at_a_delete() if path in made else _MET_DELETE)
     if not for_construction:
         for path in laid.met_deletes:
             data = _at(data, path, DICT_DELETE)
@@ -652,7 +653,7 @@ def _struct(cls: Any, node: MergeDict, path: DataPath, walk: _Walk) -> Any:
             out[name] = _struct(_resolve_type(ft), {}, fpath, inner)
             walk.untouched.append(fpath)
             if made := {p[-1]: m for p, m in inner.made.items() if p[:-1] == fpath}:
-                walk.made[fpath] = made
+                walk.made[fpath] = MadeMembers(made)
     return _copied_if_changed(node, out)
 
 

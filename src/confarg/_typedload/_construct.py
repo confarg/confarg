@@ -742,19 +742,32 @@ class MadeDefault:
     """A default a ``default_factory`` made for the default layer, which no source touched: construction takes it whole.
 
     The object a reference read is the one the field holds, so the factory is not called again.
-    No container: a walk over the data meets it as a leaf.
+    No container: a walk over the data meets it as a leaf. No source wrote its key either, so a
+    union's struct match does not read it (:func:`_field_keys`), unless *deleted*: the key is
+    then one a delete removed, which the match counts (:func:`deletes_apart`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-made-default-is-made-once
     """
 
-    __slots__ = ("value",)
+    __slots__ = ("deleted", "value")
 
-    def __init__(self, value: Any) -> None:
+    def __init__(self, value: Any, *, deleted: bool = False) -> None:
         self.value = value
+        self.deleted = deleted
+
+    def at_a_delete(self) -> MadeDefault:
+        """Return this default standing at a key a delete removed."""
+        return type(self)(self.value, deleted=True)
 
     def __repr__(self) -> str:
         return f"<made default {self.value!r}>"
+
+
+class MadeMembers(MadeDefault):
+    """The made defaults below a field built from nothing, by member: construction builds the field from them."""
+
+    __slots__ = ()
 
 
 def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
@@ -770,7 +783,9 @@ def construct(tp: Any, data: Any, *, path: FieldPath = ()) -> Any:
     """
     if isinstance(data, Unbuilt):
         return data  # a call's value in the dry pass: nothing to read until it is made
-    if isinstance(data, MadeDefault):
+    if isinstance(data, MadeMembers):
+        data = data.value
+    elif isinstance(data, MadeDefault):
         return data.value
     tp = _resolve_type(tp)
     pinned = _try_pinned_dict(data)
@@ -1762,8 +1777,15 @@ def _structurally_matches(var: Any, keys: set[str | ListOp]) -> bool:
 
 
 def _field_keys(data: MergeDict) -> set[str | ListOp]:
-    """Return the keys of *data* a struct would read as fields: all but the class key, which no member spells."""
-    return set(data) - {_defaults.CLASS_KEY}
+    """Return the keys of *data* a source wrote for a struct to read as fields.
+
+    All but the class key, which no member spells, and those the default layer left a made
+    default at (:class:`MadeDefault`): it picked the variant without them.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-made-default-is-made-once
+    """
+    return {k for k, v in data.items() if not isinstance(v, MadeDefault)} - {_defaults.CLASS_KEY}
 
 
 def _disambiguate_struct(variants: list[Any], data: MergeDict, deleted: frozenset[str] = frozenset()) -> list[Any]:
@@ -1804,14 +1826,16 @@ def deletes_apart(data: Any, variants: list[Any]) -> tuple[Any, frozenset[str]]:
     delete counts: one that met nothing names no key of the value below. A class key is never
     one of them: a delete of the tag is spent. The deleted keys count while one of the union's
     *variants* still holds them beside *data*'s (:func:`_holds_the_deleted`); where none does,
-    the value below is no variant left, and the keys written decide alone.
+    the value below is no variant left, and the keys written decide alone. A made default the
+    layer left at a deleted key counts as the delete, and stays for the variant to take.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#a-key-delete-keeps-a-unions-variant
     """
-    if not isinstance(data, dict) or not any(isinstance(v, _DeleteSentinel) for v in data.values()):
+    if not isinstance(data, dict) or not any(isinstance(v, _DeleteSentinel | MadeDefault) for v in data.values()):
         return data, frozenset()
-    deleted = frozenset(str(k) for k, v in data.items() if v is _MET_DELETE and k != _defaults.CLASS_KEY)
+    met = [k for k, v in data.items() if v is _MET_DELETE or (isinstance(v, MadeDefault) and v.deleted)]
+    deleted = frozenset(str(k) for k in met if k != _defaults.CLASS_KEY)
     data = {k: v for k, v in data.items() if not isinstance(v, _DeleteSentinel)}
     return data, deleted if _holds_the_deleted(variants, data, deleted) else frozenset()
 

@@ -157,6 +157,8 @@ The layer calls a `default_factory` once per run, the first time a field needs i
 Construction calls a factory only for a member it fills, and in the real pass alone: the dry pass holds its value as a stand-in, as it holds an object it does not build ([no constructor runs before every error is found](no-constructor-runs-before-every-error-is-found.md#no-constructor-runs-before-every-error-is-found)).
 Every factory a field's default needs is called before the dry pass, since a reference or a patch reads its value; where its value is not laid, construction takes what it made all the same.
 So `field(default_factory=Db)` builds one `Db` before every error is found, and a configuration refused for another field has run it, side effects included.
+A made default stands in the data construction reads, at a key no source wrote, so a union's struct match does not read that key (`_typedload._construct._field_keys`): the layer picked the variant without it.
+With `u: A | B`, `x` an `int` in one and a `str` in the other and both making their `n`, `--u.x 1` builds `A(x=1)`, as it does where `n` has a declared default.
 A factory that raises lays nothing, and construction calls it again and reports what it raises.
 
 `resolve()` leaves an untouched made default out, as every untouched default: a factory giving a new value on each call is called again by `from_dict(T, resolve(T, raw))`, so a resolved `${run_id}` and the rebuilt field disagree ([limitations](../limitations.md#field-defaults)).
