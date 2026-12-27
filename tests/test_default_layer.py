@@ -14,7 +14,7 @@ from typing import Any, NamedTuple
 import pytest
 
 from confarg import _defaults
-from confarg._default_layer import drop_untouched, lay_defaults
+from confarg._default_layer import drop_untouched, lay_defaults, settle_pending
 from confarg._merge import DICT_DELETE, ListOp
 
 _TAG = _defaults.CLASS_KEY
@@ -177,6 +177,21 @@ class _HoldsStructUnions:
     db: _Sqlite | _Postgres = field(default_factory=_Sqlite)
     v: _IntX | _StrX = field(default_factory=_IntX)
     job: _Job | dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class _HoldsAStructUnion:
+    """A union of structs no class key names."""
+
+    db: _Sqlite | _Postgres = field(default_factory=_Sqlite)
+
+
+@dataclass
+class _HoldsNestedStructUnion:
+    """Unions of structs below a struct field and in a list."""
+
+    sub: _HoldsAStructUnion = field(default_factory=_HoldsAStructUnion)
+    items: list[_Sqlite | _Postgres] = field(default_factory=list)
 
 
 @dataclass
@@ -369,6 +384,21 @@ class TestWhereItIsLaid:
         """The match decided nothing and no expression stood in its way: a miss below reports it (BUG-357)."""
         undecided = lay_defaults(_HoldsStructUnions, {field_name: node}, for_resolution=True).undecided
         assert [(u.path, u.node) for u in undecided] == ([((field_name,), node)] if recorded else [])
+
+    def test_a_settle_replaces_the_record_below_it(self) -> None:
+        """A node settled into ``{}`` is recorded; a settle above it that decides it takes the entry out (BUG-367)."""
+        laid = lay_defaults(_HoldsNestedStructUnion, {}, for_resolution=True)
+        settle = settle_pending(_HoldsNestedStructUnion, laid.undecided)
+        settle({"sub": {"db": {}}}, ("sub", "db"), {})
+        assert [u.path for u in laid.undecided] == [("sub", "db")]
+        settle({"sub": {"db": {"host": "h"}}}, ("sub",), {"db": {"host": "h"}})
+        assert laid.undecided == []
+
+    def test_a_settled_list_item_is_recorded_at_its_position(self) -> None:
+        """Resolution names an item by its position's text; the record names it as the laying walk does (BUG-367)."""
+        laid = lay_defaults(_HoldsNestedStructUnion, {}, for_resolution=True)
+        settle_pending(_HoldsNestedStructUnion, laid.undecided)({"items": [{}]}, ("items", "0"), {})
+        assert [u.path for u in laid.undecided] == [("items", 0)]
 
     def test_containers_are_walked(self) -> None:
         """A list item, an appended item and a dict value each get the item's defaults.

@@ -12576,6 +12576,26 @@ class _ListOfStructUnions:
     label: str = ""
 
 
+@dataclass
+class _HoldsAStructUnion:
+    """A union of structs no class key names, one level down."""
+
+    db: _Sqlite | _Postgres = dataclasses.field(default_factory=_Sqlite)
+
+
+@dataclass
+class _SettlesStructUnions:
+    """Unions of structs an expression sets, and a label referencing below them (BUG-367)."""
+
+    src: dict[str, Any] = dataclasses.field(default_factory=dict)
+    srcl: list[Any] = dataclasses.field(default_factory=list)
+    empty: dict[str, Any] = dataclasses.field(default_factory=dict)
+    db: _Sqlite | _Postgres = dataclasses.field(default_factory=_Sqlite)
+    sub: _HoldsAStructUnion = dataclasses.field(default_factory=_HoldsAStructUnion)
+    items: list[_Sqlite | _Postgres] = dataclasses.field(default_factory=list)
+    label: str = ""
+
+
 class TestADefaultBelowAUnionAStructuralMatchDecides:
     """The default layer lays the variant construction's struct match picks: a reference reads it (BUG-357)."""
 
@@ -12660,6 +12680,43 @@ class TestAReferenceBelowAnUndecidedUnionReportsItsRefusal:
         cfg = tmp_yaml("job: {owner: ops}\nlabel: '${job.name}'\n")
         with pytest.raises(MissingReferenceError, match=r"job\.name"):
             loader.load(_WithStructUnions, files=[cfg], argv=[], env={})
+
+    @pytest.mark.parametrize(
+        ("yaml", "argv", "match"),
+        [
+            ("src: {}\ndb: '${src}'\nlabel: '${db.port}'\n", ["--db.path-"], r"Ambiguous union at 'db'"),
+            ("src: {}\nitems: ['${src}']\nlabel: '${items[0].port}'\n", ["--items.0.path-"], r"at 'items\[0\]'"),
+            ("src: {}\nitems: ['${src}']\nlabel: '${items[-1].port}'\n", ["--items.0.path-"], r"at 'items\[0\]'"),
+            (
+                "srcl: [{path: x}]\nitems: '${srcl}'\nlabel: '${items[-1].port}'\n",
+                ["--items.0.path-"],
+                r"at 'items\[0\]'",
+            ),
+        ],
+        ids=["field", "list-item", "list-item-negative-index", "list-negative-index"],
+    )
+    def test_a_union_an_expression_settles_undecided_is_refused(
+        self,
+        loader: ConfargLoader,
+        tmp_yaml,
+        yaml: str,
+        argv: list[str],
+        match: str,
+    ) -> None:
+        """A patch over ``${src}`` settles into ``{}``: the union is refused as ``db: {}`` is (BUG-367)."""
+        cfg = tmp_yaml(yaml)
+        with pytest.raises(AmbiguousUnionError, match=match) as raised:
+            loader.load(_SettlesStructUnions, files=[cfg], argv=argv, env={})
+        assert isinstance(raised.value.__cause__, MissingReferenceError)
+
+    def test_a_union_an_outer_settle_decides_keeps_the_miss(self, loader: ConfargLoader, tmp_path: Path) -> None:
+        """``sub.db`` settles into ``{}``, then ``sub`` over ``{db: {host: h}}``: ``_Postgres`` (BUG-367)."""
+        low = tmp_path / "low.yaml"
+        low.write_text("src: {db: {host: h}}\nempty: {}\nsub: '${src}'\nlabel: '${sub.db.port}'\n", encoding="utf-8")
+        high = tmp_path / "high.yaml"
+        high.write_text("sub: {db: '${empty}'}\n", encoding="utf-8")
+        with pytest.raises(MissingReferenceError, match=r"sub\.db\.port"):
+            loader.load(_SettlesStructUnions, files=[low, high], argv=["--sub.db.path-"], env={})
 
 
 class TestAFieldDefaultIsTheBaseLayer:

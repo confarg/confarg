@@ -372,7 +372,7 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> Me
         docs-dev/architecture/expressions/values-and-references.md#a-typed-leaf-reads-as-its-object
     """
     laid = lay_defaults(target_r, data, for_resolution=True)
-    settle = settle_pending(target_r)
+    settle = settle_pending(target_r, laid.undecided)
     try:
         resolved = resolve_expressions(
             laid.data,

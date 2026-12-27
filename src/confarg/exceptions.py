@@ -980,8 +980,9 @@ class MissingReferenceError(ConfargError):
     """Raised when an expression references a field path that does not exist.
 
     Attributes:
-        parts: The absolute path, one segment per key or index as the reference spells it,
-            that reached nothing; empty for a miss no path names.
+        parts: The absolute path that reached nothing, one segment per key or index, named
+            as the data names it where resolution missed: ``xs[-1]`` is ``xs.1`` in a
+            two-item list, as far as the data answers. Empty for a miss no path names.
     """
 
     parts: tuple[Hashable, ...] = ()
