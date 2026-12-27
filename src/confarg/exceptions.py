@@ -1005,6 +1005,20 @@ class MissingReferenceError(ConfargError):
         return cls.field_not_found(path, f"'{name}' is a {kind} only when called, as in {callee}(...)")
 
     @classmethod
+    def position_in_a_set(cls, base: str, spelled: str, parts: Sequence[Hashable] = ()) -> MissingReferenceError:
+        """Return an error for a reference, spelled *spelled*, naming a position of the set default *base* reads.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-set-default-has-no-position
+        """
+        error = cls(
+            f"Cannot read '{spelled}': '{base}' holds the elements of a set default, which have no position."
+            " Read the whole value, or give it as a list.",
+        )
+        error.parts = tuple(parts)
+        return error
+
+    @classmethod
     def pending_list_ops(cls, path: str) -> MissingReferenceError:
         """Return an error for a read reaching list operations no type applies before resolution."""
         return cls(

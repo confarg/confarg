@@ -32,7 +32,15 @@ if TYPE_CHECKING:
 
 from confarg import _defaults
 from confarg._depth import Copies, positions_below
-from confarg._listops import ListOp, MergeDict, _copied_if_changed, _holds_list_ops, _list_index
+from confarg._listops import (
+    ListOp,
+    MergeDict,
+    SetItems,
+    _copied_if_changed,
+    _copied_list,
+    _holds_list_ops,
+    _list_index,
+)
 from confarg.exceptions import (
     CircularReferenceError,
     ConfargError,
@@ -684,6 +692,8 @@ class _Namespace(dict[Any, Any]):
         self.write: Writer = write or (lambda value: value)
         self.leave: Leaver = leave or (lambda value, _: self.write(value))
         self.keep: Keeper = keep or _keep_text
+        #: The position of the expression being resolved.
+        self.at: _Path = ()
         #: The size of everything this resolution has computed so far (:func:`_charged`).
         self.spent = 0
         #: The copy budget of the configuration being resolved, which every read charges (:func:`_read_through`).
@@ -779,7 +789,8 @@ def _copy_written_paths(data: MergeDict, paths: Iterable[_Path]) -> None:
 
     A node is copied once per position it stands at, so a part the caller's data holds at two
     positions becomes two, each written by the expressions at its own. A copy is a plain dict or
-    list, as every walker rebuilds a node it changes; every other value stays the caller's own.
+    list, a set default's items staying marked (:class:`~confarg._listops.SetItems`), as every
+    walker rebuilds a node it changes; every other value stays the caller's own.
 
     Dev Notes:
         docs-dev/architecture/expressions/resolution.md#resolution-copies-only-what-it-writes
@@ -791,7 +802,7 @@ def _copy_written_paths(data: MergeDict, paths: Iterable[_Path]) -> None:
             key = part if isinstance(node, dict) else int(cast("str", part))  # an element's position, never an op
             if path[:depth] not in copied:
                 child = node[key]
-                node[key] = dict(child) if isinstance(child, dict) else list(child)
+                node[key] = dict(child) if isinstance(child, dict) else _copied_list(child, child)
                 copied.add(path[:depth])
             node = node[key]
 
@@ -1324,7 +1335,8 @@ def _read_through(namespace: _Namespace, parts: Sequence[Hashable]) -> Any:
     anything walks it, whatever the expression makes of it.
 
     Raises:
-        MissingReferenceError: If *parts* reaches nothing, or crosses or reaches pending list ops.
+        MissingReferenceError: If *parts* reaches nothing, crosses or reaches pending list ops, or
+            names a position of a set default, which holds its items in no order.
         _RefusedError: If the read takes the configuration past ``_depth.MAX_COPIED`` copied positions.
 
     Dev Notes:
@@ -1336,8 +1348,12 @@ def _read_through(namespace: _Namespace, parts: Sequence[Hashable]) -> Any:
     for depth, part in enumerate(parts):
         if not isinstance(part, ListOp) and _holds_list_ops(current):
             raise MissingReferenceError.pending_list_ops(_spell_path(parts[:depth]))
-        segment, current = _step(current, part, parts, spelled=True, held=_held_at(namespace, named))
+        container = current
+        segment, current = _step(container, part, parts, spelled=True, held=_held_at(namespace, named))
         named.append(segment)
+        # An item appended to a set default reads its own members, whichever position it stands at.
+        if isinstance(container, SetItems) and namespace.at[: len(named)] != tuple(named):
+            raise MissingReferenceError.position_in_a_set(_spell_path(parts[:depth]), _spell_path(parts), parts)
     copied = positions_below(current)
     try:
         namespace.copies.charge(copied, f"read {_spell_path(parts)!r}")
@@ -1408,6 +1424,8 @@ def _eval_path_or(node: ast.Attribute | ast.Subscript, namespace: _Namespace) ->
             raise _path_miss(node, parts, missing) from None
     base = _evaluate_ast(node.value, namespace)
     key = node.attr if isinstance(node, ast.Attribute) else namespace.write(_evaluate_ast(node.slice, namespace))
+    if isinstance(base, SetItems):
+        raise MissingReferenceError.position_in_a_set(_unparse(node.value), _unparse(node))
     try:
         return base[key]
     except (AttributeError, LookupError, TypeError) as exc:
@@ -1581,6 +1599,7 @@ def _resolve_single(expr_str: str, namespace: _Namespace, node_path: _Path = ())
     *node_path* is where the expression sits, which is what an anchor marker
     (``.``, ``::``) is resolved against.
     """
+    namespace.at = node_path
     spans = list(_find_expressions(expr_str))
     if is_whole_expression(expr_str):
         # Pure expression — return typed result
