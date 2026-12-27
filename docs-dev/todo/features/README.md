@@ -31,7 +31,6 @@ Today that holds FEAT-16, FEAT-17, FEAT-41, FEAT-44, FEAT-50, FEAT-53, FEAT-54, 
 | [FEAT-63 — A pydantic model reads as its fields](FEAT-63-a-pydantic-model-reads-as-its-fields.md) | minor |  | M | high | behavior |
 | [FEAT-65 — `load()` answers `--help`](FEAT-65-load-answers-help.md) | minor |  | M | medium | behavior |
 | [FEAT-68 — A tag's refusal names each binding's reason](FEAT-68-a-tags-refusal-names-each-bindings-reason.md) | minor |  | M | medium | behavior |
-| [FEAT-69 — Users have no page saying what confarg does not support](FEAT-69-users-have-no-page-saying-what-confarg-does-not-support.md) | minor |  | M | low | none |
 | [FEAT-71 — The differential suite draws no index patch in a layer above](FEAT-71-the-differential-suite-draws-no-index-patch-in-a-layer-above.md) | minor |  | M | low | none |
 | [FEAT-72 — A TypedDict's `extra_items` are read as its type](FEAT-72-a-typeddicts-extra-items-are-read-as-its-type.md) | minor |  | M | medium | behavior |
 | [FEAT-75 — The differential suite draws no Protocol field](FEAT-75-the-differential-suite-draws-no-protocol-field.md) | minor |  | M | low | none |
