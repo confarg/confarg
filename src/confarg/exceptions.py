@@ -712,6 +712,18 @@ class TypeCoercionError(ConfargError):
         )
 
     @classmethod
+    def position_in_a_set(cls, positions: list[Any], path: str) -> TypeCoercionError:
+        """Return the error for a patch naming *positions* of a set default, which holds its elements in no order.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-set-default-has-no-position
+        """
+        return cls(
+            f"Cannot patch {_spelled_where(path)}: its default is a set, whose elements have no position, so"
+            f" {positions} names none of them. Append to it, or set the whole value.",
+        )
+
+    @classmethod
     def position_list_delete(cls, key: str, unset_key: str, what: str, path: str) -> TypeCoercionError:
         """Return the error for a list delete (*key*) on a fixed-length sequence, which unsets a position in place.
 

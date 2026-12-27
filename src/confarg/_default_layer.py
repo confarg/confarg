@@ -35,10 +35,12 @@ from confarg._merge import (
     DICT_DELETE,
     MergeAt,
     _apply_list_ops,
+    _delete_indices,
     _DeleteSentinel,
     _is_pin_dict,
     _merge_existing_value,
     _replace_base,
+    _replaces_what_lies_below,
     _unset_positions,
     _unsets_a_position,
 )
@@ -687,8 +689,30 @@ class _Default:
     @property
     def laid(self) -> Any:
         """The default in its merged form, ``_NOT_LAID`` where it is not laid."""
+        return _plain(self.form)
+
+    @property
+    def form(self) -> Any:
+        """The default as :attr:`laid`, each set in it held as :class:`_SetItems`."""
         value = self.value
         return _NOT_LAID if value is _NOT_LAID else _merged_form(value, self._ft, self._walk)
+
+
+class _SetItems(list[Any]):
+    """The items of a set default in its merged form, in the set's own order, which no source may name a position by.
+
+    Only between the default's form and the merge: a list the layer lays is a plain one (:func:`_plain`).
+    """
+
+
+def _plain(form: Any) -> Any:
+    """Return the merged form *form* with each :class:`_SetItems` in it as a plain list, itself where it holds none."""
+    if isinstance(form, dict):
+        return _copied_if_changed(form, {k: _plain(v) for k, v in form.items()})
+    if isinstance(form, list):
+        items = [_plain(v) for v in form]
+        return items if isinstance(form, _SetItems) else _copied_if_changed(form, items)
+    return form
 
 
 # A default not made yet.
@@ -715,15 +739,21 @@ def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) 
     the keyed form it leaves (:func:`~confarg._merge._unset_positions`), the position left for
     construction to fill as it fills an unset one.
 
+    Raises:
+        TypeCoercionError: If *value* names a position of a set the default holds
+            (:func:`_refuse_a_position_in_a_set`).
+
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-delete-meets-the-defaults-last
     """
     if isinstance(value, _DeleteSentinel) or not _patches_a_default(value, ft):
         return _node(ft, value, fpath, walk)
-    laid = _left_by(ft, value, default.laid)
-    if laid is _NOT_LAID:
+    form = _left_by(ft, value, default.form)
+    if form is _NOT_LAID:
         return _node(ft, value, fpath, walk)
     at = merge_at(ft)
+    _refuse_a_position_in_a_set(form, value, at, fpath)
+    laid = _plain(form)
     if laid and (
         isinstance(laid, dict) or (isinstance(laid, list) and (_is_seq_variant(ft) or _union_has_seq_variant(ft)))
     ):
@@ -739,6 +769,42 @@ def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) 
             merged = _copied_if_changed(value, merged)
         value = merged
     return _node(ft, value, fpath, walk)
+
+
+def _refuse_a_position_in_a_set(form: Any, value: Any, at: MergeAt, path: DataPath) -> None:
+    """Refuse the patch *value* where it names a position of a set the default *form* holds, at any depth.
+
+    A set's order changes with the run's hash seed, so an index or an index delete would reach
+    another element on each run. An empty set has none to reach: index keys over it spell the list.
+    A patch carrying its own base, or reading as a value of its own, replaces the set.
+
+    Raises:
+        TypeCoercionError: Naming the positions, if *value* names one.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-set-default-has-no-position
+    """
+    if not isinstance(value, dict) or ListOp.BASE in value or _replaces_what_lies_below(form, value, at):
+        return
+    if isinstance(form, _SetItems):
+        ops = [op for op in (ListOp.DELETE, ListOp.DELETE_AFTER) if op in value]
+        deleted = [i for op in ops for i in _delete_indices(value, op, _spelled(path))]
+        if form and (named := [*deleted, *(_named_position(k) for k in value if not isinstance(k, ListOp))]):
+            raise TypeCoercionError.position_in_a_set(named, _spelled(path))
+    elif isinstance(form, list):
+        fixed = at.fixed_length()
+        for k, v in value.items():
+            i = _spelled_position(k) if fixed is None else _fixed_position(fixed, k)
+            if i is not None and -len(form) <= i < len(form):
+                _refuse_a_position_in_a_set(form[i], v, at.child(k, None, None), (*path, k))
+    else:
+        for k, v, below, child in _keys_met(form, value, at):
+            _refuse_a_position_in_a_set(form[below], v, child, (*path, k))
+
+
+def _named_position(key: Any) -> Any:
+    """Return the index *key* spells, or *key* itself where it spells none."""
+    return key if (i := _spelled_position(key)) is None else i
 
 
 def _left_by(tp: Any, value: Any, laid: Any) -> Any:
@@ -774,6 +840,8 @@ def _left_by(tp: Any, value: Any, laid: Any) -> Any:
 
 def _positions_left_by(tp: Any, value: MergeDict, laid: list[Any], held: Callable[[Any], Any]) -> Any:
     """Return the laid sequence *laid*, each position the patch *value* reaches left by :func:`_left_by`."""
+    if isinstance(laid, _SetItems):
+        return laid  # refused whole: a set has no position (_refuse_a_position_in_a_set)
     items = list(laid)
     for k, v in value.items():
         i = None if isinstance(k, ListOp) else _laid_position(tp, k)
@@ -1123,12 +1191,27 @@ def _element_form(value: Any, tp: Any, walk: _Walk, holders: tuple[int, ...]) ->
         return _NOT_LAID
     container = _holding_container(tp, value)
     if isinstance(value, tuple | list | set | frozenset):
-        element = _element_type(container) if _type_kind(container) in _SEQUENCE_KINDS else lambda _: Any
-        items = [_element_form(v, element(i), walk, holders) for i, v in enumerate(value)]
-        return _NOT_LAID if any(i is _NOT_LAID for i in items) else items
+        return _items_form(value, container, walk, holders)
     if isinstance(value, dict):
         return _dict_form(value, container, walk, holders)
     return _instance_form(value, tp, walk, holders)
+
+
+def _items_form(
+    value: tuple[Any, ...] | list[Any] | set[Any] | frozenset[Any],
+    container: Any,
+    walk: _Walk,
+    holders: tuple[int, ...],
+) -> Any:
+    """Return the items of *value*, held as *container*, in their merged form, a set's as :class:`_SetItems`.
+
+    ``_NOT_LAID`` where an item is not laid.
+    """
+    element = _element_type(container) if _type_kind(container) in _SEQUENCE_KINDS else lambda _: Any
+    items = [_element_form(v, element(i), walk, holders) for i, v in enumerate(value)]
+    if any(i is _NOT_LAID for i in items):
+        return _NOT_LAID
+    return _SetItems(items) if isinstance(value, set | frozenset) else items
 
 
 def _dict_form(value: dict[Any, Any], container: Any, walk: _Walk, holders: tuple[int, ...]) -> Any:

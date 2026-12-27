@@ -24,7 +24,13 @@ import confarg.cli.cyclopts as confargcyclopts
 import confarg.cli.typer as confargtyper
 from confarg import _defaults
 from confarg._merge import DICT_DELETE, ListOp, MergeDict, _deep_merge
-from confarg.exceptions import AmbiguousUnionError, ConfargError, ConfargErrorGroup, ConfargWarning
+from confarg.exceptions import (
+    AmbiguousUnionError,
+    ConfargError,
+    ConfargErrorGroup,
+    ConfargWarning,
+    TypeCoercionError,
+)
 from tests.conftest import (
     AppConfig,
     CacheConfig,
@@ -1725,6 +1731,65 @@ class TestADeleteThatMetADefaultReadsBack:
         """The delete stands beside the keys left, as ``{__unset__: true}`` in a saved file."""
         resolved = confarg.resolve(_HoldsAMadeDict, confarg.merge(_HoldsAMadeDict, argv=["--d.x-"], env={}))
         assert resolved == {"d": {"z": 3, "x": DICT_DELETE}}
+
+
+@dataclasses.dataclass
+class _HoldsSets:
+    tags: set[str] = dataclasses.field(default_factory=lambda: {"a", "b", "c"})
+    frozen: frozenset[int] = frozenset({1, 2})
+    by: dict[str, set[str]] = dataclasses.field(default_factory=lambda: {"k": {"a", "b"}, "l": {"c"}})
+    empty: set[str] = dataclasses.field(default_factory=set)
+
+
+class TestASetDefaultHasNoPosition:
+    """A set's order changes from run to run, so no patch names a position of a set default."""
+
+    @pytest.mark.parametrize(
+        ("argv", "where"),
+        [
+            (["--tags.0-"], r"'tags': its default is a set.*\[0\]"),
+            (["--tags.0", "z"], r"'tags': its default is a set.*\[0\]"),
+            (["--tags+", "d", "--tags.-1-"], r"'tags': its default is a set.*\[-1\]"),
+            (["--frozen.1-"], r"'frozen': its default is a set.*\[1\]"),
+            (["--by.k.0-"], r"'by\.k': its default is a set.*\[0\]"),
+        ],
+        ids=["delete", "patch", "delete-after-an-append", "frozenset", "below-a-dict"],
+    )
+    def test_a_position_is_refused(self, argv: list[str], where: str) -> None:
+        """Laid as a list, it would remove whichever element the run's hash seed puts there."""
+        with pytest.raises(TypeCoercionError, match=where):
+            confarg.load(_HoldsSets, argv=argv, env={})
+
+    def test_an_append_adds_to_it(self) -> None:
+        """An append names no position."""
+        built = confarg.load(_HoldsSets, argv=["--tags+", "d", "--by.k+", "z"], env={})
+        assert built.tags == {"a", "b", "c", "d"}
+        assert built.by == {"k": {"a", "b", "z"}, "l": {"c"}}
+
+    def test_a_list_a_source_wrote_has_positions(self, tmp_path: Path) -> None:
+        """A file's list, and the index keys that spell one over an empty default, are in the order written."""
+        base = tmp_path / "base.yaml"
+        base.write_text("tags: [x, y]\n")
+        built = confarg.load(_HoldsSets, argv=["--config", str(base), "--tags.0-", "--empty.0", "e"], env={})
+        assert (built.tags, built.empty) == ({"y"}, {"e"})
+
+    def test_a_patch_over_its_own_list_reads_that_list(self) -> None:
+        """A list written whole below the patch replaces the set, so its positions are the source's."""
+        built = confarg.load(_HoldsSets, argv=["--by.k", "x", "y", "--by.k+", "z", "--by.k.0-"], env={})
+        assert built.by["k"] == {"y", "z"}
+
+    def test_a_delete_list_that_is_none_is_refused_as_over_a_list(self, tmp_path: Path) -> None:
+        """A file's ``__delete__: 5`` is the merge's to refuse."""
+        base = tmp_path / "base.yaml"
+        base.write_text("tags: {__delete__: 5}\n")
+        with pytest.raises(TypeCoercionError, match="must hold a list of indices"):
+            confarg.load(_HoldsSets, argv=["--config", str(base)], env={})
+
+    def test_a_patched_neighbour_leaves_a_plain_list(self, tmp_path: Path) -> None:
+        """``resolve()`` returns plain lists for the sets beside a patched entry, which every writer takes."""
+        resolved = confarg.resolve(_HoldsSets, confarg.merge(_HoldsSets, argv=["--by.k+", "z"], env={}))
+        assert {type(v) for v in resolved["by"].values()} == {list}
+        confarg.dump_file(resolved, tmp_path / "saved.yaml")
 
 
 _MADE = iter(range(10**9))
