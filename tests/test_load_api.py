@@ -13,7 +13,7 @@ import threading
 import warnings
 from collections.abc import Callable  # noqa: TC003  # a dataclass annotation confarg resolves at runtime
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, ClassVar, NamedTuple, cast
 
 import pytest
 
@@ -1891,3 +1891,291 @@ class TestAKeyDeleteAtAUnionReadsBack:
         base.write_text("d: {a: 1}\nn: ${d.v}\n")
         with pytest.raises(ConfargError, match=r"d\.v"):
             confarg.load(_Reads, argv=["--config", str(base), "--d.a-"], env={})
+
+
+class _RefColor(enum.Enum):
+    RED = "red"
+
+
+class _RefOne(enum.Enum):
+    ONE = 1
+
+
+class _RefSwapped(enum.Enum):
+    """Each member's value is the other's name."""
+
+    A = "B"
+    B = "A"
+
+
+class _RefListed(enum.Enum):
+    A = [1, 2]  # noqa: RUF012  # an unhashable value, which no dict holds as a key
+
+
+@dataclasses.dataclass(frozen=True)
+class _RefSub:
+    p: int = 0
+    name: Any = ""
+
+
+class _RefPair(NamedTuple):
+    l: _RefSub = _RefSub()  # noqa: E741  # the field names spell the positions read, l and r
+    r: _RefSub = _RefSub()
+
+
+class _RefReq(NamedTuple):
+    x: int
+    y: int
+
+
+@dataclasses.dataclass
+class _RefsByMeaning:
+    pt: _Pt = _Pt(5, 6)  # noqa: RUF009  # an immutable default that disagrees with the class's
+    t: tuple[int, int] = (5, 6)
+    pair: _RefPair = _RefPair(_RefSub(7), _RefSub(8))  # noqa: RUF009  # a namedtuple of struct instances
+    tr: tuple[_RefSub | None, _RefSub] = (_RefSub(1), _RefSub(2))  # a fixed tuple of instances
+    d: dict[_RefColor, int] = dataclasses.field(default_factory=lambda: {_RefColor.RED: 1})
+    e: dict[_RefColor, int] = dataclasses.field(default_factory=dict)
+    p: dict[Path, int] = dataclasses.field(default_factory=lambda: {Path("a/b"): 1})
+    k: int = 4
+    m: Any = 0
+    s: str = ""
+
+
+class TestAReferenceReadsAKeyByWhatItMeans:
+    """A segment reaches the key the type reads it as, whatever spelled the key in the data (BUG-372)."""
+
+    @pytest.mark.parametrize(
+        ("argv", "expected"),
+        [
+            (["--m", "${tr[-1].p}", "--tr.0-"], 2),
+            (["--m", "${pair.r.p}"], 8),
+            (["--m", "${pair[1].p}", "--pair.l.p", "3"], 8),
+            (["--m", "${pair[-1]['p']}", "--pair.r.name", "z"], 8),
+            (["--m", "${d.RED}"], 1),
+            (["--m", "${d.red}"], 1),
+            (["--m", "${e.red}", "--e.RED", "2"], 2),
+            (["--m", "${e.RED}", "--e.red", "2"], 2),
+            (["--m", "${p['a/b']}", "--p.c", "2"], 1),
+        ],
+        ids=[
+            "fixed-tuple-keyed",
+            "namedtuple-of-structs",
+            "namedtuple-of-structs-keyed",
+            "namedtuple-of-structs-negative",
+            "enum-key-default",
+            "enum-key-default-by-value",
+            "enum-key-by-value",
+            "enum-key-by-name",
+            "path-key-default",
+        ],
+    )
+    def test_a_segment_reads_the_key_it_means(self, argv: list[str], expected: Any) -> None:
+        """``${e.red}`` reads the entry ``--e.RED`` wrote, as the merge reads them as one key."""
+        assert confarg.load(_RefsByMeaning, argv=argv, env={}).m == expected
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ({"pt": {"x": "${k}"}, "m": "${pt[0]}"}, 4),
+            ({"pt": ["${k}", 6], "m": "${pt.x}"}, 4),
+            ({"pt": {"y": "${k}"}, "m": "${pt[-1] * 2}"}, 8),
+        ],
+        ids=["keyed-by-name", "positional", "negative"],
+    )
+    def test_a_reference_waits_for_the_expression_it_reads(self, raw: dict[str, Any], expected: int) -> None:
+        """The dependency graph names the position as the data holds it, so the reference reads it resolved."""
+        assert confarg.build(_RefsByMeaning, raw).m == expected
+
+    @pytest.mark.parametrize("reference", ["${n.null}", "${n.none}", "${a.null}"])
+    def test_a_none_key_is_reached_too(self, reference: str) -> None:
+        """A YAML ``null:`` key is the key ``None``, reached by a spelling the merge reads as it."""
+
+        @dataclasses.dataclass
+        class _NoneKeys:
+            n: dict[int | None, int] = dataclasses.field(default_factory=dict)
+            a: Any = None
+            m: Any = 0
+
+        assert confarg.build(_NoneKeys, {"n": {None: 4}, "a": {None: 4}, "m": reference}).m == 4
+
+    def test_a_key_no_position_reads_still_misses(self) -> None:
+        """``${pt.z}`` names no position of ``_Pt``, whatever the form, and is reported as a miss."""
+        for patch in ([], ["--pt.x", "3"]):
+            with pytest.raises(confarg.exceptions.MissingReferenceError, match=r"pt\.z"):
+                confarg.load(_RefsByMeaning, argv=["--m", "${pt.z}", *patch], env={})
+
+
+class TestAFixedLengthNodeIsReadAsItsPositions:
+    """A namedtuple or fixed tuple read whole is its positional list, whatever form the data holds it in (BUG-372)."""
+
+    @pytest.mark.parametrize("patch", [[], ["--pt.x", "3"], ["--pt.0", "3"], ["--pt.y-"]])
+    def test_a_whole_read_is_the_positional_list(self, patch: list[str]) -> None:
+        """``${pt}`` is ``[x, y]`` read off the built value, and so is its interpolation."""
+        cfg = confarg.load(_RefsByMeaning, argv=["--m", "${pt}", "--s", "v=${pt}", *patch], env={})
+        assert cfg.m == list(cfg.pt)
+        assert cfg.s == f"v={list(cfg.pt)}"
+
+    def test_a_fixed_length_node_inside_a_subtree_is_read_as_its_positions(self) -> None:
+        """A subtree read whole reads each fixed-length node below it the same way."""
+
+        @dataclasses.dataclass
+        class _Holder:
+            inner: _RefsByMeaning = dataclasses.field(default_factory=_RefsByMeaning)
+            m: Any = 0
+
+        cfg = confarg.load(_Holder, argv=["--m", "${inner.pair}", "--inner.pair.r.p", "9"], env={})
+        assert cfg.m == [{"p": 7, "name": ""}, {"p": 9, "name": ""}]
+
+    def test_a_node_missing_a_position_is_read_as_written(self) -> None:
+        """A required position nobody set leaves no list to read: the node is read as it stands."""
+
+        @dataclasses.dataclass
+        class _Reads:
+            rq: _RefReq
+            m: Any = 0
+
+        resolved = confarg.resolve(_Reads, {"rq": {"x": 1}, "m": "${rq}"})
+        assert resolved["m"] == {"x": 1}
+
+
+class TestKeyReadsAFixedLengthPositionByItsType:
+    """``${key(.)}`` at a namedtuple position is its field name, at a fixed tuple's its index (BUG-372)."""
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--pair.r.name", "${key(.)}"],
+            ["--pair.1.name", "${key(.)}"],
+            ["--pair.-1.name", "${key(.)}"],
+            ["--pair.1.name", "${key(.)}", "--pair.l.p", "3"],
+        ],
+        ids=["by-name", "by-index", "by-negative-index", "keyed-by-another-flag"],
+    )
+    def test_a_namedtuple_position_is_its_field_name(self, argv: list[str]) -> None:
+        """The spelling a source used and the form another flag left both leave ``key(.)`` at ``'r'``."""
+        assert confarg.load(_RefsByMeaning, argv=argv, env={}).pair.r.name == "r"
+
+    @pytest.mark.parametrize("patch", [[], ["--tr.0-"]], ids=["positional", "keyed"])
+    def test_a_fixed_tuple_position_is_its_index(self, patch: list[str]) -> None:
+        """``key(.)`` at ``tr.1`` is the int ``1``, as a list element's, keyed by a delete or not."""
+        assert confarg.load(_RefsByMeaning, argv=["--tr.1.name", "${key(.)}", *patch], env={}).tr[1].name == 1
+
+
+class TestADictDefaultsKeyIsLaidAsAFileWritesIt:
+    """A dict default's key is laid in the form a file and the dump write it, not as the object it is (BUG-372)."""
+
+    def test_resolve_returns_the_written_key(self) -> None:
+        """``resolve()`` gives a key every writer spells, which reads back as the same build."""
+        for argv in (["--d.red", "2"], ["--d.RED", "2"]):
+            resolved = confarg.resolve(_RefsByMeaning, confarg.merge(_RefsByMeaning, argv=argv, env={}))
+            assert resolved == {"d": {"red": 2}}
+            assert confarg.from_dict(_RefsByMeaning, resolved).d == {_RefColor.RED: 2}
+        resolved = confarg.resolve(_RefsByMeaning, confarg.merge(_RefsByMeaning, argv=["--p.c", "2"], env={}))
+        assert resolved == {"p": {"a/b": 1, "c": 2}}
+
+    def test_an_interpolation_writes_the_written_key(self) -> None:
+        """``v=${d}`` writes the key as ``v=${e}`` does over a source that set it."""
+        cfg = confarg.load(_RefsByMeaning, argv=["--s", "v=${d}"], env={})
+        assert cfg.s == "v={'red': 1}"
+
+    @pytest.mark.parametrize(
+        ("kt", "default", "patch", "expected"),
+        [
+            (Any, {_RefColor.RED: 1}, {"x": 2}, {_RefColor.RED: 1, "x": 2}),
+            (Any, {Path("a"): 1}, {"x": 2}, {Path("a"): 1, "x": 2}),
+            (Any, {_RefOne.ONE: 1, 1: 2, "z": 4}, {"x": 5}, {_RefOne.ONE: 1, 1: 2, "z": 4, "x": 5}),
+            (_RefSwapped, {_RefSwapped.A: 1}, {"A": 2}, {_RefSwapped.A: 2}),
+            (_RefListed, {_RefListed.A: 1}, {}, {_RefListed.A: 1}),
+            (_RefListed, {_RefListed.A: 1}, {"A": 2}, {_RefListed.A: 2}),
+        ],
+        ids=["any-enum", "any-path", "any-written-alike", "swapped", "unhashable", "unhashable-set"],
+    )
+    def test_a_key_its_written_form_does_not_read_back_as_stays_itself(
+        self,
+        kt: Any,
+        default: dict[Any, int],
+        patch: dict[str, int],
+        expected: dict[Any, int],
+    ) -> None:
+        """Patching one entry leaves every other key the object the default holds."""
+        holder = dataclasses.make_dataclass(
+            "_Holder",
+            [("d", dict[kt, int], dataclasses.field(default_factory=lambda: dict(default)))],
+        )
+        argv = [token for k, v in patch.items() for token in (f"--d.{k}", str(v))]
+        built = cast("Any", confarg.load(holder, argv=argv, env={})).d
+        assert built == expected
+        assert {type(k) for k in built} == {type(k) for k in expected}
+
+    def test_a_class_key_with_no_importable_path_keeps_the_other_entries(self) -> None:
+        """A function-local class writes no path: its key stays the class, and ``${d.z}`` still reads."""
+
+        class _Local:
+            pass
+
+        @dataclasses.dataclass
+        class _Holder:
+            d: dict[Any, int] = dataclasses.field(default_factory=lambda: {_Local: 1, "z": 4})
+            m: int = 0
+
+        cfg = confarg.load(_Holder, argv=["--d.x", "5", "--m", "${d.z}"], env={})
+        assert cfg == _Holder({_Local: 1, "z": 4, "x": 5}, 4)
+
+    @pytest.mark.usefixtures("leaf_registry")
+    def test_a_serializer_that_raises_leaves_the_key_itself(self) -> None:
+        """Laying a default asks the serializer of a key, whose failure is no reason to refuse a load."""
+
+        def _refuses(_value: _RefSub) -> str:
+            msg = "cannot write"
+            raise ValueError(msg)
+
+        confarg.register_leaf_type(_RefSub, lambda s: _RefSub(name=s), serialize=_refuses)
+
+        @dataclasses.dataclass
+        class _Holder:
+            d: dict[_RefSub, int] = dataclasses.field(default_factory=lambda: {_RefSub(name="a"): 1})
+
+        assert confarg.load(_Holder, argv=[], env={}).d == {_RefSub(name="a"): 1}
+
+
+@dataclasses.dataclass
+class _RefBase:
+    n: int = 0
+
+
+@dataclasses.dataclass
+class _RefVariant(_RefBase):
+    pt: _Pt = _Pt(5, 6)  # noqa: RUF009  # an immutable default that disagrees with the class's
+
+
+@dataclasses.dataclass
+class _RefsBelowAComputedClass:
+    v: _RefBase
+    cls: str = ""
+    j: int = 0
+    k: int = 4
+    m: Any = 0
+
+
+class TestAReferenceBelowAComputedClassWaitsForIt:
+    """A segment only the class reads waits for the class key and for what it may reach (BUG-372)."""
+
+    _DATA: ClassVar[dict[str, Any]] = {
+        "j": "${k}",
+        "cls": f"{__name__}._RefVariant",
+        "v": {"class": "${cls}", "pt": {"x": "${j}", "y": 1}},
+        "m": "${v.pt[0]}",
+    }
+
+    @pytest.mark.parametrize("keys", [["j", "cls", "v", "m"], ["m", "v", "cls", "j"]], ids=["last", "first"])
+    def test_the_position_is_read_resolved_whatever_the_key_order(self, keys: list[str]) -> None:
+        """``${v.pt[0]}`` is the value of ``v.pt.x``, never its ``${...}`` text."""
+        cfg = confarg.build(_RefsBelowAComputedClass, {k: self._DATA[k] for k in keys})
+        assert cfg.m == cast("_RefVariant", cfg.v).pt.x == 4
+
+    def test_a_field_the_computed_class_lacks_is_still_a_miss(self) -> None:
+        """A misspelled field beside the class key is reported missing, not as a cycle."""
+        data = {**self._DATA, "v": {"class": "${cls}", "n": "${v.typo}"}, "m": 0}
+        with pytest.raises(confarg.exceptions.MissingReferenceError, match=r"v\.typo"):
+            confarg.build(_RefsBelowAComputedClass, data)

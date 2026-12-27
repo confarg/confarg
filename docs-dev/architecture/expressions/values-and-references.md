@@ -180,6 +180,44 @@ Rejected, for a computed key: Python's subscript first, the path only to word it
 It gives one segment two answers: `${xs[k]}` with `k: "1"` would fail on an element `${xs['1']}` reads, a miss reported as `Field 'xs.1' not found` on a path that exists.
 Precedents give a key one meaning however it is written: jq's `.[$k]` is `.["web"]` once `$k` is `"web"`, JavaScript's `a[k]` is `a["web"]`, and Jinja2's `StrictUndefined` raises the same `UndefinedError` for `foo[k]` as for `foo.bar`.
 
+## A segment reads the key it means
+
+A segment the node holds under no key it spells reaches the key the merge reads as one key with it (`MergeAt.key_identity`, [which keys are one key](../pipeline/deep-merge.md#which-keys-are-one-key)), so a reference reads what the type makes of a key, never the form one source left the node in.
+With `class Pt(NamedTuple): x: int = 1; y: int = 2`, `pt: Pt = Pt(5, 6)` and `d: dict[Color, int]` (`RED = "red"`):
+
+| Data | `${pt.y}` | `${pt[1]}`, `${pt[-1]}` | `${d.red}` |
+|---|---|---|---|
+| untouched default, laid `[5, 6]` | 6 | 6 | |
+| `--pt.x 3`, keyed `{x: 3, y: 6}` | 6 | 6 | |
+| `--d.RED 2` | | | 2 |
+
+The engine knows no type, so its caller gives it a key reading (`KeyReading`, implemented by `_typed_read.TypedReading`), which `_step` asks only for a segment it found under no spelling of its own: one value holds each key once ([deep merge](../pipeline/deep-merge.md#one-value-holds-each-key-once)), so a key the segment spells is the one it means.
+The reading steps to the node by the typed merge, as the value reader does: at a fixed-length list it gives the position `_types._fixed_position` reads, at a dict the one key of the same identity.
+`_step` is the one walk, so the dependency graph names the key the data holds, and a reference waits for the expression it reads: `${pt[0]}` over `pt: {x: '${k}'}` depends on `pt.x`.
+A key no type reads is matched by JSON's spelling, as the merge matches it; a key the merge keeps apart, `!!int 1` under a `dict[str, V]` and `'1'`, stays apart.
+
+Rejected:
+
+- Keying every fixed-length node in one form before resolution (the default layer laying `Pt(5, 6)` as `{x: 5, y: 6}`, a source's index re-keyed by name).
+  A type-blind walk reads one spelling of the form it holds: `${pt[1]}` would still miss.
+- Reading a fixed-length position by either spelling and a dict key by its spelling alone (maintainer's choice): the merge and a reference would read keys by two rules.
+Precedents: Python's namedtuple reads `pt.y` and `pt[1]`, and Jinja reads both on it; OmegaConf reads a `Dict[Color, int]` entry as `${d.RED}` and `${d.red}`.
+
+`${key(p)}` at a fixed-length position names it by its type, whatever spelled it in the data (`KeyReading.named`): a namedtuple position by its field name, `'r'` for `pair.r` set by `--pair.1.name`, and a fixed tuple's by its index, an `int` as a list element's.
+A dict entry keeps the key the data holds: `--d.RED.name '${key(.)}'` gives `'RED'`, and `--d.red.name` `'red'`.
+Rejected (maintainer's choice): the dump form of the key it reads as, `'red'` for both, which drops the spelling the source chose for a text no application is sure to want.
+
+## A fixed-length node reads as its positions
+
+A namedtuple or a fixed tuple read whole is the list of its positions, the form a file writes, whatever keys the data holds it by (`_typed_read._positions`): `${pt}` is `[3, 6]` under `--pt.x 3` as under `--pt.0 3`, and `v=${pt}` is `v=[3, 6]`.
+A subtree read whole reads each such node below it the same way.
+A node holding a pending op, a delete or a key naming no position, or leaving a position unset, is read as it stands, for construction to read or refuse.
+
+Rejected (maintainer's choice):
+
+- Reading it as it stands, a list or a dict by the spelling a source used.
+- Reading it as the namedtuple object, as Jinja's `{{ pt }}` does: no other node that is no leaf is read as its object, a struct being read as its dict.
+
 ## A position is a sequence of segments
 
 Inside resolution a position — where an expression sits, what a reference reads, how far a dot run climbs — is a tuple of segments (`_Path`), never a dotted string.

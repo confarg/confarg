@@ -25,7 +25,7 @@ from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
 from itertools import accumulate
 from pathlib import PurePath
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -628,6 +628,30 @@ def _keep_text(_written: str, text: str) -> str:
     return text
 
 
+class KeyReading(Protocol):
+    """How a caller that knows the data's types reads its keys: which key a segment means, and which ``key()`` names.
+
+    Both are asked of a node by its position, one segment per key or list position as the
+    data names it, so a type walk can step to it. Without one, a segment reaches the key it
+    spells and ``key()`` returns the key the data holds.
+
+    Dev Notes:
+        docs-dev/architecture/expressions/values-and-references.md#a-segment-reads-the-key-it-means
+    """
+
+    def held(self, data: MergeDict, path: _Path, part: Hashable) -> tuple[Hashable, ...]:
+        """Return the keys the node *data* holds at *path* holds what *part* means under; it reaches one alone.
+
+        A list's are positions, each an ``int``. Asked only for a segment the node holds under
+        no key it spells.
+        """
+        ...
+
+    def named(self, data: MergeDict, path: _Path, key: Hashable) -> Hashable | None:
+        """Return the key ``key()`` gives for *key* of the node *data* holds at *path*, ``None`` for the key itself."""
+        ...
+
+
 #: What a node holding a pending list op becomes once every expression below it resolved: given
 #: the data, the node's position and the node, the value to stand there (the node itself for none).
 type Settler = Callable[[MergeDict, _Path, MergeDict], Any]
@@ -652,9 +676,11 @@ class _Namespace(dict[Any, Any]):
         copies: Copies | None = None,
         leave: Leaver | None = None,
         keep: Keeper | None = None,
+        key_reading: KeyReading | None = None,
     ) -> None:
         super().__init__(data)
         self.read = read
+        self.key_reading = key_reading
         self.write: Writer = write or (lambda value: value)
         self.leave: Leaver = leave or (lambda value, _: self.write(value))
         self.keep: Keeper = keep or _keep_text
@@ -673,6 +699,7 @@ def resolve_expressions(  # noqa: PLR0913  # each is one way the caller's types 
     keep: Keeper | None = None,
     settle: Settler | None = None,
     copies: Copies | None = None,
+    key_reading: KeyReading | None = None,
 ) -> MergeDict:
     """Resolve ${...} expressions in a merged config dict.
 
@@ -689,6 +716,8 @@ def resolve_expressions(  # noqa: PLR0913  # each is one way the caller's types 
             it resolved, before anything reading the node does; left as it is when omitted.
         copies: The copy budget of the configuration being resolved, which each read charges;
             one of its own when omitted.
+        key_reading: Which key a segment means and which ``key()`` names; the key spelled and
+            the key held when omitted.
 
     Returns:
         *data* itself when it holds no expression. Otherwise a new dict with every ${...}
@@ -709,7 +738,7 @@ def resolve_expressions(  # noqa: PLR0913  # each is one way the caller's types 
     if not expr_fields:
         return data
 
-    data = _Namespace(data, read=read, write=write, copies=copies, leave=leave, keep=keep)
+    data = _Namespace(data, read=read, write=write, copies=copies, leave=leave, keep=keep, key_reading=key_reading)
     _copy_written_paths(data, expr_fields)
 
     # 2. Extract references and build dependency graph
@@ -865,12 +894,18 @@ def _dependency_graph(data: MergeDict, expr_fields: dict[_Path, str]) -> dict[_P
     for path, raw_str in expr_fields.items():
         read: set[_Path] = set()
         for ref in _extract_references(raw_str, path):
-            segments = _scan_path(data, ref)
+            named, missed = _scan(data, ref)
+            segments = (*named, *missed)
             read.update(below.get(segments, ()))
             read.update(segments[:depth] for depth in range(1, len(segments)) if segments[:depth] in expr_fields)
             # A node of pending ops is read as the value it settles into, which every
             # expression below it makes.
             read.update(p for prefix in _pending_prefixes(data, segments, crossed=True) for p in below.get(prefix, ()))
+            # A node below a class key still an expression has no type yet: a segment it holds
+            # under no key it spells may reach any key of it once the class is known.
+            classes = {(*named[:depth], _defaults.CLASS_KEY) for depth in range(len(named))} if missed else set()
+            if pending := classes & expr_fields.keys():
+                read.update(pending, below.get(named, ()))
         deps[path] = read
     return deps
 
@@ -883,15 +918,21 @@ def _scan_path(data: MergeDict, parts: Sequence[Hashable]) -> _Path:
     From the first segment *data* does not answer on — a missing key, or one inside an
     expression's value, unknown until it resolves — the path is kept as written.
     """
+    named, missed = _scan(data, parts)
+    return (*named, *missed)
+
+
+def _scan(data: MergeDict, parts: Sequence[Hashable]) -> tuple[_Path, _Path]:
+    """Return the segments of *parts* *data* answers on, as :func:`_scan_path` names them, and the rest as written."""
     named: list[Hashable] = []
     current: Any = data
     for depth, part in enumerate(parts):
         try:
-            segment, current = _step(current, part, parts, spelled=True)
+            segment, current = _step(current, part, parts, spelled=True, held=_held_at(data, named))
         except MissingReferenceError:
-            return (*named, *parts[depth:])
+            return tuple(named), tuple(parts[depth:])
         named.append(segment)
-    return tuple(named)
+    return tuple(named), ()
 
 
 def _extract_references(expr_str: str, node_path: _Path = ()) -> set[_Path]:
@@ -1214,16 +1255,37 @@ def _eval_key(arg: ast.expr, namespace: _Namespace) -> Any:
         if _anchor_dot_count(arg.id) is not None:
             msg = "the configuration root has no key"
             raise ValueError(msg)
-        return _step(namespace, arg.id, [arg.id], spelled=True)[0]
+        return _named_key(namespace, (), namespace, arg.id, [arg.id])
     node = cast("ast.Attribute | ast.Subscript", arg)
     parts = cast("list[str | ListOp]", _attribute_chain(node, namespace))
     if any(isinstance(part, ListOp) for part in parts[-2:]):
         msg = f"{_spell_path(parts)} is held by a pending list op, and has no key until it is applied"
         raise ValueError(msg)
     container: Any = namespace
+    named: list[Hashable] = []
     for part in parts[:-1]:
-        _, container = _step(container, part, parts, spelled=True)  # the whole path, so a miss names it as a read does
-    segment, _ = _step(container, parts[-1], parts, spelled=True)
+        # The whole path, so a miss names it as a read does.
+        segment, container = _step(container, part, parts, spelled=True, held=_held_at(namespace, named))
+        named.append(segment)
+    return _named_key(namespace, tuple(named), container, parts[-1], parts)
+
+
+def _named_key(
+    namespace: _Namespace,
+    path: _Path,
+    container: Any,
+    part: Hashable,
+    parts: Sequence[Hashable],
+) -> Any:
+    """Return the key ``key()`` gives for the segment *part* of *container*, which *namespace* holds at *path*.
+
+    The key the caller's key reading names (:meth:`KeyReading.named`), else the key the data
+    holds it under: a list element's position, an ``int``, or the dict key.
+    """
+    segment, _ = _step(container, part, parts, spelled=True, held=_held_at(namespace, path))
+    reading = namespace.key_reading
+    if reading is not None and (named := reading.named(namespace, path, segment)) is not None:
+        return named
     if isinstance(container, list | tuple):
         return int(cast("str", segment))  # a position, which _step names as a string
     return segment
@@ -1270,10 +1332,12 @@ def _read_through(namespace: _Namespace, parts: Sequence[Hashable]) -> Any:
         docs-dev/architecture/design-decisions/a-configuration-copies-at-most-100000-positions.md#what-copies
     """
     current: Any = namespace
+    named: list[Hashable] = []
     for depth, part in enumerate(parts):
         if not isinstance(part, ListOp) and _holds_list_ops(current):
             raise MissingReferenceError.pending_list_ops(_spell_path(parts[:depth]))
-        _, current = _step(current, part, parts, spelled=True)
+        segment, current = _step(current, part, parts, spelled=True, held=_held_at(namespace, named))
+        named.append(segment)
     copied = positions_below(current)
     try:
         namespace.copies.charge(copied, f"read {_spell_path(parts)!r}")
@@ -1362,11 +1426,13 @@ def _container_miss(data: MergeDict, parts: Sequence[Hashable]) -> int | None:
     some, which is a dict too: the last segment.
     """
     current: Any = data
+    named: list[Hashable] = []
     for depth, part in enumerate(parts):
         try:
-            _, current = _step(current, part, parts, spelled=True)
+            segment, current = _step(current, part, parts, spelled=True, held=_held_at(data, named))
         except MissingReferenceError:
             return depth if isinstance(current, dict | list | tuple) else None
+        named.append(segment)
     return len(parts) - 1
 
 
@@ -1550,7 +1616,14 @@ def _get_nested(data: MergeDict, parts: Sequence[Hashable]) -> Any:
     return current
 
 
-def _step(node: Any, part: Hashable, path: Sequence[Hashable], *, spelled: bool = False) -> tuple[Hashable, Any]:
+def _step(
+    node: Any,
+    part: Hashable,
+    path: Sequence[Hashable],
+    *,
+    spelled: bool = False,
+    held: _HeldKey | None = None,
+) -> tuple[Hashable, Any]:
     """Take the segment *part* of *path* down from *node*: return how the scan names it, and what it reaches.
 
     The one walk over the data: evaluation reads a value with it (:func:`_get_nested`) and
@@ -1564,6 +1637,10 @@ def _step(node: Any, part: Hashable, path: Sequence[Hashable], *, spelled: bool 
     With *spelled*, *part* is a segment an expression spells rather than a position the scan
     names, and a dict holding both the text and a key equal to its integer is refused: the
     spelling could name either entry. A position names its key exactly, so it never is.
+
+    A segment the node holds under no key it spells reaches the key *held* finds for it, the
+    caller's key reading (:func:`_held_at`): ``y`` of a namedtuple held as its positional list
+    is its position ``1``, and ``red`` of a ``dict[Color, int]`` the key ``RED`` a source wrote.
 
     Raises:
         MissingReferenceError: If *part* reaches nothing from *node*, or, *spelled*, two
@@ -1583,9 +1660,13 @@ def _step(node: Any, part: Hashable, path: Sequence[Hashable], *, spelled: bool 
             return part, node[part]
         if index is not None and index in node:
             return index, node[index]  # a key no string spells, named as the scan names it
+        if (entry := _held_entry(node, part, held)) is not None:
+            return entry
         raise MissingReferenceError.field_not_found(_spell_path(path), parts=path)
     if isinstance(node, list | tuple):
         idx = _list_index(part)
+        if idx is None and (entry := _held_entry(node, part, held)) is not None:
+            return entry
         if idx is None:
             raise MissingReferenceError.field_not_found(_spell_path(path), f"'{part}' is not a valid index", parts=path)
         if not -len(node) <= idx < len(node):
@@ -1597,6 +1678,32 @@ def _step(node: Any, part: Hashable, path: Sequence[Hashable], *, spelled: bool 
         f"cannot traverse into {type(node).__name__}",
         parts=path,
     )
+
+
+#: What finds the keys a node holds a segment under where it holds none the segment spells (:func:`_held_at`).
+type _HeldKey = Callable[[Hashable], tuple[Hashable, ...]]
+
+
+def _held_entry(node: Any, part: Hashable, held: _HeldKey | None) -> Any:
+    """Return how the scan names the one entry of *node* *held* finds for *part*, and the entry; ``None`` for none."""
+    if held is None or len(keys := held(part)) != 1:
+        return None
+    key = keys[0]
+    if isinstance(node, dict):
+        return (key, node[key]) if key in node else None
+    return (str(key), node[key]) if isinstance(key, int) and 0 <= key < len(node) else None
+
+
+def _held_at(data: MergeDict, path: Sequence[Hashable]) -> _HeldKey | None:
+    """Return what finds the key the node *data* holds at *path* holds a segment under, ``None`` with no key reading.
+
+    *path* is named as the data names it, a list element by its position, and is read when
+    asked, so a walk may pass the list it extends.
+    """
+    reading = data.key_reading if isinstance(data, _Namespace) else None
+    if reading is None:
+        return None
+    return lambda part: reading.held(data, tuple(path), part)
 
 
 def _set_nested_by_path(data: MergeDict, path: _Path, value: Any) -> None:

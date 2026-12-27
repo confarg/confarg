@@ -16,7 +16,10 @@ The default layer is the one place a default meets a patch, for every type.
 
 ## Which defaults are laid
 
-A dataclass field's `default` or `default_factory`, a plain class's `__init__` parameter default (`_types._struct_default_makers`) and a namedtuple's own defaults are laid when the value is a leaf (`None`, `bool`, `int`, `float`, `str`, an enum member, a registered leaf type), a struct instance, or a list, a dict, a set or a tuple of them at any depth, a tuple only at a sequence-typed field, each laid as a file writes it (a sequence as the positional list, an instance as its members: [below](#an-instance-default-is-laid-as-its-members)).
+A dataclass field's `default` or `default_factory`, a plain class's `__init__` parameter default (`_types._struct_default_makers`) and a namedtuple's own defaults are laid when the value is a leaf (`None`, `bool`, `int`, `float`, `str`, an enum member, a registered leaf type), a struct instance, or a list, a dict, a set or a tuple of them at any depth, a tuple only at a sequence-typed field, each laid as a file writes it (a sequence as the positional list, a dict's key as the dump writes it, an instance as its members: [below](#an-instance-default-is-laid-as-its-members)).
+A dict key is written by `_serialize._serialize_leaf` where its key type reads that form back as the key (`_default_layer._laid_key`): `{Color.RED: 1}` is laid as `{"red": 1}`, so `--d.RED 2` meets it, `resolve()` returns `{"d": {"red": 2}}`, and `v=${d}` writes `v={'red': 1}`; a class key is its dotted path.
+A key whose form does not read back as it is laid as the object it is, so patching one entry leaves the others the keys the default holds: a `Color.RED` under `dict[Any, V]`, whose text `Any` reads as a `str`, an enum member whose value is a list or spells another member, a class with no importable path, a registered leaf whose serializer raises.
+A dict two of whose keys would be laid alike lays every key as its object.
 So `xs: list[int] = field(default_factory=lambda: [0])` with `--xs+ 1` builds `[0, 1]`, as it does over a file's `xs: [0]`, and a plain class's mutable `xs=[0]` alike.
 
 - A struct field with no default whose class defaults every field is laid as its class's defaults, since construction builds it from `{}` anyway; one with a required field is not, so no `MissingFieldError` moves from `db` to `db.host`.
