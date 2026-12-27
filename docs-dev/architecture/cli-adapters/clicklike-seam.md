@@ -22,6 +22,10 @@ The shared parts are mixins placed ahead of the framework's own class, not a wra
 `flat_from_ctx` compares the parameter source by member name (`"COMMANDLINE"`) rather than by identity.
 That is the one place the fork is visible in shared code; passing each framework's enum in would buy nothing, since the question "did the user type this?" has one answer, and the name is what both forks agree on.
 
+The pair `cli/{click,typer}/_context.py` repeats one docstring per function, which differs by the framework it names and by how a command gets its Context (returned by `click.get_current_context`, or passed by Typer to the command function); each body is a one-line forward to `_clicklike`.
+Rejected: writing that prose once and assigning each function's `__doc__` from a template at import, as pandas' `@doc` decorator does.
+The docstring is the part of the adapter its framework's user reads, in an IDE's hover and in griffe, and neither runs the assignment, so both would show nothing; ruff's `D103` would also need a `noqa` on every such function.
+
 `_clicklike` imports neither click nor typer, so `import confarg.cli.typer` leaves click out of `sys.modules` and vice versa, as `cli/_build.py` does argparse ([framework-neutral flag model](flag-model.md#framework-neutral-flag-model)).
 
 Where the frameworks disagree, the seam widens rather than the shared code branching.
