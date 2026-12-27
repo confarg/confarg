@@ -1,7 +1,7 @@
 # A struct's members are its constructor's parameters
 
 What every channel can set on a struct, and what construction passes it, is the parameters of the call that builds it: the same answer for a dataclass and for a plain class (FEAT-14, BUG-153, maintainer-chosen).
-`_types._init_params` reads them, once per class, and `_struct_fields`, `_struct_defaults`, `_struct_required` and `_struct_declared_defaults` are views of it, so no two readers can disagree about a member.
+`_types._init_params` reads them, once per class, and `_struct_fields`, `_struct_defaults`, `_struct_required` and `_struct_default_makers` are views of it, so no two readers can disagree about a member.
 
 Read by `dataclasses.fields()`, a dataclass would be read by a proxy for the signature it differs from in both directions:
 
@@ -39,7 +39,7 @@ Read by its signature, `derived` is no member (refused as an unknown field, as `
 ## A dataclass is read by its `__init__`
 
 A parameter that is a dataclass field, an `InitVar` included, is typed by the class's own annotation, so a forward reference resolves as it did through `fields()`; any other parameter, of a handwritten `__init__` or of an undecorated subclass's own, is typed by the constructor's annotations (`_types._member_hints`).
-A `default_factory` field shows a private sentinel as its signature default; `_init_defaults` replaces it by a call of the factory, and `_struct_declared_defaults` leaves it out.
+A `default_factory` field shows a private sentinel as its signature default; `_struct_default_makers` replaces it by the factory, which `_init_defaults` calls.
 Construction calls a dataclass through the same positional split as a plain class (`_construct._call_struct`), so a handwritten `def __init__(self, a, /)` is reached.
 
 What the instance stores is another question, which `dump()` answers with `fields()` ([the object dump writes state](the-object-dump-writes-state.md#a-dataclass-dumps-the-fields-it-stores)).

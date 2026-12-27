@@ -51,6 +51,14 @@ The base and the indices of either delete are each read by one function, `_repla
 The value stored under `__append__` is a list or a scalar (single-value append), whichever producer wrote it, and `_to_append_list` normalizes either to a flat list.
 An index-keyed dict (`{"0": …, "1": …}`) is a construct-time concern, read by `_typedload._construct` to build a sequence, and the merge never stores one under `__append__`.
 
+## An empty list is no base
+
+An empty list has no position to patch, so index keys written over one spell the list, as they do over nothing: over a file's `xs: []`, or a field defaulting to `[]`, `--xs.0 5` builds `[5]` and `APP_XS__2=7` at `list[int | None]` builds `[None, None, 7]`.
+`_merge_list_base` keeps the empty list as the patch's base, `{__base__: [], "0": 5}`, which cuts the layers below off as the file's `[]` did; the default layer and construction, below which nothing lies, read such a node by its index keys (`_listops._index_keys_over_nothing`).
+A patch holding an op is applied over the empty list as over any other, which is what it makes over nothing too.
+
+Rejected: refusing the index, as over a non-empty list's end, which OmegaConf and Hydra do: `field(default_factory=list)` is how a dataclass declares a list, and once its default is laid ([a field default is the base layer](../design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid)), the indexed variables that spell a list would be refused on every such field (maintainer's choice).
+
 ## A patch over an expression patches its value
 
 A patch over an expression that stands for a whole value refines what the expression resolves to ([design decisions](../design-decisions/a-patch-over-an-expression-patches-its-value.md#a-patch-over-an-expression-patches-its-value)).
@@ -232,6 +240,8 @@ The plain sentinel is kept for a delete that found nothing in its own source, so
 The same rule holds where a source writes its keys one by one rather than in parts: `_merge._spent_if_met` decides it for `_keep_deletes`, for an included delete written over an earlier part (`_written_within_source`) and for a flag's or a variable's delete (`_set_nested`).
 So `--data.x 1 --data.y 2 --data.x-` on argv builds `{y: 2}` with nothing below, as the include spelling does.
 A spent delete is still a delete to every within-source writer: a dict or an append written over it cuts the layers below off as the plain one does (`_open_for_ops`).
+
+Where the type reads the node as a dict or a fixed-length sequence, a delete is never spent: it stays where it stands, met where it removed a dict's key, plain otherwise, to remove the key or unset the position in the field default too (`MergeAt.keeps_key_deletes`), so `--d.x-` over a file's `d: {x: 2}` merges to `d: {x: DELETE}` ([a dict's deleted key stays gone](../design-decisions/a-field-default-is-the-base-layer.md#a-dicts-deleted-key-stays-gone)).
 
 Rejected:
 

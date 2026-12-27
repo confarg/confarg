@@ -356,16 +356,18 @@ def _build(target: Any, data: dict[Any, Any], copies: Copies, *, real: bool = Tr
     """
     target_r = _resolve_type(target)
     refuse_overflow(data, f"build {_spell_type(target)}", copies=copies)
-    resolved = _strip_locals(_resolve_over_defaults(target_r, data, copies), target_r)
+    resolved = _strip_locals(_resolve_over_defaults(target_r, data, copies, for_construction=True), target_r)
     return _construct_resolved(target_r, resolved, real=real)
 
 
-def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> MergeDict:
+def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies, *, for_construction: bool) -> MergeDict:
     """Resolve *data*'s expressions over *target_r*'s field defaults, the defaults nobody touched taken out again.
 
     An expression reads an Enum or registered leaf as its object, and what it resolves to is
     left in its dump form. Each read charges *copies*; the tree it resolves to is not charged
-    again, its shared parts being what the reads copied.
+    again, its shared parts being what the reads copied. With *for_construction*, a default a
+    ``default_factory`` made stays for construction to take; without it, a delete that met a
+    laid default is put back (:func:`~confarg._default_layer.drop_untouched`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-field-default-is-the-base-layer
@@ -388,7 +390,7 @@ def _resolve_over_defaults(target_r: Any, data: MergeDict, copies: Copies) -> Me
         if refusal is None:
             raise
         raise refusal from miss
-    resolved = drop_untouched(resolved, laid.untouched)
+    resolved = drop_untouched(resolved, laid, for_construction=for_construction)
     # An expression standing for a value copies it where it is written, so the resolved tree can be
     # deeper than *data*; a default nothing touched is left out, as construction never walks it.
     refuse_overflow(resolved, f"resolve the expressions of {_spell_type(target_r)}")
@@ -474,7 +476,8 @@ def resolve(
     The target's field defaults are the layer below *data*: an expression reads a default
     nobody set, and a patch the merge left pending over a defaulted field (``--t+ 3``) is
     applied over the default. A default nothing touched is not in the result; construction
-    applies it.
+    applies it. A key delete that removed a key of a default stays, so the result reads back
+    as the same configuration.
 
     A number has its field's type, whichever source wrote it: a file's ``1`` at a ``float`` is
     ``1.0``, and ``--x 1e3`` at ``int | float`` is ``1000.0``. A value its field refuses is
@@ -514,7 +517,8 @@ def resolve(
     copies = Copies()
     refuse_overflow(data, f"resolve {_spell_type(target)}", copies=copies)
     target_r = _resolve_type(target)
-    return escape_data(type_numbers(target_r, _resolve_over_defaults(target_r, data, copies)))
+    resolved = _resolve_over_defaults(target_r, data, copies, for_construction=False)
+    return escape_data(type_numbers(target_r, resolved))
 
 
 @overload

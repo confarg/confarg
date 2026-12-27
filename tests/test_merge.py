@@ -21,7 +21,9 @@ if TYPE_CHECKING:
 import pytest
 
 import confarg
+from confarg._listops import _index_keys_over_nothing
 from confarg._merge import (
+    _MET_DELETE,
     ListOp,
     MergeDict,
     _deep_merge,
@@ -1357,9 +1359,9 @@ class TestKeyIdentityIsTheTypes:
         assert confarg.load(_Keyed, files=files, argv=[], env={}).d == {2: 6}
 
     def test_an_argv_key_delete_meets_a_yaml_integer_key(self, tmp_path: Path) -> None:
-        """``--d.1-`` deletes the YAML ``!!int 1`` of a ``dict[int, int]``."""
+        """``--d.1-`` deletes the YAML ``!!int 1`` of a ``dict[int, int]``, kept met for the default below (FEAT-38)."""
         files = [_yaml(tmp_path, "d: {!!int 1: 5, !!int 2: 6}\n")]
-        assert confarg.merge(_Keyed, files=files, argv=["--d.1-"], env={}) == {"d": {2: 6}}
+        assert confarg.merge(_Keyed, files=files, argv=["--d.1-"], env={}) == {"d": {1: _MET_DELETE, 2: 6}}
 
     def test_a_patch_keeps_the_base_key_and_its_place(self, tmp_path: Path) -> None:
         """``--d.1 9`` refines the YAML ``!!int 1`` in place rather than adding ``'1'`` beside it."""
@@ -1371,7 +1373,7 @@ class TestKeyIdentityIsTheTypes:
     def test_an_optional_dict_reads_its_one_variant(self, tmp_path: Path) -> None:
         """A union with one non-None variant takes that variant's identity."""
         files = [_yaml(tmp_path, "od: {!!int 1: 5, !!int 2: 6}\n")]
-        assert confarg.merge(_Keyed, files=files, argv=["--od.1-"], env={}) == {"od": {2: 6}}
+        assert confarg.merge(_Keyed, files=files, argv=["--od.1-"], env={}) == {"od": {1: _MET_DELETE, 2: 6}}
 
     def test_an_enum_key_meets_its_value_spelling(self, tmp_path: Path) -> None:
         """``RED`` and ``1`` are one key of a ``dict[_Hue, int]``, as construction builds both as RED."""
@@ -1564,3 +1566,43 @@ def test_the_list_op_leaf_is_the_one_home_of_the_markers_and_the_index_reading()
     assert confarg.ListOp is _merge.ListOp is _listops.ListOp
     assert _merge.MergeDict is _listops.MergeDict
     assert _types._list_index is _expressions._list_index is _listops._list_index
+
+
+@dataclass
+class _EmptyBase:
+    ys: list[int] = dataclasses.field(default_factory=lambda: [7])
+
+
+@dataclasses.dataclass
+class _AnyXs:
+    xs: Any = None
+
+
+class TestAnEmptyListIsNoBase:
+    """Index keys over an empty list spell the list, as over nothing (FEAT-38)."""
+
+    def test_an_empty_dict_over_an_empty_list_keeps_it(self, tmp_path: Path) -> None:
+        """An empty patch spells no list: a file's ``{}`` over another's ``[]`` at ``Any`` leaves ``[]``."""
+        files = [_yaml(tmp_path, "xs: []\n", "a.yaml"), _yaml(tmp_path, "xs: {}\n", "b.yaml")]
+        assert confarg.merge(_AnyXs, files=files, argv=[], env={}) == {"xs": []}
+        assert confarg.load(_AnyXs, files=files, argv=[], env={}).xs == []
+
+    def test_only_index_keys_drop_the_empty_base(self) -> None:
+        """A key no index spells keeps the base, for construction to refuse as a patch of the list."""
+        assert _index_keys_over_nothing({ListOp.BASE: [], 0: 5, "1": 6}) == {0: 5, "1": 6}
+        assert _index_keys_over_nothing({ListOp.BASE: [], "foo": 5}) == {ListOp.BASE: [], "foo": 5}
+        assert _index_keys_over_nothing({ListOp.BASE: [], True: 5}) == {ListOp.BASE: [], True: 5}
+
+    def test_index_keys_over_a_files_empty_list_spell_it(self, tmp_path: Path) -> None:
+        """The merge keeps the empty base, cutting the layers below off."""
+        files = [_yaml(tmp_path, "ys: []\n")]
+        merged = confarg.merge(_EmptyBase, files=files, argv=["--ys.0", "5"], env={})
+        assert merged == {"ys": {ListOp.BASE: [], "0": 5}}
+        assert confarg.build(_EmptyBase, merged).ys == [5]
+
+    def test_the_empty_list_cuts_the_default_off(self, tmp_path: Path) -> None:
+        """A file's ``ys: []`` replaces the default's ``[7]``, an append over it included."""
+        files = [_yaml(tmp_path, "ys: []\n")]
+        assert confarg.load(_EmptyBase, files=files, argv=["--ys+", "1"], env={}).ys == [1]
+        with pytest.raises(TypeCoercionError, match=r"gap\(s\) at index/indices \[0\]"):
+            confarg.load(_EmptyBase, files=files, argv=["--ys.1", "1"], env={})

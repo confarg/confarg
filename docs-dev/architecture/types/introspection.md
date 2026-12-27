@@ -123,7 +123,7 @@ Every channel and front-end asks the same few questions of a struct, and asks th
 
 - One signature walk.
   `_init_params(tp)` reads the constructor's signature once (`_constructor_parameters`: `__init__`, else `__new__`, [which signature is read](../design-decisions/a-structs-members-are-its-constructors-parameters.md#which-signature-is-read)) into an `_InitParams` record: the parameter names, the declared defaults, the call shape (`_CallShape`: the names a positional argument fills, the `*args` / `**kwargs` names, `_VarParams`, read as `var`, and the names a keyword fills) and the function whose annotations type them.
-  `_is_plain_class`, `_init_fields`, `_init_defaults`, `_var_params`, `_struct_required`, `_struct_declared_defaults` and construction's call of a struct are views of it, for a dataclass as for a plain class.
+  `_is_plain_class`, `_init_fields`, `_init_defaults`, `_var_params`, `_struct_required`, `_struct_default_makers` and construction's call of a struct are views of it, for a dataclass as for a plain class.
   The record holds nothing the annotations decide, so it stays valid whatever the annotations resolve to.
   `typing`'s synthetic `__init__`, which a Protocol and a nominal implementer with no `__init__` of its own inherit, is read as `object.__init__`'s (`_conformance.is_synthetic_constructor`, which knows `typing_extensions`' own on 3.12): it replaces itself with `object.__init__` on the class's first call, so reading it as itself would cache `*args, **kwargs` members that a later call no longer takes.
 - The answers are cached per class, for as long as the class lives.

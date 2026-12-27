@@ -103,6 +103,12 @@ class TypedAt(MergeAt):
             return None
         return first
 
+    def keeps_key_deletes(self) -> bool:
+        """Return whether the node is a fixed-length sequence, or a dict in every branch."""
+        branches = _union_branches(self.tp)
+        dicts = bool(branches) and all(_type_kind(b) is _TypeKind.DICT for b in branches)
+        return dicts or self.fixed_length() is not None
+
     def key_identity(self, key: Any) -> Any:
         """Return what *key* is to the node's type, so two keys with one identity are one key.
 

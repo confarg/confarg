@@ -98,6 +98,29 @@ def _holds_list_ops(node: Any) -> bool:
     return isinstance(node, dict) and not node.keys().isdisjoint(_LIST_OPS)
 
 
+def _index_keys_over_nothing(node: Any) -> Any:
+    """Return *node* without its base where the base is an empty list and every other key an index, else *node*.
+
+    An empty list has no position to patch, so index keys over it spell the list, as they do
+    over nothing: ``{__base__: [], "0": 5}`` reads as ``{"0": 5}``, gaps included. The base
+    the merge keeps cuts the layers below off; the default layer and construction, below
+    which nothing lies, read the node by its index keys.
+
+    Dev Notes:
+        docs-dev/architecture/pipeline/deep-merge.md#an-empty-list-is-no-base
+    """
+    if not isinstance(node, dict) or node.get(ListOp.BASE) != [] or len(node) < 2:  # noqa: PLR2004  # the base and an index
+        return node
+    if not all(_is_an_index(k) for k in node if k is not ListOp.BASE):
+        return node
+    return {k: v for k, v in node.items() if k is not ListOp.BASE}
+
+
+def _is_an_index(key: Any) -> bool:
+    """Whether *key* spells a position as ``_types._spelled_position`` reads one, which imports this module."""
+    return (isinstance(key, int) and not isinstance(key, bool)) or _list_index(key) is not None
+
+
 def _list_index(segment: Hashable) -> int | None:
     """Return the list index *segment* spells, or ``None`` when it spells none.
 

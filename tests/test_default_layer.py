@@ -224,10 +224,10 @@ def _lay(target: Any, data: dict[Any, Any], *, for_resolution: bool = True) -> t
 
 
 class TestWhatIsLaid:
-    """Tier 1: a value the class declares, read without running code."""
+    """A leaf, or a container of leaves, whether the class declares it or a factory makes it."""
 
     def test_leaves_tuples_and_namedtuples_are_laid_untouched(self) -> None:
-        """Each leaf as it is, a tuple and a namedtuple as their positional list."""
+        """Each leaf as it is, a tuple and a namedtuple as their positional list, a factory's list as it made it."""
         data, untouched = _lay(_Leaves, {})
         assert data == {
             "n": 42,
@@ -240,6 +240,7 @@ class TestWhatIsLaid:
             "path": Path("/tmp"),  # the default above
             "t": [0, 0],
             "pair": [1, 2],
+            "xs": [1],
             "required": 0,
         }
         assert untouched == {(k,) for k in data}
@@ -250,8 +251,8 @@ class TestWhatIsLaid:
         assert data == {"t": [0, 0, 1]}
         assert untouched == set()
 
-    def test_a_factory_is_never_called(self) -> None:
-        """``default_factory`` is tier 2: not laid, not run."""
+    def test_a_factory_that_raises_lays_nothing(self) -> None:
+        """Construction calls it again and reports what it raises (FEAT-38)."""
 
         def refuse() -> list[int]:
             raise AssertionError
@@ -263,7 +264,7 @@ class TestWhatIsLaid:
         assert _lay(_Factory, {}) == ({}, set())
 
     def test_a_tuple_of_instances_is_not_laid(self) -> None:
-        """A struct instance is tier 3, inside a tuple too."""
+        """A struct instance is not laid, inside a tuple too."""
 
         @dataclass
         class _HoldsInstances:
@@ -494,7 +495,7 @@ class TestAKeyDeleteThatMetNothing:
     ) -> None:
         """The delete goes, and a dict left empty by it goes too, before any default is laid."""
         result = lay_defaults(_Deletes, data, for_resolution=for_resolution)
-        assert drop_untouched(result.data, result.untouched) == laid
+        assert drop_untouched(result.data, result, for_construction=False) == laid
 
     @pytest.mark.parametrize(
         "data",
@@ -524,7 +525,7 @@ class _UnsetPositions:
     """Fixed-length fields whose positions a delete or a by-name patch leaves unset."""
 
     pf: _Pair = _Pair(5, 6)  # noqa: RUF009  # a laid default that disagrees with the class's
-    pp: _Pair = field(default_factory=_Pair)
+    pp: _Pair | None = None
     t: tuple[int | None, int] = (1, 2)
 
 
@@ -564,4 +565,4 @@ class TestDropUntouched:
     def test_the_laid_defaults_come_back_out(self) -> None:
         """Laying then dropping gives the data back, a patched default kept."""
         laid = lay_defaults(_HoldsList, {"items": [{}], "t": {ListOp.APPEND: [2]}}, for_resolution=True)
-        assert drop_untouched(laid.data, laid.untouched) == {"items": [{}], "t": [0, 1, 2]}
+        assert drop_untouched(laid.data, laid, for_construction=False) == {"items": [{}], "t": [0, 1, 2]}
