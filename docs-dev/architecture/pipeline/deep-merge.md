@@ -241,7 +241,7 @@ The same rule holds where a source writes its keys one by one rather than in par
 So `--data.x 1 --data.y 2 --data.x-` on argv builds `{y: 2}` with nothing below, as the include spelling does.
 A spent delete is still a delete to every within-source writer: a dict or an append written over it cuts the layers below off as the plain one does (`_open_for_ops`).
 
-Where the type reads the node as a dict or a fixed-length sequence, a delete is never spent: it stays where it stands, met where it removed a dict's key, plain otherwise, to remove the key or unset the position in the field default too (`MergeAt.keeps_key_deletes`), so `--d.x-` over a file's `d: {x: 2}` merges to `d: {x: DELETE}` ([a dict's deleted key stays gone](../design-decisions/a-field-default-is-the-base-layer.md#a-dicts-deleted-key-stays-gone)).
+Where the type may read the node as a dict or a fixed-length sequence, a delete is never spent: it stays where it stands, met where it removed a dict's key, set where it met none in a dict a lower layer or its own source set, plain otherwise, to remove the key or unset the position in the field default too (`MergeAt.keeps_key_delete`); a union with a struct variant keeps it too, for its struct match to count, all but a delete of its tag ([a key delete keeps a union's variant](../design-decisions/a-key-delete-keeps-a-unions-variant.md#a-key-delete-keeps-a-unions-variant)), so `--d.x-` over a file's `d: {x: 2}` merges to `d: {x: DELETE}` ([a dict's deleted key stays gone](../design-decisions/a-field-default-is-the-base-layer.md#a-dicts-deleted-key-stays-gone)).
 
 Rejected:
 

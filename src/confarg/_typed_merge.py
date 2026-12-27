@@ -70,12 +70,13 @@ class TypedAt(MergeAt):
         docs-dev/architecture/design-decisions/the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines
     """
 
-    __slots__ = ("_reading", "tp")
+    __slots__ = ("_keeps", "_reading", "tp")
 
     def __init__(self, tp: Any) -> None:
         super().__init__()
         self.tp = _resolve_type(tp)
         self._reading: _KeyReading | None = None
+        self._keeps: _Keeps | None = None
 
     def replaces(self, override: MergeDict) -> bool:
         """Return whether construction reads *override* as naming what it builds (:func:`reads_as_new_value`)."""
@@ -103,11 +104,26 @@ class TypedAt(MergeAt):
             return None
         return first
 
-    def keeps_key_deletes(self) -> bool:
-        """Return whether the node is a fixed-length sequence, or a dict in every branch."""
-        branches = _union_branches(self.tp)
-        dicts = bool(branches) and all(_type_kind(b) is _TypeKind.DICT for b in branches)
-        return dicts or self.fixed_length() is not None
+    def keeps_key_delete(self, key: Any) -> bool:
+        """Return whether a delete of *key* is kept after it met a key below, by what the node's branches read.
+
+        A fixed-length node keeps every one; a dict, or a union with a dict variant, or one of
+        several variants a struct is among, keeps a delete of each key it may read as data:
+        the dict's key stays gone, and the struct match still counts it. A delete of a key a
+        union reads as naming what it builds, its tag or a ``call:``, is spent: the tag is no
+        data, so a deleted tag removes the choice it made and nothing more.
+
+        Dev Notes:
+            docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#a-key-delete-keeps-a-unions-variant
+        """
+        if self._keeps is None:
+            self._keeps = _keeps(self.tp, fixed=self.fixed_length() is not None)
+        keeps = self._keeps
+        if keeps is _Keeps.NONE:
+            return False
+        if keeps is _Keeps.DATA_KEYS and not isinstance(key, ListOp):
+            return not reads_as_new_value({key: ""}, self.tp)
+        return True
 
     def key_identity(self, key: Any) -> Any:
         """Return what *key* is to the node's type, so two keys with one identity are one key.
@@ -135,6 +151,29 @@ class TypedAt(MergeAt):
         if reading.kind is _KeyKind.POSITION and (position := _fixed_position(reading.tp, key)) is not None:
             return (_KeyKind.POSITION, position)
         return _key_spelling(key)
+
+
+class _Keeps(enum.Enum):
+    """Which key deletes a node keeps after they met a key below (:meth:`TypedAt.keeps_key_delete`)."""
+
+    NONE = enum.auto()
+    ALL = enum.auto()
+    DATA_KEYS = enum.auto()
+
+
+def _keeps(tp: Any, *, fixed: bool) -> _Keeps:
+    """Return which key deletes a node of type *tp* keeps: all at a fixed-length node or a dict, none at a struct.
+
+    A union of several variants keeps those of the keys it reads as data where one variant is a
+    dict or a struct is among them, so its struct match reads the keys the sources wrote.
+    """
+    branches = _union_branches(tp)
+    kinds = {_type_kind(b) for b in branches}
+    if fixed or kinds == {_TypeKind.DICT}:
+        return _Keeps.ALL
+    if len(branches) > 1 and kinds & {_TypeKind.DICT, _TypeKind.STRUCT}:
+        return _Keeps.DATA_KEYS
+    return _Keeps.NONE
 
 
 class _KeyKind(enum.Enum):

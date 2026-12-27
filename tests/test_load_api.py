@@ -1788,3 +1788,80 @@ class TestAMadeDefaultIsMadeOnce:
         assert _BUILT_DBS == []
         assert confarg.load(_App, argv=[], env={}).db.host == "h"
         assert _BUILT_DBS == ["h"]
+
+
+@dataclasses.dataclass
+class _DeletedInner:
+    v: int = 0
+
+
+@dataclasses.dataclass
+class _DictOrStructField:
+    d: dict[str, int] | _DeletedInner
+
+
+@dataclasses.dataclass
+class _DeletedA:
+    x: int
+
+
+@dataclasses.dataclass
+class _DeletedMadeB:
+    x: int
+    y: list[int] = dataclasses.field(default_factory=lambda: _FACTORY_CALLS.append("y") or [9])
+
+
+@dataclasses.dataclass
+class _StructUnionField:
+    s: _DeletedA | _DeletedMadeB
+
+
+class TestAKeyDeleteAtAUnionReadsBack:
+    """The delete deciding a union's variant is kept for ``build()``, ``resolve()`` and ``from_dict()`` (BUG-371)."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [("d: {a: 1}\n", {}), ("d: {a: 1, v: 2}\n", {"v": 2}), ("d: {v: 1}\n", _DeletedInner())],
+        ids=["emptied", "left-a-field-name", "struct-below"],
+    )
+    def test_from_dict_builds_what_build_built(self, tmp_path: Path, text: str, expected: Any) -> None:
+        """``resolve()`` keeps the delete the struct match counted: ``{}`` alone would read as the struct."""
+        base = tmp_path / "base.yaml"
+        base.write_text(text)
+        key = "v" if "v: 1}" in text else "a"
+        merged = confarg.merge(_DictOrStructField, argv=["--config", str(base), f"--d.{key}-"], env={})
+        resolved = confarg.resolve(_DictOrStructField, merged)
+        assert confarg.build(_DictOrStructField, merged).d == expected
+        assert confarg.from_dict(_DictOrStructField, resolved).d == expected
+        assert confarg.build(_DictOrStructField, resolved).d == expected
+        assert type(confarg.from_dict(_DictOrStructField, resolved).d) is type(expected)
+
+    def test_a_counted_delete_makes_the_default_once(self, tmp_path: Path) -> None:
+        """``--s.y-`` keeps ``_DeletedMadeB``, whose ``y`` factory the layer calls and construction takes."""
+        base = tmp_path / "base.yaml"
+        base.write_text("s: {x: 1, y: [2]}\n")
+        _FACTORY_CALLS.clear()
+        built = confarg.load(_StructUnionField, argv=["--config", str(base), "--s.y-"], env={}).s
+        assert _FACTORY_CALLS == ["y"]
+        assert built == _DeletedMadeB(1)
+
+    def test_the_merge_keeps_the_delete_it_met(self, tmp_path: Path) -> None:
+        """At a union with a dict variant the merge keeps a met delete, as at a lone dict."""
+        base = tmp_path / "base.yaml"
+        base.write_text("d: {a: 1}\n")
+        merged = confarg.merge(_DictOrStructField, argv=["--config", str(base), "--d.a-"], env={})
+        assert merged == {"d": {"a": merged["d"]["a"]}}
+        assert type(merged["d"]["a"]).__name__ == "_DeleteSentinel"
+
+    def test_a_reference_below_reads_the_variant_built(self, tmp_path: Path) -> None:
+        """``${d.v}`` misses under the dict the delete left: no struct default is laid there."""
+
+        @dataclasses.dataclass
+        class _Reads:
+            d: dict[str, int] | _DeletedInner
+            n: int = 0
+
+        base = tmp_path / "base.yaml"
+        base.write_text("d: {a: 1}\nn: ${d.v}\n")
+        with pytest.raises(ConfargError, match=r"d\.v"):
+            confarg.load(_Reads, argv=["--config", str(base), "--d.a-"], env={})

@@ -26,7 +26,7 @@ So `xs: list[int] = field(default_factory=lambda: [0])` with `--xs+ 1` builds `[
   So `${pt.x}` reads 1 under `--pt.y 5` whatever the field default, as `pt.x` builds to, and a position a delete unset reads its class default ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#how-each-stage-carries-it)).
 - Below a node, the defaults laid are those of the class construction will build there: the class a `class:` tag names (`_naming._tag_bindings`, bound as construction binds it), the one non-`None` variant of an optional, the variant a tag selects in a union, and, with no tag, the struct variant construction's struct match picks (`_typedload._construct.struct_variant_matched_before_resolution`).
   Where that is not certain — a tag that is an expression, a struct with subclasses and no tag, a struct match picking no variant or several, or one finding its variant only by trying to build each — nothing is laid below.
-- The struct match is asked as construction asks it: in its order (a node of list ops, the class key, a callable spec, then the struct match), over the node with its unmet deletes dropped, as construction reads it.
+- The struct match is asked as construction asks it: in its order (a node of list ops, the class key, a callable spec, then the struct match), over the node with its unmet deletes dropped and its met ones counted as keys, as construction reads it ([a key delete keeps a union's variant](a-key-delete-keeps-a-unions-variant.md#how-each-stage-carries-it)).
   So under `db: Sqlite | Postgres`, `--db.host db1` lays `port: 5432` and `${db.port}` reads it, as the built `Postgres` holds it, and `--db.path- --db.host db1` does too.
   It runs before resolution, so it follows the [deferral rule](../expressions/deferral-rule.md#deferral-rule): where the keys leave several variants and a value the match would read by its type holds an expression, nothing is laid.
   Under `v: IntX | StrX`, two structs whose `x` is an `int` and a `str`, `--v.x ${k}` reads as text before resolution, picking `StrX`, where construction builds `IntX` from the resolved `5`; where the keys alone decide, as `--db.host ${h}` does, the expression is never read and the variant is laid.
@@ -75,10 +75,11 @@ Kept, it would reach construction as the merge's sentinel, which a typed field r
 
 ## A dict's deleted key stays gone
 
-A key delete at a node the type reads as a dict, or as a fixed-length sequence, reaches the default even when a source met it first: the merge keeps it where it stands rather than spending it (`MergeAt.keeps_key_deletes`, asked by `_merge._spent_if_met` and `_deep_merge`).
+A key delete at a node the type may read as a dict, a dict or a union holding a dict variant, or as a fixed-length sequence, reaches the default even when a source met it first: the merge keeps it where it stands rather than spending it (`MergeAt.keeps_key_delete`, asked by `_merge._spent_if_met` and `_deep_merge`).
 With `d: dict[str, int] = field(default_factory=lambda: {"x": 1, "z": 3})`, `--d.x-` builds `{"z": 3}` over nothing and over a file's `d: {x: 2}` alike, and `--d.x- --d.x 9` builds `{"x": 9, "z": 3}`.
 A dict key has no default of its own, only the whole dict has one, so falling back to it would return the value the delete removed; a struct field's delete is spent on the source it meets and falls back to the class default, `--sub.p-` building `Sub`'s `p` whether or not a file set it.
 A delete kept at a dict that met a key a source set is kept met (`_merge._MET_DELETE`): the dict it stands in was set, so it is no dict its unmet deletes alone filled (`_default_layer._kept`), and with `d: dict[str, int]` and no default, a file's `d: {a: 1}` and `--d.a-` build `{}`.
+One that met no key in a dict a lower layer set is kept set (`_merge._SET_DELETE`), for the same reason: a file's `d: {}` and `--d.a-` build `{}`.
 `merge()` writes the kept delete, `x: {__unset__: true}`, met or not: read back alone, a dict holding nothing else reads as unset.
 
 Rejected: spending the delete on the source it met, the default's key coming back, `{"x": 1, "z": 3}` over the file and `{"z": 3}` over nothing (maintainer's choice), as for a fixed-length position ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#the-delete-removes-the-position-from-the-default-too)).

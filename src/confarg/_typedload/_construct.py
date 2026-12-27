@@ -34,6 +34,7 @@ from confarg._dictexpr._expressions import contains_expression
 from confarg._import import dotted_name, script_twin
 from confarg._listops import _copied_if_changed, _index_keys_over_nothing
 from confarg._merge import (
+    _MET_DELETE,
     MERGE_OP_KEYS,
     ListOp,
     MergeAt,
@@ -695,6 +696,9 @@ def reads_as_new_value(data: MergeDict, tp: Any) -> bool:  # noqa: PLR0911  # on
     reads an opener as its Callable or ``Any`` member would. An opener whose target is a dict
     holding no opener of its own (``{call: {k: 3}}``) refines the target below; a dict, a
     sequence, a struct owning the key and a union whose dict variant holds it hold it as data.
+    At a union, a class key holding a delete names nothing, as an opener holding one does not
+    (:func:`_names_a_target`): it removes the tag below and leaves the rest to the struct match.
+    At a struct or a leaf it replaces what lies below, a value of the declared class.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/the-type-decides-replace-or-refine.md#the-type-decides-whether-a-value-replaces-or-refines
@@ -709,16 +713,19 @@ def reads_as_new_value(data: MergeDict, tp: Any) -> bool:  # noqa: PLR0911  # on
             members = _union_branches(tp)
             if len(members) == 1:
                 return reads_as_new_value(data, members[0])
-            if _defaults.CLASS_KEY in data and tag_reading(tp).is_the_tag:
+            if _holds_a_tag(data) and tag_reading(tp).is_the_tag:
                 return True
             reader = spec_reading_variant(tp, data)
             return reader is not None and reads_as_new_value(data, reader)
-        case _TypeKind.STRUCT | _TypeKind.TAGGABLE_LEAF:
-            return _defaults.CLASS_KEY in data
-        case _TypeKind.LEAF:
+        case _TypeKind.STRUCT | _TypeKind.TAGGABLE_LEAF | _TypeKind.LEAF:
             return _defaults.CLASS_KEY in data
         case _:
             return False
+
+
+def _holds_a_tag(data: MergeDict) -> bool:
+    """True if *data*'s class key holds a value, not a delete."""
+    return _defaults.CLASS_KEY in data and not isinstance(data[_defaults.CLASS_KEY], _DeleteSentinel)
 
 
 def _names_a_target(data: MergeDict, keys: Sequence[str]) -> bool:
@@ -1577,7 +1584,8 @@ def _construct_union(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: C901,
 
     In order: a tag-shaped key the union reads as its tag (:func:`tag_reading`), a spec its
     Callable or ``Any`` variant reads, a built instance a struct or unsupported-leaf variant
-    holds, the struct match over a dict's keys (an ambiguity raised); then the rungs of
+    holds, the struct match over a dict's keys, a key a delete removed among them (an
+    ambiguity raised; :func:`deletes_apart`); then the rungs of
     variants tried in turn, each kept in *refusals*: the struct variants, the fixed-arity ones
     filtered by the value's arity, the collections, the scalars in stealing rank, a lone
     token's one-item list, and ``Any`` last. A value no variant takes fails naming the whole
@@ -1594,23 +1602,26 @@ def _construct_union(tp: Any, data: Any, path: FieldPath) -> Any:  # noqa: C901,
         docs-dev/architecture/types/construction.md#a-union-without-none-takes-no-none
         docs-dev/architecture/types/construction.md#an-any-variant-is-tried-last
         docs-dev/architecture/types/construction.md#a-union-refusal-names-each-variants-reason
+        docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#a-key-delete-keeps-a-unions-variant
     """
     all_args, non_none = _union_args(tp), _union_args_no_none(tp)
     if len(non_none) == 1:
         return _construct_single_variant_union(all_args, non_none, data, path)
+    data, deleted = deletes_apart(data, non_none)
     if isinstance(data, dict) and _defaults.CLASS_KEY in data and tag_reading(tp).is_the_tag:
         return _construct_union_by_tag(tp, non_none, data, path)
     if (variant := spec_reading_variant(tp, data) or _instance_variant(non_none, data)) is not None:
         return construct(variant, data, path=path)
     structs = [v for v in non_none if _is_struct_variant(_resolve_type(v))]
-    if isinstance(data, dict) and (matches := _disambiguate_struct(structs, data)):
+    if isinstance(data, dict) and (matches := _disambiguate_struct(structs, data, deleted)):
         if len(matches) > 1:
-            raise AmbiguousUnionError(_ambiguous_union_msg(matches, data, path))
+            raise AmbiguousUnionError(_ambiguous_union_msg(matches, data, path, deleted))
         return construct(matches[0], data, path=path)
     fixed, collections, scalars, anything = _leaf_variants(non_none)
     refusals: _Refusals = []
     rungs = (
-        (structs, dict),
+        # A struct no field of which a deleted key names cannot be what the value below was.
+        ([v for v in structs if not deleted or deleted <= _struct_fields(_resolve_type(v)).keys()], dict),
         (_of_the_arity(fixed, data), list | tuple | dict),
         (collections, dict | list | tuple | set | frozenset),
     )
@@ -1710,12 +1721,18 @@ def _value_matches_type(value: Any, tp: Any) -> bool:
     return True
 
 
-def _ambiguous_union_msg(matches: list[Any], data: MergeDict, path: FieldPath) -> str:
+def _ambiguous_union_msg(
+    matches: list[Any],
+    data: MergeDict,
+    path: FieldPath,
+    deleted: frozenset[str] = frozenset(),
+) -> str:
     """Build a diagnostic AmbiguousUnionError message with per-variant field breakdowns.
 
     A field is listed as required where the struct match reads it so (:func:`_struct_needs`),
     so the breakdown says why the value matched: a field built from nothing is optional. The
-    remedy offers the class key, naming the first match by the dotted path it imports by.
+    keys a delete removed, which the match still read, are listed apart. The remedy offers
+    the class key, naming the first match by the dotted path it imports by.
     """
     lines = [
         f"Ambiguous union at {_spelled_where(path)}: cannot distinguish between "
@@ -1732,7 +1749,8 @@ def _ambiguous_union_msg(matches: list[Any], data: MergeDict, path: FieldPath) -
             parts.append("optional: " + ", ".join(optional))
         lines.append(f"  {var.__name__}: {'; '.join(parts) if parts else '(no fields)'}")
     provided = _field_keys(data)
-    lines.append(f"Provided fields: {sorted(str(k) for k in provided) if provided else '(none)'}")
+    listed = f"Provided fields: {sorted(str(k) for k in provided) if provided else '(none)'}"
+    lines.append(f"{listed}; deleted: {sorted(deleted)}" if deleted else listed)
     example = dotted_name(_class_of(matches[0]))
     lines.append(f"To select a variant add a {_defaults.CLASS_KEY!r} key, e.g. {_defaults.CLASS_KEY!r}: {example!r}.")
     return "\n".join(lines)
@@ -1748,14 +1766,66 @@ def _field_keys(data: MergeDict) -> set[str | ListOp]:
     return set(data) - {_defaults.CLASS_KEY}
 
 
-def _disambiguate_struct(variants: list[Any], data: MergeDict) -> list[Any]:
+def _disambiguate_struct(variants: list[Any], data: MergeDict, deleted: frozenset[str] = frozenset()) -> list[Any]:
     """Filter struct union variants to those construction builds *data* as by its fields (:func:`_builds_by_fields`).
+
+    The keys *deleted* removed are fields the match reads, with no value to refine it by.
 
     Dev Notes:
         docs-dev/architecture/types/construction.md#a-variant-that-demands-its-tag-takes-no-untagged-value
+        docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#a-key-delete-keeps-a-unions-variant
     """
     keys = _field_keys(data)
-    return _refined(_built_by_fields(variants, data, keys), data, keys)
+    return _refined(_matched_with_deletes(variants, data, keys, deleted), data, keys)
+
+
+def _matched_with_deletes(
+    variants: list[Any],
+    data: MergeDict,
+    keys: set[str | ListOp],
+    deleted: frozenset[str],
+) -> list[Any]:
+    """Return the struct *variants*, resolved, *data*'s *keys* and the *deleted* ones build, needing no deleted one."""
+    return [rv for rv in _built_by_fields(variants, data, keys | deleted) if _struct_needs(rv) <= keys]
+
+
+def deletes_apart(data: Any, variants: list[Any]) -> tuple[Any, frozenset[str]]:
+    """Return a union's *data* without the key deletes it holds, and the keys they removed it counts.
+
+    The merge keeps a delete at a union that reads its keys (:meth:`~confarg._merge.MergeAt.keeps_key_delete`)
+    once it met a key a layer set, and the default layer puts it back for construction: the
+    struct match counts the key, and no variant reads the delete as a value. Only such a met
+    delete counts: one that met nothing names no key of the value below. A class key is never
+    one of them: a delete of the tag is spent. The deleted keys count while one of the union's
+    *variants* still holds them beside *data*'s (:func:`_holds_the_deleted`); where none does,
+    the value below is no variant left, and the keys written decide alone.
+
+    Dev Notes:
+        docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#a-key-delete-keeps-a-unions-variant
+    """
+    if not isinstance(data, dict) or not any(isinstance(v, _DeleteSentinel) for v in data.values()):
+        return data, frozenset()
+    deleted = frozenset(str(k) for k, v in data.items() if v is _MET_DELETE and k != _defaults.CLASS_KEY)
+    data = {k: v for k, v in data.items() if not isinstance(v, _DeleteSentinel)}
+    return data, deleted if _holds_the_deleted(variants, data, deleted) else frozenset()
+
+
+def _holds_the_deleted(variants: list[Any], data: MergeDict, deleted: frozenset[str]) -> bool:
+    """True if one of a union's *variants* holds the *deleted* keys beside *data*'s.
+
+    A dict variant or ``Any`` holds any key; a struct holds them where its fields cover them
+    and *data*'s, and every field it needs is among *data*'s, a deleted one building nothing.
+    """
+    if not deleted:
+        return False
+    for var in variants:
+        rv = _resolve_type(var)
+        match _type_kind(rv):
+            case _TypeKind.DICT | _TypeKind.ANY:
+                return True
+            case _TypeKind.STRUCT if _matched_with_deletes([rv], data, _field_keys(data), deleted):
+                return True
+    return False
 
 
 def _built_by_fields(variants: list[Any], data: MergeDict, keys: set[str | ListOp]) -> list[Any]:
@@ -1790,8 +1860,9 @@ def struct_variant_matched_before_resolution(tp: Any, data: MergeDict) -> Struct
         docs-dev/architecture/expressions/deferral-rule.md#deferral-rule
     """
     variants = [v for v in _union_args_no_none(tp) if _is_struct_variant(_resolve_type(v))]
+    data, deleted = deletes_apart(data, _union_args_no_none(tp))
     keys = _field_keys(data)
-    candidates = _built_by_fields(variants, data, keys)
+    candidates = _matched_with_deletes(variants, data, keys, deleted)
     if len(candidates) > 1 and any(contains_expression(data[k]) for k in keys if isinstance(k, str)):
         return StructMatch(None, deferred=True)
     matches = _refined(candidates, data, keys)

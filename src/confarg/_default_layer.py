@@ -29,6 +29,7 @@ from confarg._dictexpr._expressions import contains_expression, escape_expressio
 from confarg._listops import ListOp, _copied_if_changed, _holds_list_ops, _index_keys_over_nothing
 from confarg._merge import (
     _MET_DELETE,
+    _SET_DELETE,
     _SHAPE,
     DICT_DELETE,
     MergeAt,
@@ -120,8 +121,10 @@ class LaidDefaults(NamedTuple):
     *made* holds, at each untouched path whose default a ``default_factory`` made, what
     construction takes there instead of making it again (:func:`drop_untouched`). *met_deletes*
     are the paths of the key deletes that removed a key or a position of a laid default.
-    *undecided* is the run's one record of the undecided unions: :func:`settle_pending` keeps
-    it up to date as resolution settles nodes, and :func:`refusal_below` reads it.
+    *undecided* is the run's one record of the undecided unions, and *counted_deletes* of the
+    met key deletes a union's struct match counted, which construction counts again:
+    :func:`settle_pending` keeps both up to date as resolution settles nodes, :func:`refusal_below`
+    reads the first and :func:`drop_untouched` the second.
     """
 
     data: MergeDict
@@ -129,6 +132,7 @@ class LaidDefaults(NamedTuple):
     made: dict[DataPath, Any]
     met_deletes: tuple[DataPath, ...]
     undecided: list[Undecided]
+    counted_deletes: list[DataPath]
 
 
 @dataclasses.dataclass
@@ -144,6 +148,7 @@ class _Walk:
     made: dict[DataPath, Any] = dataclasses.field(default_factory=dict)
     met_deletes: list[DataPath] = dataclasses.field(default_factory=list)
     undecided: list[Undecided] = dataclasses.field(default_factory=list)
+    counted_deletes: list[DataPath] = dataclasses.field(default_factory=list)
     defaults: dict[tuple[Any, DataPath], _Default] = dataclasses.field(default_factory=dict)
 
     def default_at(self, cls: Any, path: DataPath, make: Callable[[], Any] | None, ft: Any) -> _Default:
@@ -197,7 +202,14 @@ def lay_defaults(target: Any, data: MergeDict, *, for_resolution: bool) -> LaidD
         laid = _with_namespaces_applied(laid, _locals_keys(target), ())
     else:
         laid = data
-    return LaidDefaults(laid, tuple(walk.untouched), walk.made, tuple(walk.met_deletes), walk.undecided)
+    return LaidDefaults(
+        laid,
+        tuple(walk.untouched),
+        walk.made,
+        tuple(walk.met_deletes),
+        walk.undecided,
+        walk.counted_deletes,
+    )
 
 
 def refusal_below(laid: LaidDefaults, miss: MissingReferenceError) -> ConfargError | None:
@@ -237,37 +249,42 @@ def _segments(path: DataPath) -> tuple[str, ...]:
     return tuple(str(s) for s in path if not isinstance(s, ListOp))
 
 
-def settle_pending(target: Any, undecided: list[Undecided]) -> Settler:
+def settle_pending(target: Any, laid: LaidDefaults) -> Settler:
     """Return what resolution settles a node of pending ops into, for data of type *target*.
 
     A node carrying a base, most often an expression the merge kept below a patch over it,
     combines the base resolution resolved with the patch, by the merge's own combiner, as a
     lower layer holding the value would have (:func:`~confarg._merge._merge_existing_value`).
+    A dict the base resolved to was written, so a key delete it did not meet leaves it set
+    (``_SET_DELETE``), as over a lower file's dict.
     What is left pending then, and a node of ops an expression stood in, is applied over
     nothing as before resolution. A node the type cannot read is left as it is.
 
-    Each settle replaces what *undecided* records below the node by what its own walk records
-    there, so the record holds the unions as the data finally does: an outer node settles after
-    the inner ones, over what they became.
+    Each settle replaces what *laid* records below the node, its undecided unions and its
+    counted deletes, by what its own walk records there, so the record holds them as the data
+    finally does: an outer node settles after the inner ones, over what they became.
 
     Dev Notes:
         docs-dev/architecture/pipeline/deep-merge.md#a-patch-over-an-expression-patches-its-value
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-reference-below-an-undecided-union-reports-its-refusal
     """
     root = merge_root(target)
-    walk = _Walk(for_resolution=False, undecided=undecided)
+    undecided, counted = laid.undecided, laid.counted_deletes
+    walk = _Walk(for_resolution=False, undecided=undecided, counted_deletes=counted)
 
     def settle(data: MergeDict, path: Sequence[Hashable], node: MergeDict) -> Any:
         at = _at_path(root, data, path)
         where = _data_path(data, path)
         spelled = _spelled(tuple(path))
         if ListOp.BASE in node and not contains_expression(node[ListOp.BASE]):
+            base = node[ListOp.BASE]
             rest = {k: v for k, v in node.items() if k is not ListOp.BASE}
-            settled: Any = _merge_existing_value(node[ListOp.BASE], rest, spelled, at) if rest else node[ListOp.BASE]
+            settled: Any = _merge_existing_value(base, rest, spelled, at) if rest else base
         else:
             settled = node
         tp = at.tp if isinstance(at, TypedAt) else Any
         undecided[:] = [u for u in undecided if u.path[: len(where)] != where]
+        counted[:] = [p for p in counted if p[: len(where)] != where]
         laid = _node(tp, settled, where, walk)
         return settled if laid is _PRUNED else laid
 
@@ -308,12 +325,20 @@ def drop_untouched(data: MergeDict, laid: LaidDefaults, *, for_construction: boo
     construction takes whole (:class:`~confarg._typedload._construct.MadeDefault`), so the
     field holds the object a reference read. Without it (``resolve()``), each delete that
     met a laid default is put back where it stood, so the dict reads back as the same build.
+    Either way, each delete a union's struct match counted is put back met, which the layer
+    took out so that resolution never reads it: construction's match counts it again. Where
+    a made default stands in its place for construction, the default is left: its key holds
+    the field the delete would count, and the factory is not run again.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#untouched-defaults-are-taken-out-again
+        docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#how-each-stage-carries-it
     """
     for path in laid.untouched:
         data = _at(data, path, laid.made[path] if for_construction and path in laid.made else _REMOVED)
+    for path in laid.counted_deletes:
+        if not (for_construction and path in laid.made):
+            data = _at(data, path, _MET_DELETE)
     if not for_construction:
         for path in laid.met_deletes:
             data = _at(data, path, DICT_DELETE)
@@ -462,13 +487,14 @@ def _kept(original: MergeDict, rebuilt: MergeDict) -> Any:
     """Return *rebuilt* without the keys whose value :func:`_is_gone`, ``_PRUNED`` if that empties it.
 
     A dict the data held empty stays: it was written so, not filled by a delete. So does one
-    whose delete removed a key a layer set (``_MET_DELETE``): a layer set the dict.
+    whose delete removed a key a layer set (``_MET_DELETE``), or met none in a dict a layer
+    set (``_SET_DELETE``): a layer set the dict.
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#a-delete-meets-the-defaults-last
     """
     kept = {k: v for k, v in rebuilt.items() if not _is_gone(v)}
-    if original and not kept and not any(v is _MET_DELETE for v in rebuilt.values()):
+    if original and not kept and not any(v is _MET_DELETE or v is _SET_DELETE for v in rebuilt.values()):
         return _PRUNED
     return _copied_if_changed(original, kept)
 
@@ -503,9 +529,12 @@ def _union(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
     selects; else, unless a variant reads the node as a callable spec, the struct variant
     construction's struct match picks, over the node with its unmet deletes dropped, as
     construction reads it (:func:`~confarg._typedload._construct.struct_variant_matched_before_resolution`).
+    A met delete is a key the match counts: it is taken out of the node, and recorded to be
+    put back for construction (:func:`drop_untouched`).
 
     Dev Notes:
         docs-dev/architecture/design-decisions/a-field-default-is-the-base-layer.md#which-defaults-are-laid
+        docs-dev/architecture/design-decisions/a-key-delete-keeps-a-unions-variant.md#how-each-stage-carries-it
     """
     variants = _union_branches(tp)
     if len(variants) == 1:
@@ -521,23 +550,26 @@ def _union(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:
     kept = _untyped(node)
     if kept is _PRUNED or spec_reading_variant(tp, kept) is not None:
         return kept
-    return _matched_variant(tp, kept, path, walk)
+    counted = {k: v for k, v in node.items() if v is _MET_DELETE}
+    walk.counted_deletes.extend((*path, k) for k in counted)
+    return _matched_variant(tp, kept, path, walk, {**kept, **counted})
 
 
-def _matched_variant(tp: Any, node: MergeDict, path: DataPath, walk: _Walk) -> Any:
+def _matched_variant(tp: Any, node: MergeDict, path: DataPath, walk: _Walk, read: MergeDict) -> Any:
     """Lay the defaults of the struct variant the struct match picks for *node*; record it where it picks none.
 
-    A node no expression stands in is recorded as undecided, for a reference missing below it
-    to report construction's refusal there (:func:`refusal_below`).
+    The match reads *read*, *node* with the met deletes it counts. A node no expression stands
+    in is recorded as undecided, as construction reads it, for a reference missing below it to
+    report construction's refusal there (:func:`refusal_below`).
     """
     try:
-        match = struct_variant_matched_before_resolution(tp, node)
+        match = struct_variant_matched_before_resolution(tp, read)
     except _INTROSPECTION_ERRORS:
         return node
     if match.variant is not None:
         return _struct(match.variant, node, path, walk)
     if not match.deferred and not _holds_an_expression(node):
-        walk.undecided.append(Undecided(path, tp, node))
+        walk.undecided.append(Undecided(path, tp, read))
     return node
 
 
@@ -678,7 +710,7 @@ def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) 
     (:func:`~confarg._listops._index_keys_over_nothing`) and an empty dict changing nothing.
     A key delete that meets the default removes its key, or unsets its position, and is
     recorded as met (:func:`_met_deletes`): the merge keeps such a delete for the default
-    (:meth:`~confarg._merge.MergeAt.keeps_key_deletes`), and a fixed-length node keeps it in
+    (:meth:`~confarg._merge.MergeAt.keeps_key_delete`), and a fixed-length node keeps it in
     the keyed form it leaves (:func:`~confarg._merge._unset_positions`), the position left for
     construction to fill as it fills an unset one.
 
@@ -699,7 +731,8 @@ def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) 
         walk.met_deletes.extend(met)
         value = _merge_existing_value(laid, value, _spelled(fpath), at)
         if isinstance(value, dict) and ListOp.BASE not in value:
-            value = {k: v for k, v in value.items() if not isinstance(v, _DeleteSentinel)}
+            # A met delete stays for a union's struct match to count (_union); a dict drops it (_kept).
+            value = {k: v for k, v in value.items() if v is _MET_DELETE or not isinstance(v, _DeleteSentinel)}
     return _node(ft, value, fpath, walk)
 
 
