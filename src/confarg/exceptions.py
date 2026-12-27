@@ -366,18 +366,16 @@ class ConfargError(Exception):
     ) -> ConfargError:
         """Return the error for two keys of the dict at *path* written as one key, *written*.
 
-        ``dump()`` writes them so, or, given *fmt*, a file of that format, which a YAML file then
-        offers to hold both.
+        ``dump()`` writes them so, or, given *fmt*, a file of that format.
 
         Dev Notes:
             docs-dev/architecture/design-decisions/a-written-file-holds-what-its-reader-reads-back.md#a-key-is-written-as-the-text-it-is-met-by
         """
         action = "serialize" if fmt is None else "write"
         to = "" if fmt is None else f" to {fmt}"
-        holds_both = "" if fmt in {None, "YAML"} else " A YAML file holds both."
         return cls(
             f"Cannot {action} the keys {first!r} and {second!r} at {_spelled_where(path)}{to}:"
-            f" both are written {written!r}.{holds_both}",
+            f" both are written {written!r}.",
         )
 
     @classmethod
