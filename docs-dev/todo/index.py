@@ -56,7 +56,7 @@ ticket that is still open, which is the drift this script exists to prevent.
 from __future__ import annotations
 
 import argparse
-import datetime
+import datetime as dt
 import fnmatch
 import graphlib
 import io
@@ -91,7 +91,7 @@ KEYS = ("filed", "where", *SIZING, "inferred", "blocked_by", "introduced_by")
 
 #: The day bug tickets started naming their origin. One filed since must carry ``introduced_by``;
 #: an older one gains it when a sweep reaches it.
-ORIGIN_SINCE = datetime.date(2026, 10, 7)
+ORIGIN_SINCE = dt.date(2026, 10, 7)
 
 #: The agent-facing files are ``.gitignore``d, so they exist in a contributor's checkout but not
 #: in the repository: a ``where`` naming one is not checked against the working tree.
@@ -178,7 +178,7 @@ def _check_fields(where: str, board: str, meta: dict[str, object], errors: list[
     """Validate the front matter keys against the board's rules; ``where`` is checked apart."""
     errors.extend(f"{where}: unknown front matter key {key!r}" for key in meta if key not in KEYS)
     filed = meta.get("filed")
-    if not isinstance(filed, datetime.date) or isinstance(filed, datetime.datetime):
+    if not isinstance(filed, dt.date) or isinstance(filed, dt.datetime):
         errors.append(f"{where}: filed must be a date, YYYY-MM-DD")
     flags = ("needs_design", "inferred", "exotic")
     errors.extend(f"{where}: {key} must be true or false" for key in flags if not isinstance(meta.get(key, True), bool))
@@ -204,7 +204,7 @@ def _check_origin(where: str, board: str, filed: object, origin: object, errors:
         if origin is not None:
             errors.append(f"{where}: only a bug has an origin, so {board}/ must not carry introduced_by")
     elif origin is None:
-        if isinstance(filed, datetime.date) and filed >= ORIGIN_SINCE:
+        if isinstance(filed, dt.date) and filed >= ORIGIN_SINCE:
             errors.append(f"{where}: missing introduced_by; name the revision that introduced the bug, or unknown")
     elif origin != "unknown" and not (
         isinstance(origin, list) and origin and all(isinstance(o, str) and _ORIGIN.fullmatch(o) for o in origin)

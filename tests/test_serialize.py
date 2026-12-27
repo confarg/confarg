@@ -8,7 +8,7 @@ from __future__ import annotations
 import _thread  # noqa: TC003  # get_type_hints reads _StateLock's annotation at runtime
 import array
 import dataclasses
-import datetime
+import datetime as dt
 import enum
 import json
 import math
@@ -1824,16 +1824,16 @@ class TestDumpWritesAnUnsupportedLeafAsAPlaceholder:
 # The date and time types, and the types a writer holds natively (FEAT-51)
 # ---------------------------------------------------------------------------
 
-_PLUS_2 = datetime.timezone(datetime.timedelta(hours=2))
+_PLUS_2 = dt.timezone(dt.timedelta(hours=2))
 
 
 @_dc
 class _Schedule:
-    when: datetime.date = datetime.date(2021, 2, 3)
-    at: datetime.datetime = datetime.datetime(2021, 2, 3, 10, 20, 30, tzinfo=_PLUS_2)
-    t: datetime.time = datetime.time(10, 20, 30, 500)
-    span: datetime.timedelta = datetime.timedelta(days=-1, seconds=1)
-    tz: datetime.timezone = datetime.UTC
+    when: dt.date = dt.date(2021, 2, 3)
+    at: dt.datetime = dt.datetime(2021, 2, 3, 10, 20, 30, tzinfo=_PLUS_2)
+    t: dt.time = dt.time(10, 20, 30, 500)
+    span: dt.timedelta = dt.timedelta(days=-1, seconds=1)
+    tz: dt.timezone = dt.UTC
 
 
 _SCHEDULE_TEXT = {
@@ -1858,7 +1858,7 @@ class TestDateAndTimeDump:
 
     def test_a_datetime_is_written_by_its_own_type(self) -> None:
         """A datetime held where a date is declared keeps its time: it is a datetime, not the date it subclasses."""
-        held = _Schedule(when=datetime.datetime(2021, 2, 3, 10))
+        held = _Schedule(when=dt.datetime(2021, 2, 3, 10))
         assert confarg.dump(held)["when"] == "2021-02-03T10:00:00"
 
 
@@ -1876,11 +1876,11 @@ class TestNativeTypes:
 
     def test_a_value_matches_by_its_own_type(self) -> None:
         """``(date,)`` keeps a date and still writes a datetime as text."""
-        held = _Schedule(when=datetime.datetime(2021, 2, 3, 10))
-        assert confarg.dump(held, native_types=(datetime.date,))["when"] == "2021-02-03T10:00:00"
-        assert confarg.dump(_Schedule(), native_types=(datetime.date,))["when"] == datetime.date(2021, 2, 3)
+        held = _Schedule(when=dt.datetime(2021, 2, 3, 10))
+        assert confarg.dump(held, native_types=(dt.date,))["when"] == "2021-02-03T10:00:00"
+        assert confarg.dump(_Schedule(), native_types=(dt.date,))["when"] == dt.date(2021, 2, 3)
 
-    @pytest.mark.parametrize("tp", [int, _Schedule, Optional[datetime.date]], ids=["int", "struct", "optional"])
+    @pytest.mark.parametrize("tp", [int, _Schedule, Optional[dt.date]], ids=["int", "struct", "optional"])
     def test_a_type_no_registry_names_is_refused(self, tp: Any) -> None:
         """Nothing but a registered leaf is serialized to a form it could be kept from."""
         with pytest.raises(TypeError, match=r"native_types names .* which is no registered leaf type"):
@@ -1888,8 +1888,8 @@ class TestNativeTypes:
 
     def test_the_format_constants(self) -> None:
         """YAML and TOML hold a date and a datetime, JSON nothing; no writer holds every time."""
-        assert (datetime.date, datetime.datetime) == confarg.YAML_NATIVE_TYPES
-        assert (datetime.date, datetime.datetime) == confarg.TOML_NATIVE_TYPES
+        assert (dt.date, dt.datetime) == confarg.YAML_NATIVE_TYPES
+        assert (dt.date, dt.datetime) == confarg.TOML_NATIVE_TYPES
         assert confarg.JSON_NATIVE_TYPES == ()
 
     @pytest.mark.parametrize(
@@ -1928,8 +1928,8 @@ class TestNativeTypes:
     @pytest.mark.parametrize("name", ["c.yaml", "c.toml"])
     def test_a_sub_minute_offset_is_written_as_text(self, tmp_path: Path, name: str) -> None:
         """No writer reads back an offset with seconds, Paris' mean time before 1911, so that datetime stays text."""
-        lmt = datetime.timezone(datetime.timedelta(minutes=9, seconds=21))
-        held = _Schedule(at=datetime.datetime(1890, 1, 1, tzinfo=lmt))
+        lmt = dt.timezone(dt.timedelta(minutes=9, seconds=21))
+        held = _Schedule(at=dt.datetime(1890, 1, 1, tzinfo=lmt))
         assert confarg.dump(held, native_types=confarg.YAML_NATIVE_TYPES)["at"] == "1890-01-01T00:00:00+00:09:21"
         path = tmp_path / name
         confarg.dump_file(held, path)
@@ -2083,7 +2083,7 @@ def _dumped(tp: Any, value: Any) -> tuple[dict[str, Any], list[str]]:
     return dumped, [str(w.message) for w in caught]
 
 
-_DATE = datetime.date(2020, 1, 1)
+_DATE = dt.date(2020, 1, 1)
 
 
 class TestADictKeyIsWrittenAsItsForm:
@@ -2100,8 +2100,8 @@ class TestADictKeyIsWrittenAsItsForm:
             pytest.param(dict[Literal["a"], str], "c", "c", id="outside-a-literal"),
             pytest.param(dict[int, str], True, True, id="bool-under-an-int-key"),
             pytest.param(
-                dict[datetime.date, str],
-                datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC),
+                dict[dt.date, str],
+                dt.datetime(2020, 1, 1, tzinfo=dt.UTC),
                 "2020-01-01T00:00:00+00:00",
                 id="datetime-under-a-date-key",
             ),
@@ -2134,7 +2134,7 @@ class TestADictKeyIsWrittenAsItsForm:
             pytest.param(Color, Color.RED, id="enum"),
             pytest.param(IntColor, IntColor.RED, id="int-enum"),
             pytest.param(Path, Path("a/b"), id="path"),
-            pytest.param(datetime.date, _DATE, id="date"),
+            pytest.param(dt.date, _DATE, id="date"),
             pytest.param(Literal[1], 1, id="literal"),
             pytest.param(int | None, None, id="none"),
             pytest.param(Any, "a", id="text-under-any"),
@@ -2147,7 +2147,7 @@ class TestADictKeyIsWrittenAsItsForm:
 
     def test_a_native_date_key_is_silent_in_a_file(self, tmp_path) -> None:
         """A date a YAML writer holds natively reads back as the date."""
-        target = make_target("f", dict[datetime.date, str])
+        target = make_target("f", dict[dt.date, str])
         path = tmp_path / "held.yaml"
         with warnings.catch_warnings():
             warnings.simplefilter("error", ConfargWarning)
@@ -2342,7 +2342,7 @@ class _LossyMark:
         return hash(self.v)
 
 
-class _SubDay(datetime.date):
+class _SubDay(dt.date):
     pass
 
 
@@ -2498,7 +2498,7 @@ class TestARegisteredLeafsSubclassDumpsItsTag:
     @pytest.mark.parametrize(
         ("tp", "value", "written"),
         [
-            pytest.param(datetime.date, _SubDay(2020, 1, 1), "2020-01-01", id="date"),
+            pytest.param(dt.date, _SubDay(2020, 1, 1), "2020-01-01", id="date"),
             pytest.param(Path, _SubPath("a"), "a", id="path"),
         ],
     )
@@ -2586,14 +2586,14 @@ class TestALeafIsWrittenAsItsForm:
 
     def test_a_datetime_in_a_date_field_is_written_as_its_own_form(self) -> None:
         """A type checker reads a datetime as a date; the dump writes the datetime's text."""
-        value = datetime.datetime(2020, 1, 1, 5, tzinfo=datetime.UTC)
-        assert _dumped(datetime.date, value) == ({"f": value.isoformat()}, [])
+        value = dt.datetime(2020, 1, 1, 5, tzinfo=dt.UTC)
+        assert _dumped(dt.date, value) == ({"f": value.isoformat()}, [])
 
     def test_a_native_datetime_in_a_date_field_is_kept(self) -> None:
         """The object a writer holds is written as it is."""
-        value = datetime.datetime(2020, 1, 1, 5, tzinfo=datetime.UTC)
-        target = make_target("f", datetime.date)
-        assert confarg.dump(target(f=value), native_types=(datetime.datetime,)) == {"f": value}
+        value = dt.datetime(2020, 1, 1, 5, tzinfo=dt.UTC)
+        target = make_target("f", dt.date)
+        assert confarg.dump(target(f=value), native_types=(dt.datetime,)) == {"f": value}
 
     @pytest.mark.parametrize(
         ("tp", "value"),
@@ -2610,7 +2610,7 @@ class TestALeafIsWrittenAsItsForm:
             pytest.param(Decimal, Decimal("sNaN"), id="decimal-signaling-nan"),
             pytest.param(Decimal, Decimal("1.5"), id="decimal"),
             pytest.param(Path, Path("a/b"), id="path"),
-            pytest.param(datetime.date, _DATE, id="date"),
+            pytest.param(dt.date, _DATE, id="date"),
             pytest.param(bool, True, id="bool"),
             pytest.param(Color, Color.RED, id="enum"),
             pytest.param(Literal[1], 1, id="literal"),
@@ -2624,10 +2624,10 @@ class TestALeafIsWrittenAsItsForm:
 
     def test_a_native_date_is_silent(self) -> None:
         """Construction reads the date object a writer holds."""
-        target = make_target("f", datetime.date)
+        target = make_target("f", dt.date)
         with warnings.catch_warnings():
             warnings.simplefilter("error", ConfargWarning)
-            assert confarg.dump(target(f=_DATE), native_types=(datetime.date,)) == {"f": _DATE}
+            assert confarg.dump(target(f=_DATE), native_types=(dt.date,)) == {"f": _DATE}
 
     def test_a_value_with_no_eq_reads_back_by_what_it_dumps_as(self) -> None:
         """It compares equal to nothing but itself, and the rebuilt one dumps back as the same form."""
@@ -2668,7 +2668,7 @@ class TestAUnionLeafVariantIsWrittenAsItsForm:
         [
             pytest.param(int | str, IntColor.RED, 1, id="int-enum"),
             pytest.param(str | int, _Text("a"), "a", id="str-subclass"),
-            pytest.param(datetime.date | int, _SubDay(2020, 1, 1), "2020-01-01", id="date-subclass"),
+            pytest.param(dt.date | int, _SubDay(2020, 1, 1), "2020-01-01", id="date-subclass"),
             pytest.param(Path | int, _SubPath("a"), "a", id="path-subclass"),
         ],
     )
@@ -2682,8 +2682,8 @@ class TestAUnionLeafVariantIsWrittenAsItsForm:
 
     def test_a_datetime_in_a_date_variant_is_written_as_its_own_form(self) -> None:
         """The datetime's text is written, whatever the date variant reads back."""
-        value = datetime.datetime(2020, 1, 1, 5, tzinfo=datetime.UTC)
-        assert _dumped(datetime.date | int, value) == ({"f": value.isoformat()}, [])
+        value = dt.datetime(2020, 1, 1, 5, tzinfo=dt.UTC)
+        assert _dumped(dt.date | int, value) == ({"f": value.isoformat()}, [])
 
     def test_a_float_another_variant_takes_is_written_bare(self) -> None:
         """``Decimal`` takes the float back, but the dump writes a leaf variant bare."""
