@@ -13,6 +13,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
+import confarg
 from confarg import _defaults
 from confarg._default_layer import drop_untouched, lay_defaults, settle_pending
 from confarg._merge import DICT_DELETE, ListOp
@@ -355,6 +356,56 @@ class TestAnInstanceIsLaidAsItsMembers:
         data, _ = _lay(_Instances, {"inner": {"port": 7}, "items": {ListOp.APPEND: [{"port": 8}]}})
         assert data["inner"] == {"port": 7}
         assert data["items"] == [{"port": 2}, {"port": 8}]
+
+
+def _cyclic(kind: type[dict[Any, Any]] | type[list[Any]]) -> Any:
+    held: Any = kind()
+    if isinstance(held, dict):
+        held["self"] = [held]
+    else:
+        held.append({"self": held})
+    return held
+
+
+def _nested(levels: int) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for _ in range(levels):
+        out = {"k": [out]}
+    return out
+
+
+class TestAContainerPastTheDepthBoundIsNotLaid:
+    """A default no file could hold, one in itself or nested past the bound, is the class's own object."""
+
+    @pytest.mark.parametrize(
+        "make",
+        [lambda: _cyclic(dict), lambda: _cyclic(list), lambda: _nested(1000)],
+        ids=["dict-in-itself", "list-in-itself", "deep"],
+    )
+    def test_the_field_holds_what_the_factory_made(self, make: Any) -> None:
+        """Nothing is laid, and the build takes the object rather than recurse into it."""
+        made: list[Any] = []
+
+        @dataclass
+        class _Holds:
+            g: Any = field(default_factory=lambda: made.append(make()) or made[-1])
+            n: int = 1
+
+        assert _lay(_Holds, {}) == ({"n": 1}, {("g",), ("n",)})
+        made.clear()
+        built = confarg.load(_Holds, argv=["--n", "2"], env={})
+        assert built.n == 2
+        assert len(made) == 1
+        assert built.g is made[0]
+
+    def test_a_shared_container_is_laid(self) -> None:
+        """One met twice side by side holds no cycle."""
+
+        @dataclass
+        class _Shares:
+            g: Any = field(default_factory=lambda: [shared := {"a": 1}, shared])
+
+        assert _lay(_Shares, {})[0] == {"g": [{"a": 1}, {"a": 1}]}
 
 
 class TestWhereItIsLaid:
