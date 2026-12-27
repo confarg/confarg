@@ -40,6 +40,7 @@ from confarg._merge import (
     _merge_existing_value,
     _replace_base,
     _unset_positions,
+    _unsets_a_position,
 )
 from confarg._naming import _tag_bindings
 from confarg._parse_cli import _locals_keys
@@ -89,7 +90,7 @@ from confarg._types import (
 from confarg.exceptions import ConfargError, TypeCoercionError, _spell_field_path
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Hashable, Sequence
+    from collections.abc import Callable, Hashable, Iterator, Sequence
 
     from confarg._dictexpr._expressions import Settler
     from confarg._merge import MergeDict
@@ -726,11 +727,10 @@ def _held(value: Any, ft: Any, default: _Default, fpath: DataPath, walk: _Walk) 
     if laid and (
         isinstance(laid, dict) or (isinstance(laid, list) and (_is_seq_variant(ft) or _union_has_seq_variant(ft)))
     ):
-        met = _met_deletes(laid, value, at, fpath)
-        if not met and _untyped(value) is _PRUNED:
+        if _untyped(value) is _PRUNED and not _a_delete_meets(laid, value, at):
             # Nothing but deletes no layer met: the field reads as one the data omits (_kept).
             return _node(ft, value, fpath, walk)
-        walk.met_deletes.extend(met)
+        walk.met_deletes.extend(_met_deletes(laid, value, at, fpath))
         merged = _merge_existing_value(laid, value, _spelled(fpath), at)
         if isinstance(merged, dict) and ListOp.BASE not in merged:
             # A met delete stays for a union's struct match to count (_union); a dict drops it (_kept).
@@ -872,29 +872,57 @@ def _patches_a_default(value: Any, ft: Any) -> bool:
     )
 
 
-def _met_deletes(laid: Any, value: MergeDict, at: MergeAt, path: DataPath) -> list[DataPath]:
-    """Return the paths of the key deletes in *value* that meet a key or a position *laid* holds, at any depth.
+def _a_delete_meets(laid: Any, value: MergeDict, at: MergeAt) -> bool:
+    """Whether a delete of *value*, a patch holding nothing but key deletes, meets what *laid* holds, at any depth.
 
     A key is met as the merge meets it (:meth:`~confarg._merge.MergeAt.key_identity`), so
-    ``"1"`` meets the ``1`` of a ``dict[int, str]`` default, and ``x`` the first position of
-    a namedtuple default.
+    ``"1"`` meets the ``1`` of a ``dict[int, str]`` default. Every key of a patch meets a
+    sequence that is not empty: the merge applies it to the position, or refuses a position
+    that is not there, as over a file's list.
     """
     if isinstance(laid, list):
-        if at.fixed_length() is None:
-            return []
-        return [(*path, k) for k, v in value.items() if isinstance(v, _DeleteSentinel) and not isinstance(k, ListOp)]
-    if not isinstance(laid, dict):
-        return []
-    held = {at.key_identity(k): k for k in laid}
+        return bool(laid and value)
+    return any(
+        isinstance(v, _DeleteSentinel) or (isinstance(v, dict) and _a_delete_meets(laid[below], v, child))
+        for _, v, below, child in _keys_met(laid, value, at)
+    )
+
+
+def _met_deletes(laid: Any, value: MergeDict, at: MergeAt, path: DataPath) -> list[DataPath]:
+    """Return the paths, in the merged data, of the deletes in *value* that a dict read back needs to stay deleted.
+
+    Those that meet a key or a position *laid* holds, at any depth, as :func:`_a_delete_meets`
+    reads one. None below a sequence the merge writes as a list, which replaces the default
+    whole when read back: a fixed-length one is written by position, and refines the default,
+    only where the patch unsets a position (:func:`~confarg._merge._merge_list_base`).
+    """
     met: list[DataPath] = []
-    for k, v in value.items():
-        if isinstance(k, ListOp) or (below := held.get(at.key_identity(k), _UNMADE)) is _UNMADE:
-            continue
+    if isinstance(laid, list):
+        fixed = at.fixed_length()
+        if fixed is None or not _unsets_a_position(value):
+            return []
+        met = [(*path, k) for k, v in value.items() if isinstance(v, _DeleteSentinel) and not isinstance(k, ListOp)]
+        for k, v in value.items():
+            i = _fixed_position(fixed, k) if isinstance(v, dict) else None
+            if i is not None and i < len(laid):
+                met.extend(_met_deletes(laid[i], v, at.child(k, None, None), (*path, _position_key(fixed, i))))
+        return met
+    for k, v, below, child in _keys_met(laid, value, at):
         if isinstance(v, _DeleteSentinel):
             met.append((*path, k))
         elif isinstance(v, dict):
-            met.extend(_met_deletes(laid[below], v, at.child(k, laid, value), (*path, k)))
+            met.extend(_met_deletes(laid[below], v, child, (*path, below)))
     return met
+
+
+def _keys_met(laid: Any, value: MergeDict, at: MergeAt) -> Iterator[tuple[Any, Any, Any, MergeAt]]:
+    """Yield each key of the patch *value* the dict *laid* holds, its value, *laid*'s key for it, and where it is."""
+    if not isinstance(laid, dict):
+        return
+    held = {at.key_identity(k): k for k in laid}
+    for k, v in value.items():
+        if not isinstance(k, ListOp) and (below := held.get(at.key_identity(k), _UNMADE)) is not _UNMADE:
+            yield k, v, below, at.child(k, laid, value)
 
 
 def _sequence(tp: Any, node: Any, path: DataPath, walk: _Walk) -> Any:

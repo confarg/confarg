@@ -1660,10 +1660,20 @@ class _Pt(NamedTuple):
     y: int = 2
 
 
+@dataclasses.dataclass(frozen=True)
+class _Member:
+    x: int = 0
+    y: int = 0
+
+
 @dataclasses.dataclass
 class _HoldsAMadeDict:
     d: dict[str, int] = dataclasses.field(default_factory=lambda: {"x": 1, "z": 3})
     pt: _Pt = _Pt(5, 6)  # noqa: RUF009  # an immutable default that disagrees with the class's
+    items: list[_Member] = dataclasses.field(default_factory=lambda: [_Member(1, 2), _Member(3, 4)])
+    dicts: list[dict[str, int]] = dataclasses.field(default_factory=lambda: [{"x": 1, "z": 3}])
+    pair: tuple[_Member | None, _Member] = (_Member(1, 2), _Member(3, 4))
+    by_int: dict[int, _Member] = dataclasses.field(default_factory=lambda: {1: _Member(1, 2)})
 
 
 class TestADeleteThatMetADefaultReadsBack:
@@ -1674,8 +1684,21 @@ class TestADeleteThatMetADefaultReadsBack:
         [
             (["--d.x-"], "d", {"z": 3}),
             (["--pt.x-"], "pt", _Pt(1, 6)),
+            (["--items.0.x-"], "items", [_Member(0, 2), _Member(3, 4)]),
+            (["--dicts.0.x-"], "dicts", [{"z": 3}]),
+            (["--pair.0.x-"], "pair", (_Member(0, 2), _Member(3, 4))),
+            (["--pair.1.x-", "--pair.0-"], "pair", (None, _Member(0, 4))),
+            (["--by_int.1.x-"], "by_int", {1: _Member(0, 2)}),
         ],
-        ids=["dict-key", "fixed-length-position"],
+        ids=[
+            "dict-key",
+            "fixed-length-position",
+            "below-a-list-item",
+            "below-a-list-items-dict",
+            "below-a-position",
+            "below-a-position-beside-an-unset-one",
+            "below-an-int-key",
+        ],
     )
     def test_from_dict_and_a_reload_build_what_build_built(
         self,
@@ -1692,6 +1715,11 @@ class TestADeleteThatMetADefaultReadsBack:
         saved = tmp_path / "saved.yaml"
         confarg.dump_file(resolved, saved)
         assert getattr(confarg.load(_HoldsAMadeDict, argv=["--config", str(saved)], env={}), field) == expected
+
+    def test_a_delete_below_an_index_the_default_lacks_is_refused(self) -> None:
+        """As over a file's list of two: it names a position that is not there."""
+        with pytest.raises(ConfargError, match=r"Cannot patch list 'items' at index 5: the list has 2 element"):
+            confarg.load(_HoldsAMadeDict, argv=["--items.5.x-"], env={})
 
     def test_the_kept_delete_is_spelled_as_a_file_writes_it(self) -> None:
         """The delete stands beside the keys left, as ``{__unset__: true}`` in a saved file."""

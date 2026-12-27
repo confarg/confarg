@@ -115,6 +115,7 @@ Kept, it would reach construction as the merge's sentinel, which a typed field r
   A bare delete at a list's index key is construction's to refuse ([a file spells an op in its value](a-file-spells-an-op-in-its-value.md#where-a-delete-has-no-meaning)).
   One at a fixed-length position unsets it, the default's included, and the layer lays there what construction fills the position with ([a fixed-length delete unsets a position](a-fixed-length-delete-unsets-a-position.md#the-delete-removes-the-position-from-the-default-too)).
 - Below a node no type settles, an `Any`, a callable's spec, a union neither a single variant nor a tag decides, every unmet key delete is dropped the same way, untyped: there, a file's baseless `"0": {__unset__: true}` under a list one variant holds builds, unrefused.
+- A delete below a position of a sequence default meets the item there: `--items.0.x-` over `items = field(default_factory=lambda: [P(1, 2)])` builds `[P(0, 2)]`, and `--items.5.x-` is refused as an index the list lacks, both as over a file's list (`_default_layer._a_delete_meets`).
 - `merge()` keeps it.
   It is "save as written", so a dumped merge writes the delete as `{__unset__: true}` and deletes what a lower file holds when it is layered over one.
   `resolve()` and `from_dict()` lay the defaults, so they drop it.
